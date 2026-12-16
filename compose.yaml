@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:17.9
+    environment:
+      POSTGRES_USER: reconcilex
+      POSTGRES_PASSWORD: local-synthetic-only
+      POSTGRES_DB: reconcilex
+    ports:
+      - "127.0.0.1:${RX_DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconcilex -d reconcilex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    profiles: [demo]
+    build: .
+    environment:
+      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+    command: ["node", "apps/api/dist/migrate.js"]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    profiles: [demo]
+    build: .
+    environment:
+      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+      DEMO_MODE: "true"
+    ports:
+      - "127.0.0.1:${RX_PORT:-8080}:3001"
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    profiles: [demo]
+    build: .
+    environment:
+      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+      WORKER_CONCURRENCY: "4"
+    command: ["node", "apps/worker/dist/worker.js"]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+

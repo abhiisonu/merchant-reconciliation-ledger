@@ -1,0 +1,617 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import {
+  ConflictError,
+  ValidationError,
+  allocatePayment,
+  createAccount,
+  getAuditMerkleSnapshot,
+  getTrialBalance,
+  importCsv,
+  listAccounts,
+  listInvoicesCursor,
+  listJournalsCursor,
+  listProposals,
+  listSettlements,
+  postJournal,
+  reviewProposal,
+  runReconciliation,
+  setAccountingPeriodStatus,
+  unallocatePayment,
+  verifyIntegrity,
+} from "@reconcilex/application";
+import {
+  IdempotencyConflictError,
+  canonicalRequestHash,
+  claimIdempotency,
+  completeIdempotency,
+  createPgPool,
+  withTransaction,
+} from "@reconcilex/database";
+import { afterAll, describe, expect, it } from "vitest";
+
+const DATABASE_URL =
+  process.env.DATABASE_URL ??
+  "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex";
+
+const pool = createPgPool(DATABASE_URL, 8);
+const runId = randomUUID().slice(0, 8);
+
+afterAll(async () => {
+  await pool.end();
+});
+
+describe("LedgerCore PostgreSQL invariants, RLS & concurrency", () => {
+  it("invalidates stale reviews after new evidence and restores pending bookings on rerun", async () => {
+    const ctx = { tenant: `refresh-${runId}`, actor: "reviewer" };
+    const addRow = (row: string) => withTransaction(pool, ctx, {write:true}, c =>
+      importCsv(c, {csv: "kind,id,reference,date,amount_paise,fee_paise\n" + row,
+        filename:"changes.csv", autoReconcile:false}));
+    const run = () => withTransaction(pool, ctx, {write:true}, c=>runReconciliation(c));
+    const pending = () => withTransaction(pool, ctx, {write:false}, c=>listProposals(c,"pending"));
+    await addRow("invoice,INV-A,ORDER-A,2026-12-01,1200,0");
+    await run();
+    const [old] = await pending();
+    expect(old).toBeDefined();
+    await addRow("payment,PAY-A,ORDER-A,2026-12-01,1200,0");
+    expect(await pending()).toHaveLength(0);
+    await expect(withTransaction(pool, ctx, {write:true}, c =>
+      reviewProposal(c, old!.key, "approved", old!.evidence))).rejects.toThrow(ConflictError);
+    await Promise.all([run(), run()]);
+    expect(await pending()).toHaveLength(2);
+  });
+
+  it("enforces immutability, sealed journals, and balanced postings under reconcilex_workspace", async () => {
+    const tenant = `tamper-${runId}`;
+    const ctx = { tenant, actor: "qa-tester" };
+
+    const journalId = await withTransaction(pool, ctx, { write: true }, (c) =>
+      postJournal(c, {
+        source: `test-init-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "test",
+        legs: [
+          { account: "Receivables", amountPaise: "50000" },
+          { account: "Revenue", amountPaise: "-50000" },
+        ],
+      }),
+    );
+
+    // 1. Direct UPDATE on journals must fail
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        c.query("UPDATE journals SET source = 'tampered' WHERE id = $1", [journalId]),
+      ),
+    ).rejects.toThrow();
+
+    // 2. Direct DELETE on postings must fail
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        c.query("DELETE FROM postings WHERE journal_id = $1", [journalId]),
+      ),
+    ).rejects.toThrow();
+
+    // 3. Appending legs to finalized journal in a new transaction must fail
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        c.query("INSERT INTO postings(journal_id, account, amount) VALUES ($1, 'Bank', 100)", [
+          journalId,
+        ]),
+      ),
+    ).rejects.toThrow(/finalized/i);
+
+    // 4. Unbalanced post_journal must fail
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        c.query(
+          `SELECT post_journal('unbal', '2026-12-01', 'test', '[{"account":"Bank","amount":"100"},{"account":"Revenue","amount":"-50"}]'::jsonb)`,
+        ),
+      ),
+    ).rejects.toThrow(/balance/i);
+
+    // 5. Unknown account must fail
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        c.query(
+          `SELECT post_journal('unk', '2026-12-01', 'test', '[{"account":"FakeAccount","amount":"100"},{"account":"Revenue","amount":"-100"}]'::jsonb)`,
+        ),
+      ),
+    ).rejects.toThrow(/Unknown account/i);
+  });
+
+  it("enforces strict tenant RLS isolation", async () => {
+    const tenantA = `iso-a-${runId}`;
+    const tenantB = `iso-b-${runId}`;
+
+    await withTransaction(pool, { tenant: tenantA, actor: "user-a" }, { write: true }, (c) =>
+      createAccount(c, {
+        code: "9901",
+        name: "TenantA Secret Account",
+        accountType: "expense",
+        normalBalance: "debit",
+      }),
+    );
+
+    const accountsB = await withTransaction(
+      pool,
+      { tenant: tenantB, actor: "user-b" },
+      { write: true },
+      listAccounts,
+    );
+    expect(accountsB.some((a) => a.name === "TenantA Secret Account")).toBe(false);
+  });
+
+  it("enforces idempotency replay and rejects payload mismatch", async () => {
+    const tenant = `idem-${runId}`;
+    const ctx = { tenant, actor: "idem-user" };
+    const key = `key-${runId}`;
+    const hash1 = canonicalRequestHash("POST", "/api/v1/test", { a: 1, b: 2 });
+    const hash2 = canonicalRequestHash("POST", "/api/v1/test", { a: 1, b: 3 });
+
+    await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const claim = await claimIdempotency(c, tenant, key, "POST", "/api/v1/test", hash1);
+      expect(claim.kind).toBe("claimed");
+      await completeIdempotency(c, tenant, key, 201, { ok: true });
+    });
+
+    await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const replay = await claimIdempotency(c, tenant, key, "POST", "/api/v1/test", hash1);
+      expect(replay).toEqual({ kind: "replay", statusCode: 201, body: { ok: true } });
+    });
+
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        claimIdempotency(c, tenant, key, "POST", "/api/v1/test", hash2),
+      ),
+    ).rejects.toThrow(IdempotencyConflictError);
+  });
+
+  it("prevents over-allocation under concurrent transactions on separate connections", async () => {
+    const tenant = `conc-${runId}`;
+    const ctx = { tenant, actor: "conc-user" };
+
+    const { invoiceId, paymentId } = await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const jInv = await postJournal(c, {
+        source: `inv-conc-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "invoice",
+        legs: [
+          { account: "Receivables", amountPaise: "100000" },
+          { account: "Revenue", amountPaise: "-100000" },
+        ],
+      });
+      const jPay = await postJournal(c, {
+        source: `pay-conc-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "payment",
+        legs: [
+          { account: "Gateway clearing", amountPaise: "100000" },
+          { account: "Unapplied receipts", amountPaise: "-100000" },
+        ],
+      });
+      const inv = await c.query<{ id: string }>(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-CONC', '2026-12-01', 100000, $2::bigint) RETURNING id::text`,
+        [`INV-C-${runId}`, jInv],
+      );
+      const pay = await c.query<{ id: string }>(
+        `INSERT INTO payments (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-CONC', '2026-12-01', 100000, $2::bigint) RETURNING id::text`,
+        [`PAY-C-${runId}`, jPay],
+      );
+      return { invoiceId: inv.rows[0]!.id, paymentId: pay.rows[0]!.id };
+    });
+
+    // Fire two concurrent 80,000p allocations against 100,000p payment/invoice
+    const [r1, r2] = await Promise.allSettled([
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        allocatePayment(c, {
+          paymentId,
+          allocations: [{ invoiceId, amountPaise: "80000" }],
+        }),
+      ),
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        allocatePayment(c, {
+          paymentId,
+          allocations: [{ invoiceId, amountPaise: "80000" }],
+        }),
+      ),
+    ]);
+
+    const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
+    const rejected = [r1, r2].filter((r) => r.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(ConflictError);
+
+    const integrity = await withTransaction(pool, ctx, { write: false }, verifyIntegrity);
+    expect(integrity.healthy).toBe(true);
+    expect(integrity.checks.find((c) => c.name === "audit_hash_chain")?.passed).toBe(true);
+  });
+
+  it("enforces accounting period locks and concurrent unallocation safety", async () => {
+    const tenant = `period-${runId}`;
+    const ctx = { tenant, actor: "period-admin" };
+
+    // Close 2026-11 and verify posting into 2026-11 is rejected
+    await withTransaction(pool, ctx, { write: true }, (c) =>
+      setAccountingPeriodStatus(c, "2026-11", "closed"),
+    );
+
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        postJournal(c, {
+          source: `closed-period-${runId}`,
+          bookedOn: "2026-11-15",
+          eventType: "test",
+          legs: [
+            { account: "Receivables", amountPaise: "5000" },
+            { account: "Revenue", amountPaise: "-5000" },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(/closed/i);
+
+    // Reopen 2026-11 and verify allocation + concurrent unallocation race
+    await withTransaction(pool, ctx, { write: true }, (c) =>
+      setAccountingPeriodStatus(c, "2026-11", "open"),
+    );
+
+    const { allocationId } = await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const jInv = await postJournal(c, {
+        source: `inv-un-${runId}`,
+        bookedOn: "2026-11-15",
+        eventType: "invoice",
+        legs: [
+          { account: "Receivables", amountPaise: "60000" },
+          { account: "Revenue", amountPaise: "-60000" },
+        ],
+      });
+      const jPay = await postJournal(c, {
+        source: `pay-un-${runId}`,
+        bookedOn: "2026-11-15",
+        eventType: "payment",
+        legs: [
+          { account: "Gateway clearing", amountPaise: "60000" },
+          { account: "Unapplied receipts", amountPaise: "-60000" },
+        ],
+      });
+      const inv = await c.query<{ id: string }>(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-UN', '2026-11-15', 60000, $2::bigint) RETURNING id::text`,
+        [`INV-U-${runId}`, jInv],
+      );
+      const pay = await c.query<{ id: string }>(
+        `INSERT INTO payments (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-UN', '2026-11-15', 60000, $2::bigint) RETURNING id::text`,
+        [`PAY-U-${runId}`, jPay],
+      );
+      const alloc = await allocatePayment(c, {
+        paymentId: pay.rows[0]!.id,
+        allocations: [{ invoiceId: inv.rows[0]!.id, amountPaise: "60000" }],
+      });
+      return { allocationId: alloc.allocationIds[0]! };
+    });
+
+    const [u1, u2] = await Promise.allSettled([
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        unallocatePayment(c, allocationId, "Concurrent unalloc 1"),
+      ),
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        unallocatePayment(c, allocationId, "Concurrent unalloc 2"),
+      ),
+    ]);
+    expect([u1, u2].filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect([u1, u2].filter((r) => r.status === "rejected")).toHaveLength(1);
+
+    const integrity = await withTransaction(pool, ctx, { write: false }, verifyIntegrity);
+    expect(integrity.healthy).toBe(true);
+    expect(integrity.checks.find((c) => c.name === "balance_projection_drift")?.passed).toBe(true);
+  });
+
+  it("bulk-ingests 2000 CSV rows via UNNEST with conflict detection and zero projection drift", async () => {
+    const tenant = `bulk-${runId}`;
+    const ctx = { tenant, actor: "bulk-ingestor" };
+    const csv = await readFile("../../fixtures/scale-2000.csv", "utf8");
+
+    const res1 = await withTransaction(pool, ctx, { write: true }, (c) =>
+      importCsv(c, { csv, filename: "scale-2000.csv", autoReconcile: false }),
+    );
+    expect(res1.inserted).toBe(2000);
+    expect(res1.duplicates).toBe(0);
+    expect(res1.errors).toHaveLength(0);
+
+    // Replay identical 2000 rows -> all 2000 detected as duplicates
+    const res2 = await withTransaction(pool, ctx, { write: true }, (c) =>
+      importCsv(c, { csv, filename: "scale-2000.csv", autoReconcile: false }),
+    );
+    expect(res2.inserted).toBe(0);
+    expect(res2.duplicates).toBe(2000);
+
+    // Mutate one row's amount -> quarantined as conflicting payload
+    const conflictCsv = [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      "invoice,SC-INV-1,SC-ORD-1,2026-12-01,999999,0",
+    ].join("\n");
+    const res3 = await withTransaction(pool, ctx, { write: true }, (c) =>
+      importCsv(c, { csv: conflictCsv, filename: "conflict.csv", autoReconcile: false }),
+    );
+    expect(res3.errors).toHaveLength(1);
+
+    const recon = await withTransaction(pool, ctx, { write: true }, (c) =>
+      runReconciliation(c),
+    );
+    expect(recon.proposalsCreated).toBe(1000);
+
+    const tb = await withTransaction(pool, ctx, { write: false }, getTrialBalance);
+    expect(Array.isArray(tb)).toBe(true);
+
+    const integrity = await withTransaction(pool, ctx, { write: false }, verifyIntegrity);
+    expect(integrity.healthy).toBe(true);
+    expect(integrity.checks.find((c) => c.name === "balance_projection_drift")?.passed).toBe(true);
+  });
+
+  it("handles duplicate account legs, duplicate allocation IDs, malformed cursors, and full proposal-to-subledger sync", async () => {
+    const tenant = `edge-${runId}`;
+    const ctx = { tenant, actor: "edge-qa" };
+
+    // 1. Duplicate account leg throws ValidationError (not misleading ConflictError)
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        postJournal(c, {
+          source: `dup-leg-${runId}`,
+          bookedOn: "2026-12-01",
+          eventType: "test",
+          legs: [
+            { account: "Bank", amountPaise: "500" },
+            { account: "Bank", amountPaise: "500" },
+            { account: "Revenue", amountPaise: "-1000" },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    // 2. Malformed cursors throw ValidationError (400 instead of 500)
+    await expect(
+      withTransaction(pool, ctx, { write: false }, (c) =>
+        listJournalsCursor(c, { limit: 10, cursor: "not-base64-json" }),
+      ),
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      withTransaction(pool, ctx, { write: false }, (c) =>
+        listInvoicesCursor(c, { limit: 10, cursor: "not-a-uuid" }),
+      ),
+    ).rejects.toThrow(ValidationError);
+
+    // 3. Duplicate invoiceId in allocatePayment merges amounts cleanly and rejects over-allocation
+    const { invId, payId } = await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const jInv = await postJournal(c, {
+        source: `inv-dup-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "invoice",
+        legs: [
+          { account: "Receivables", amountPaise: "100000" },
+          { account: "Revenue", amountPaise: "-100000" },
+        ],
+      });
+      const jPay = await postJournal(c, {
+        source: `pay-dup-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "payment",
+        legs: [
+          { account: "Gateway clearing", amountPaise: "100000" },
+          { account: "Unapplied receipts", amountPaise: "-100000" },
+        ],
+      });
+      const inv = await c.query<{ id: string }>(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-DUP', '2026-12-01', 100000, $2::bigint) RETURNING id::text`,
+        [`INV-D-${runId}`, jInv],
+      );
+      const pay = await c.query<{ id: string }>(
+        `INSERT INTO payments (external_id, reference, business_date, amount_paise, journal_id)
+         VALUES ($1, 'REF-DUP', '2026-12-01', 100000, $2::bigint) RETURNING id::text`,
+        [`PAY-D-${runId}`, jPay],
+      );
+      return { invId: inv.rows[0]!.id, payId: pay.rows[0]!.id };
+    });
+
+    await expect(
+      withTransaction(pool, ctx, { write: true }, (c) =>
+        allocatePayment(c, {
+          paymentId: payId,
+          allocations: [
+            { invoiceId: invId, amountPaise: "60000" },
+            { invoiceId: invId, amountPaise: "60000" },
+          ],
+        }),
+      ),
+    ).rejects.toThrow(ConflictError);
+
+    // 4. Proposal approval syncs sub-ledger invoices, payments, allocations, and settlements
+    const syncTenant = `sync-${runId}`;
+    const syncCtx = { tenant: syncTenant, actor: "sync-qa" };
+    const syncCsv = [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      "invoice,S-INV-1,S-ORD-1,2026-12-01,100000,0",
+      "payment,S-PAY-1,S-ORD-1,2026-12-01,100000,0",
+      "payout,S-SET-1,S-PAY-1,2026-12-02,100000,2000",
+      "bank,S-BNK-1,S-SET-1,2026-12-02,98000,0",
+    ].join("\n");
+
+    await withTransaction(pool, syncCtx, { write: true }, (c) =>
+      importCsv(c, { csv: syncCsv, filename: "sync.csv", autoReconcile: false }),
+    );
+    await withTransaction(pool, syncCtx, { write: true }, (c) => runReconciliation(c));
+    const bookProps = await withTransaction(pool, syncCtx, { write: false }, (c) =>
+      listProposals(c, "pending"),
+    );
+    for (const p of bookProps) {
+      await withTransaction(pool, syncCtx, { write: true }, (c) =>
+        reviewProposal(c, p.key, "approved", p.evidence),
+      );
+    }
+
+    await withTransaction(pool, syncCtx, { write: true }, (c) => runReconciliation(c));
+    const matchProps = await withTransaction(pool, syncCtx, { write: false }, (c) =>
+      listProposals(c, "pending"),
+    );
+    expect(matchProps.length).toBe(2);
+    for (const p of matchProps) {
+      await withTransaction(pool, syncCtx, { write: true }, (c) =>
+        reviewProposal(c, p.key, "approved", p.evidence),
+      );
+    }
+
+    const invPage = await withTransaction(pool, syncCtx, { write: false }, (c) =>
+      listInvoicesCursor(c, { limit: 10 }),
+    );
+    expect(invPage.items[0]?.status).toBe("paid");
+    expect(invPage.items[0]?.remainingPaise).toBe("0");
+
+    const settlements = await withTransaction(pool, syncCtx, { write: false }, (c) =>
+      listSettlements(c),
+    );
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]?.netPaise).toBe("98000");
+
+    // 5. Verify Lamport clock & Merkle inclusion proof over audit_events
+    const merkle = await withTransaction(pool, syncCtx, { write: false }, (c) =>
+      getAuditMerkleSnapshot(c),
+    );
+    expect(merkle.leafCount).toBeGreaterThan(0);
+    expect(merkle.verified).toBe(true);
+  });
+
+  it("recovers automatically from PostgreSQL 40P01 deadlock and 40001 SERIALIZABLE write-skew", async () => {
+    const tenant = `dl-${runId}`;
+    const ctx = { tenant, actor: "dl-tester" };
+
+    // Seed two invoices to provoke an opposing-order lock deadlock (40P01)
+    const { idA, idB } = await withTransaction(pool, ctx, { write: true }, async (c) => {
+      const rA = await c.query<{ id: string }>(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise)
+         VALUES ($1, 'DL-1', '2026-12-01', 50000) RETURNING id::text`,
+        [`DL-A-${runId}`],
+      );
+      const rB = await c.query<{ id: string }>(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise)
+         VALUES ($1, 'DL-2', '2026-12-01', 50000) RETURNING id::text`,
+        [`DL-B-${runId}`],
+      );
+      return { idA: rA.rows[0]!.id, idB: rB.rows[0]!.id };
+    });
+
+    // Coordinate barrier only on first attempt so retry proceeds cleanly without re-deadlocking
+    let barrierCount = 0;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+    const waitOnce = async (attemptFlag: { hit: boolean }) => {
+      if (attemptFlag.hit) return;
+      attemptFlag.hit = true;
+      barrierCount++;
+      if (barrierCount === 2) releaseBarrier();
+      await barrier;
+    };
+
+    const flag1 = { hit: false };
+    const flag2 = { hit: false };
+
+    const [t1, t2] = await Promise.all([
+      withTransaction(pool, ctx, { write: true, maxRetries: 4 }, async (c) => {
+        await c.query(`SELECT id FROM invoices WHERE id = $1::uuid FOR UPDATE`, [idA]);
+        await waitOnce(flag1);
+        await c.query(`SELECT id FROM invoices WHERE id = $1::uuid FOR UPDATE`, [idB]);
+        return "ok-1";
+      }),
+      withTransaction(pool, ctx, { write: true, maxRetries: 4 }, async (c) => {
+        await c.query(`SELECT id FROM invoices WHERE id = $1::uuid FOR UPDATE`, [idB]);
+        await waitOnce(flag2);
+        await c.query(`SELECT id FROM invoices WHERE id = $1::uuid FOR UPDATE`, [idA]);
+        return "ok-2";
+      }),
+    ]);
+
+    expect(t1).toBe("ok-1");
+    expect(t2).toBe("ok-2");
+
+    // Provoke SERIALIZABLE (40001) SSI rw-antidependency conflict and verify clean retry
+    const ssiTenant = `ssi-${runId}`;
+    const ssiCtx = { tenant: ssiTenant, actor: "ssi-tester" };
+    await withTransaction(pool, ssiCtx, { write: true }, (c) =>
+      c.query(
+        `INSERT INTO invoices (external_id, reference, business_date, amount_paise)
+         VALUES ($1, 'SSI-SEED', '2026-12-01', 10000)`,
+        [`SSI-0-${runId}`],
+      ),
+    );
+
+    let ssiBarrier = 0;
+    let releaseSsi!: () => void;
+    const ssiGate = new Promise<void>((r) => {
+      releaseSsi = r;
+    });
+    const ssiFlag1 = { hit: false };
+    const ssiFlag2 = { hit: false };
+
+    const [s1, s2] = await Promise.all([
+      withTransaction(
+        pool,
+        ssiCtx,
+        { write: true, isolation: "SERIALIZABLE", maxRetries: 5 },
+        async (c) => {
+          const sumRes = await c.query<{ s: string }>(
+            `SELECT COALESCE(SUM(amount_paise), 0)::text AS s FROM invoices`,
+          );
+          if (!ssiFlag1.hit) {
+            ssiFlag1.hit = true;
+            if (++ssiBarrier === 2) releaseSsi();
+            await ssiGate;
+          }
+          if (BigInt(sumRes.rows[0]!.s) <= 20000n) {
+            await c.query(
+              `INSERT INTO invoices (external_id, reference, business_date, amount_paise)
+               VALUES ($1, 'SSI-1', '2026-12-01', 15000) ON CONFLICT DO NOTHING`,
+              [`SSI-1-${runId}`],
+            );
+            return "inserted-1";
+          }
+          return "skipped-1";
+        },
+      ),
+      withTransaction(
+        pool,
+        ssiCtx,
+        { write: true, isolation: "SERIALIZABLE", maxRetries: 5 },
+        async (c) => {
+          const sumRes = await c.query<{ s: string }>(
+            `SELECT COALESCE(SUM(amount_paise), 0)::text AS s FROM invoices`,
+          );
+          if (!ssiFlag2.hit) {
+            ssiFlag2.hit = true;
+            if (++ssiBarrier === 2) releaseSsi();
+            await ssiGate;
+          }
+          if (BigInt(sumRes.rows[0]!.s) <= 20000n) {
+            await c.query(
+              `INSERT INTO invoices (external_id, reference, business_date, amount_paise)
+               VALUES ($1, 'SSI-2', '2026-12-01', 15000) ON CONFLICT DO NOTHING`,
+              [`SSI-2-${runId}`],
+            );
+            return "inserted-2";
+          }
+          return "skipped-2";
+        },
+      ),
+    ]);
+
+    const finalSum = await withTransaction(pool, ssiCtx, { write: false }, async (c) =>
+      Number((await c.query<{ s: string }>(`SELECT SUM(amount_paise)::text AS s FROM invoices`)).rows[0]!.s),
+    );
+    expect([s1, s2].some((x) => x.startsWith("inserted"))).toBe(true);
+    expect([s1, s2].some((x) => x.startsWith("skipped"))).toBe(true);
+    expect(finalSum).toBe(25000);
+  });
+});

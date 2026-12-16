@@ -1,0 +1,243 @@
+import { randomUUID } from "node:crypto";
+import { createPgPool } from "@reconcilex/database";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { provision, registerAccess } from "./access.js";
+import { registerApiRoutes } from "./routes.js";
+
+const DATABASE_URL =
+  process.env.DATABASE_URL ??
+  "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex";
+
+const pool = createPgPool(DATABASE_URL, 8);
+const runId = randomUUID().slice(0, 8);
+const app = buildApp(pool);
+
+registerAccess(app, pool);
+registerApiRoutes(app, pool);
+
+async function loginAs(login: string, password: string): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/v1/login",
+    headers: { "x-reconcilex-client": "local" },
+    payload: { login, password },
+  });
+  expect(res.statusCode).toBe(200);
+  return String(res.headers["set-cookie"]).split(";")[0]!;
+}
+
+beforeAll(async () => {
+  await provision(pool, `adm-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "admin");
+  await provision(pool, `ana-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "analyst");
+  await provision(pool, `aud-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "auditor");
+  await provision(pool, `oth-${runId}`, "strong-synth-pass-1", `sec-b-${runId}`, "analyst");
+  await provision(pool, `brk-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "analyst");
+});
+
+afterAll(async () => {
+  await app.close();
+  await pool.end();
+});
+
+describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injection", () => {
+  it("enforces CSP/nosniff/DENY headers, CSRF guards, and OpenAPI schema discovery", async () => {
+    const cookie = await loginAs(`ana-${runId}`, "strong-synth-pass-1");
+
+    const spec = await app.inject({
+      method: "GET",
+      url: "/api/v1/openapi.json",
+      headers: { cookie },
+    });
+    expect(spec.statusCode).toBe(200);
+    expect(spec.headers["x-content-type-options"]).toBe("nosniff");
+    expect(spec.headers["x-frame-options"]).toBe("DENY");
+    expect(spec.headers["cache-control"]).toBe("no-store");
+    expect(spec.headers["cross-origin-opener-policy"]).toBe("same-origin");
+    expect(String(spec.headers["content-security-policy"])).toContain("frame-ancestors 'none'");
+    expect(spec.json().openapi).toBe("3.1.0");
+
+    // Missing CSRF custom header must return 403
+    const noCsrf = await app.inject({
+      method: "POST",
+      url: "/api/v1/reconciliation/run",
+      headers: { cookie },
+      payload: {},
+    });
+    expect(noCsrf.statusCode).toBe(403);
+
+    // Cross-site Fetch Metadata must return 403 even with custom header
+    const crossSite = await app.inject({
+      method: "POST",
+      url: "/api/v1/reconciliation/run",
+      headers: { cookie, "x-reconcilex-client": "local", "sec-fetch-site": "cross-site" },
+      payload: {},
+    });
+    expect(crossSite.statusCode).toBe(403);
+  });
+
+  it("blocks RBAC escalation and cross-tenant data access", async () => {
+    const auditorCookie = await loginAs(`aud-${runId}`, "strong-synth-pass-1");
+    const analystCookie = await loginAs(`ana-${runId}`, "strong-synth-pass-1");
+    const otherCookie = await loginAs(`oth-${runId}`, "strong-synth-pass-1");
+
+    // Auditor cannot invoke write endpoints
+    const audPost = await app.inject({
+      method: "POST",
+      url: "/api/v1/ledger/journals",
+      headers: { cookie: auditorCookie, "x-reconcilex-client": "local" },
+      payload: {
+        source: `aud-illegal-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "manual",
+        legs: [
+          { account: "Bank", amountPaise: "100" },
+          { account: "Revenue", amountPaise: "-100" },
+        ],
+      },
+    });
+    expect(audPost.statusCode).toBe(403);
+
+    // Analyst cannot close accounting periods (admin only)
+    const anaPeriod = await app.inject({
+      method: "POST",
+      url: "/api/v1/periods/2026-12/status",
+      headers: { cookie: analystCookie, "x-reconcilex-client": "local" },
+      payload: { status: "closed" },
+    });
+    expect(anaPeriod.statusCode).toBe(403);
+
+    // Tenant A posts a journal; Tenant B cannot read it by numeric ID or SQL injection search
+    const jPost = await app.inject({
+      method: "POST",
+      url: "/api/v1/ledger/journals",
+      headers: {
+        cookie: analystCookie,
+        "x-reconcilex-client": "local",
+        "idempotency-key": `sec-idem-${runId}`,
+      },
+      payload: {
+        source: `=CMD|'/C calc'!A0-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "manual",
+        legs: [
+          { account: "Bank", amountPaise: "50000" },
+          { account: "Revenue", amountPaise: "-50000" },
+        ],
+      },
+    });
+    expect(jPost.statusCode).toBe(201);
+    const { journalId } = jPost.json() as { journalId: string };
+
+    // Tenant B must receive 404 for Tenant A's journal ID and 404 for Tenant A's idempotency key
+    const crossJournal = await app.inject({
+      method: "GET",
+      url: `/api/v1/ledger/journals/${journalId}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(crossJournal.statusCode).toBe(404);
+
+    const crossIdem = await app.inject({
+      method: "GET",
+      url: `/api/v1/operations/idempotency/sec-idem-${runId}`,
+      headers: { cookie: otherCookie },
+    });
+    expect(crossIdem.statusCode).toBe(404);
+
+    const otherReplay = await app.inject({
+      method: "POST",
+      url: "/api/v1/ledger/journals",
+      headers: {
+        cookie: otherCookie,
+        "x-reconcilex-client": "local",
+        "idempotency-key": `sec-idem-${runId}`,
+        "x-tenant": `sec-a-${runId}`,
+      },
+      payload: {
+        source: `other-${runId}`,
+        bookedOn: "2026-12-01",
+        eventType: "manual",
+        legs: [
+          { account: "Bank", amountPaise: "100" },
+          { account: "Revenue", amountPaise: "-100" },
+        ],
+      },
+    });
+    expect(otherReplay.statusCode).toBe(201);
+    expect(otherReplay.json().journalId).not.toBe(journalId);
+    for (const [cookie, expected] of [
+      [analystCookie, journalId],
+      [otherCookie, otherReplay.json().journalId],
+    ] as const) {
+      const lookup = await app.inject({
+        method: "GET",
+        url: `/api/v1/operations/idempotency/sec-idem-${runId}`,
+        headers: { cookie },
+      });
+      expect(lookup.json().responseBody.journalId).toBe(expected);
+    }
+
+    // SQL injection payload in search must be safely parameterized
+    const sqliSearch = await app.inject({
+      method: "GET",
+      url: `/api/v1/ledger/journals?search=${encodeURIComponent("' OR '1'='1' --")}`,
+      headers: { cookie: analystCookie },
+    });
+    expect(sqliSearch.statusCode).toBe(200);
+    expect(sqliSearch.json().items).toHaveLength(0);
+
+    // Exported CSV must neutralize formula injection payloads (=, +, -, @)
+    const csvRes = await app.inject({
+      method: "GET",
+      url: "/api/v1/exports/ledger.csv",
+      headers: { cookie: analystCookie },
+    });
+    expect(csvRes.statusCode).toBe(200);
+    expect(csvRes.body).toContain(`"'=CMD|'/C calc'!A0-${runId}"`);
+  });
+
+  it("counts concurrent failures and resets the counter after lockout expiry", async () => {
+    const login = `adm-${runId}`;
+    const fail = () => app.inject({
+      method: "POST",
+      url: "/api/v1/login",
+      headers: { "x-reconcilex-client": "local" },
+      payload: { login, password: "wrong-password" },
+    });
+    const results = await Promise.all(Array.from({ length: 5 }, fail));
+    expect(results.map((r) => r.statusCode).sort()).toEqual([401, 401, 401, 401, 423]);
+    await pool.query("UPDATE auth_lockouts SET locked_until = now() - interval '1 second' WHERE login = $1", [login]);
+    expect((await fail()).statusCode).toBe(401);
+    await loginAs(login, "strong-synth-pass-1");
+  });
+
+  it("enforces per-account brute-force lockout after 5 consecutive failed logins", async () => {
+    for (let i = 0; i < 4; i++) {
+      const fail = await app.inject({
+        method: "POST",
+        url: "/api/v1/login",
+        headers: { "x-reconcilex-client": "local" },
+        payload: { login: `brk-${runId}`, password: "wrong-password" },
+      });
+      expect(fail.statusCode).toBe(401);
+    }
+
+    const locked = await app.inject({
+      method: "POST",
+      url: "/api/v1/login",
+      headers: { "x-reconcilex-client": "local" },
+      payload: { login: `brk-${runId}`, password: "wrong-password" },
+    });
+    expect(locked.statusCode).toBe(423);
+    expect(Number(locked.headers["retry-after"])).toBeGreaterThan(0);
+
+    // Even valid password is rejected while locked
+    const duringLockout = await app.inject({
+      method: "POST",
+      url: "/api/v1/login",
+      headers: { "x-reconcilex-client": "local" },
+      payload: { login: `brk-${runId}`, password: "strong-synth-pass-1" },
+    });
+    expect(duringLockout.statusCode).toBe(423);
+  });
+});

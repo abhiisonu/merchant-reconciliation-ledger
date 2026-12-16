@@ -1,0 +1,147 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Modal } from "../components/Modal.js";
+import { VirtualTable } from "../components/VirtualTable.js";
+import { apiFetch } from "../lib/api.js";
+
+interface ExceptionRow {
+  id: string;
+  record: string;
+  kind: string;
+  category: string;
+  reason: string;
+  status: "open" | "resolved" | "ignored";
+  resolutionNote: string | null;
+  createdAt: string;
+}
+
+export default function ExceptionsView({
+  onNotify,
+  readOnly,
+}: {
+  onNotify: (msg: string, isError?: boolean) => void;
+  readOnly: boolean;
+}) {
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState("open");
+  const [selected, setSelected] = useState<ExceptionRow | null>(null);
+  const [note, setNote] = useState("");
+
+  const { data = [], isLoading } = useQuery({
+    queryKey: ["exceptions", statusFilter],
+    queryFn: ({ signal }) =>
+      apiFetch<ExceptionRow[]>(`reconciliation/exceptions?status=${statusFilter}`, { signal }),
+  });
+
+  const resolveMut = useMutation({
+    mutationFn: (vars: { id: string; status: "resolved" | "ignored"; note: string }) =>
+      apiFetch(`reconciliation/exceptions/${vars.id}/resolve`, {
+        body: { status: vars.status, note: vars.note },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries();
+      setSelected(null);
+      setNote("");
+      onNotify("Exception updated");
+    },
+    onError: (e: Error) => onNotify(e.message, true),
+  });
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h2 className="page-title">Exception Management Queue</h2>
+          <span className="page-sub">
+            Unmatched, ambiguous, or conflicting financial evidence
+          </span>
+        </div>
+        <div className="segmented-control" role="tablist" aria-label="Filter exceptions">
+          {(["open", "resolved", "ignored"] as const).map((status) => (
+            <button
+              key={status}
+              role="tab"
+              aria-selected={statusFilter === status}
+              className={`segmented-btn ${statusFilter === status ? "active" : ""}`}
+              onClick={() => setStatusFilter(status)}
+            >
+              {status[0]!.toUpperCase() + status.slice(1)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="card">Loading exceptions…</div>
+      ) : (
+        <VirtualTable
+          data={data}
+          emptyMessage={`No ${statusFilter} exceptions.`}
+          columns={[
+            { key: "record", header: "Record", width: "130px", render: (r) => <span className="mono">{r.record}</span> },
+            { key: "kind", header: "Kind", width: "90px", render: (r) => <span className="badge badge-neutral">{r.kind}</span> },
+            { key: "category", header: "Category", width: "170px", render: (r) => <span className="mono">{r.category}</span> },
+            { key: "reason", header: "Reason", width: "minmax(220px, 1fr)", render: (r) => r.reason },
+            {
+              key: "action",
+              header: "Action",
+              width: "120px",
+              align: "right",
+              render: (r) =>
+                r.status === "open" && !readOnly ? (
+                  <button className="btn btn-sm" onClick={() => setSelected(r)}>
+                    Resolve
+                  </button>
+                ) : (
+                  <span className="badge badge-success">{r.status}</span>
+                ),
+            },
+          ]}
+        />
+      )}
+
+      <Modal
+        open={selected !== null}
+        onClose={() => setSelected(null)}
+        label="Resolve exception"
+        width="min(460px, 92vw)"
+      >
+        {selected && (
+          <>
+            <h3 style={{ marginTop: 0 }}>Resolve Exception: {selected.record}</h3>
+            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>{selected.reason}</p>
+            <label className="field" style={{ marginBottom: 12 }}>
+              Resolution note
+              <textarea
+                className="textarea"
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Document investigation outcome…"
+              />
+            </label>
+            <div className="row-gap">
+              <button
+                className="btn btn-primary"
+                disabled={note.trim().length < 2 || resolveMut.isPending}
+                onClick={() => resolveMut.mutate({ id: selected.id, status: "resolved", note })}
+              >
+                Mark Resolved
+              </button>
+              <button
+                className="btn"
+                disabled={note.trim().length < 2 || resolveMut.isPending}
+                onClick={() => resolveMut.mutate({ id: selected.id, status: "ignored", note })}
+              >
+                Ignore
+              </button>
+              <button className="btn" onClick={() => setSelected(null)}>
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+    </>
+  );
+}

@@ -1,0 +1,206 @@
+import {
+  ConflictError,
+  lockReconciliation,
+  postJournal,
+} from "@reconcilex/application";
+import { withTransaction } from "@reconcilex/database";
+
+import type { FastifyInstance, FastifyReply } from "fastify";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import { member } from "./access.js";
+
+import { readFile } from "node:fs/promises";
+
+async function snapshot(db: PoolClient) {
+  const audit = (
+    await db.query<{
+      key: string;
+      outcome: string;
+      detail: { title: string; evidence: string[]; legs?: [string, string][] };
+      actor: string;
+      created_at: Date;
+    }>(
+      `SELECT key, outcome, detail, actor, created_at
+       FROM decisions
+       ORDER BY created_at DESC, key`,
+    )
+  ).rows;
+
+  return { audit };
+}
+
+function handleErr(err: unknown, reply: FastifyReply) {
+  if (err instanceof ConflictError) {
+    return reply.code(409).send({ message: err.message });
+  }
+  if (err instanceof z.ZodError) {
+    return reply.code(400).send({ message: "Invalid request" });
+  }
+  return reply.code(500).send({ message: "Workspace operation failed" });
+}
+
+export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
+  app.get("/api/v1/workspace", async (req, reply) => {
+    try {
+      const m = member(req);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: false },
+        snapshot,
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+
+  app.get("/api/v1/example", async () => ({
+    csv: await readFile(
+      new URL("../../../fixtures/indian-merchant-worked.csv", import.meta.url),
+      "utf8",
+    ),
+  }));
+
+  app.post("/api/v1/reverse", async (req, reply) => {
+    try {
+      const m = member(req);
+      const { key, reason } = z
+        .object({
+          key: z.string().max(100),
+          reason: z.string().trim().min(3).max(200),
+        })
+        .parse(req.body);
+
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: true },
+        async (c) => {
+          await lockReconciliation(c);
+          const state = {
+            audit: (
+              await c.query<{
+                key: string;
+                outcome: string;
+                detail: { title: string; evidence: string[] };
+              }>(
+                "SELECT key, outcome, detail FROM decisions WHERE key = ANY($1::text[])",
+                [[key, `reverse/${key}`]],
+              )
+            ).rows,
+          };
+          const original = state.audit.find(
+            (a) => a.key === key && a.outcome === "approved",
+          );
+          if (
+            !original ||
+            key.startsWith("reverse/") ||
+            state.audit.some((a) => a.key === `reverse/${key}`)
+          ) {
+            throw new ConflictError("This event cannot be reversed");
+          }
+
+          // Allocation rows can be reversed separately, including individual
+          // invoices in a bundle. Never compensate their parent journal twice.
+          if (key.startsWith("allocate")) {
+            throw new ConflictError(
+              "Reverse individual allocations in the subledger",
+            );
+          }
+          if (key.startsWith("book/")) {
+            const payment = await c.query(
+              `UPDATE payments SET status = 'reversed'
+               WHERE journal_id = (SELECT id FROM journals WHERE source = $1)
+               AND allocated_paise = 0 AND status <> 'reversed' RETURNING external_id`,
+              [key],
+            );
+            const invoice = await c.query(
+              `UPDATE invoices SET status = 'reversed'
+               WHERE journal_id = (SELECT id FROM journals WHERE source = $1)
+               AND allocated_paise = 0 AND status <> 'reversed'`,
+              [key],
+            );
+            if (!payment.rowCount && !invoice.rowCount) {
+              throw new ConflictError("Reverse dependent allocations first");
+            }
+            if (
+              payment.rowCount &&
+              (
+                await c.query(
+                  "SELECT 1 FROM settlements WHERE payment_external_id = $1 AND status = 'settled'",
+                  [payment.rows[0].external_id],
+                )
+              ).rowCount
+            ) {
+              throw new ConflictError("Reverse dependent settlements first");
+            }
+          } else if (key.startsWith("settle")) {
+            const changed = await c.query(
+              `UPDATE settlements SET status = 'reversed'
+               WHERE journal_id = (SELECT id FROM journals WHERE source = $1) AND status = 'settled'`,
+              [key],
+            );
+            if (!changed.rowCount)
+              throw new ConflictError("No active settlement");
+          } else {
+            throw new ConflictError("Unsupported decision type");
+          }
+
+          const reversed = `reverse/${key}`;
+          const origPostings = (
+            await c.query<{ account: string; amount: string }>(
+              `SELECT p.account, (-p.amount)::text AS amount
+               FROM postings p
+               JOIN journals j ON j.id = p.journal_id
+               WHERE j.source = $1`,
+              [key],
+            )
+          ).rows;
+
+          const todayIst = (
+            await c.query<{ d: string }>(
+              `SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS d`,
+            )
+          ).rows[0]!.d;
+
+          await postJournal(c, {
+            source: reversed,
+            bookedOn: todayIst,
+            eventType: "reversal",
+            legs: origPostings.map((p) => ({
+              account: p.account,
+              amountPaise: p.amount,
+            })),
+          });
+
+          await c.query(
+            `INSERT INTO decisions(key, outcome, detail) VALUES($1, 'approved', $2)`,
+            [
+              reversed,
+              JSON.stringify({
+                title: `Reverse ${original.detail.title}`,
+                reason,
+                evidence: original.detail.evidence,
+              }),
+            ],
+          );
+
+          await c.query(
+            `UPDATE match_proposals SET status = 'stale', updated_at = now()
+             WHERE status = 'pending' AND evidence ?| $1::text[]`,
+            [original.detail.evidence],
+          );
+          await c.query(
+            `INSERT INTO audit_events(action, entity_type, entity_id, detail)
+             VALUES ('journal.reversed', 'decision', $1, $2::jsonb)`,
+            [key, JSON.stringify({ reason, reversal: reversed })],
+          );
+          return { outcome: "reversed" };
+        },
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+}

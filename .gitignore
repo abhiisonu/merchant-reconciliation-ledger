@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+.research/
+coverage/
+backups/
+*.dump
+*.log
+.env.*
+!.env.example
+playwright-report/
+test-results/

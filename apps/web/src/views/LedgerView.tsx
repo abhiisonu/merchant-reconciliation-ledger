@@ -1,0 +1,301 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Plus } from "lucide-react";
+import { useState } from "react";
+import { Modal } from "../components/Modal.js";
+import { VirtualTable } from "../components/VirtualTable.js";
+import { apiFetch, formatInr } from "../lib/api.js";
+
+interface JournalDetail {
+  id: string;
+  source: string;
+  eventType: string;
+  bookedOn: string;
+  createdAt: string;
+  legs: { account: string; amountPaise: string }[];
+}
+
+interface JournalLine {
+  journalId: string;
+  source: string;
+  eventType: string;
+  bookedOn: string;
+  account: string;
+  amountPaise: string;
+}
+
+interface TrialRow {
+  account: string;
+  code: string;
+  accountType: string;
+  debitPaise: string;
+  creditPaise: string;
+  netBalancePaise: string;
+}
+
+export default function LedgerView({
+  onNotify,
+  readOnly,
+}: {
+  onNotify: (msg: string, isError?: boolean) => void;
+  readOnly: boolean;
+}) {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
+  const [showAdj, setShowAdj] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const currentCursor = cursorStack[cursorStack.length - 1] ?? null;
+  const [adj, setAdj] = useState({
+    account: "Processing fees",
+    counterAccount: "Bank",
+    amountPaise: "1000",
+    bookedOn: new Date().toISOString().slice(0, 10),
+    reason: "",
+  });
+
+  const tb = useQuery({
+    queryKey: ["trial-balance"],
+    queryFn: ({ signal }) => apiFetch<TrialRow[]>("ledger/trial-balance", { signal }),
+  });
+
+  const accountsQuery = useQuery({
+    queryKey: ["accounts"],
+    queryFn: ({ signal }) => apiFetch<{ code: string; name: string }[]>("accounts", { signal }),
+  });
+
+  const journals = useQuery({
+    queryKey: ["journals", search, currentCursor],
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ limit: "50" });
+      if (search.trim()) qs.set("search", search.trim());
+      if (currentCursor) qs.set("cursor", currentCursor);
+      return apiFetch<{ items: JournalLine[]; nextCursor: string | null; hasMore: boolean }>(
+        `ledger/journals?${qs.toString()}`,
+        { signal },
+      );
+    },
+  });
+
+  const journalDetail = useQuery({
+    queryKey: ["journal-detail", detailId],
+    enabled: detailId !== null,
+    queryFn: ({ signal }) =>
+      apiFetch<JournalDetail>(`ledger/journals/${detailId}`, { signal }),
+  });
+
+  const adjMut = useMutation({
+    mutationFn: () =>
+      apiFetch("adjustments", {
+        body: adj,
+        idempotencyKey: `adj-${Date.now()}`,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries();
+      setShowAdj(false);
+      onNotify("Adjustment journal posted");
+    },
+    onError: (e: Error) => onNotify(e.message, true),
+  });
+
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h2 className="page-title">Ledger Explorer &amp; Trial Balance</h2>
+          <span className="page-sub">
+            Immutable double-entry postings in exact INR paise
+          </span>
+        </div>
+        <div className="row-gap">
+          <a className="btn" href="/api/v1/exports/ledger.csv" download="reconcilex-ledger.csv">
+            <Download size={14} /> Export CSV
+          </a>
+          {!readOnly && (
+            <button className="btn btn-primary" onClick={() => setShowAdj(true)}>
+              <Plus size={14} /> Post Adjustment
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <strong style={{ display: "block", marginBottom: 10, fontSize: 14 }}>
+          Trial Balance
+        </strong>
+        <VirtualTable
+          data={tb.data ?? []}
+          maxHeight={260}
+          columns={[
+            { key: "code", header: "Code", width: "90px", render: (r) => <span className="mono">{r.code}</span> },
+            { key: "account", header: "Account", width: "minmax(160px, 1fr)", render: (r) => r.account },
+            { key: "type", header: "Type", width: "100px", render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+            { key: "dr", header: "Debit", width: "140px", align: "right", render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
+            { key: "cr", header: "Credit", width: "140px", align: "right", render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
+          ]}
+        />
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <strong style={{ fontSize: 14 }}>Journal Lines (Keyset Cursor Page {cursorStack.length})</strong>
+          <div className="row-gap">
+            <input
+              className="input"
+              style={{ width: 240 }}
+              placeholder="Filter by source or account…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCursorStack([null]);
+              }}
+            />
+            <button
+              className="btn btn-sm"
+              disabled={cursorStack.length <= 1}
+              onClick={() => setCursorStack((s) => s.slice(0, -1))}
+            >
+              Prev Page
+            </button>
+            <button
+              className="btn btn-sm"
+              disabled={!journals.data?.hasMore || !journals.data?.nextCursor}
+              onClick={() => {
+                const next = journals.data?.nextCursor;
+                if (next) setCursorStack((s) => [...s, next]);
+              }}
+            >
+              Next Page
+            </button>
+          </div>
+        </div>
+        <VirtualTable
+          data={journals.data?.items ?? []}
+          maxHeight={380}
+          columns={[
+            {
+              key: "id",
+              header: "Journal",
+              width: "90px",
+              render: (r) => (
+                <button
+                  className="btn btn-sm mono"
+                  onClick={() => setDetailId(r.journalId)}
+                >
+                  #{r.journalId}
+                </button>
+              ),
+            },
+            { key: "date", header: "Booked On", width: "110px", render: (r) => <span className="mono">{r.bookedOn}</span> },
+            { key: "source", header: "Source", width: "minmax(160px, 1fr)", render: (r) => <span className="mono">{r.source}</span> },
+            { key: "account", header: "Account", width: "170px", render: (r) => r.account },
+            {
+              key: "amount",
+              header: "Signed Movement",
+              width: "150px",
+              align: "right",
+              render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span>,
+            },
+          ]}
+        />
+      </div>
+
+      <Modal
+        open={detailId !== null}
+        onClose={() => setDetailId(null)}
+        label={`Journal ${detailId ?? ""}`}
+      >
+        <div className="row-between" style={{ marginBottom: 10 }}>
+          <h3 style={{ margin: 0 }}>Journal #{detailId}</h3>
+          <button className="btn btn-sm" onClick={() => setDetailId(null)}>Close</button>
+        </div>
+        {journalDetail.isLoading || !journalDetail.data ? (
+          <div>Loading journal legs…</div>
+        ) : (
+          <>
+            <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 10 }}>
+              Source: <span className="mono">{journalDetail.data.source}</span> · Event: {journalDetail.data.eventType} · Booked: {journalDetail.data.bookedOn}
+            </div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ background: "var(--bg-subtle)", textAlign: "left" }}>
+                  <th style={{ padding: "7px 10px" }}>Account</th>
+                  <th style={{ padding: "7px 10px", textAlign: "right" }}>Debit</th>
+                  <th style={{ padding: "7px 10px", textAlign: "right" }}>Credit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {journalDetail.data.legs.map((l, i) => {
+                  const n = BigInt(l.amountPaise);
+                  return (
+                    <tr key={i} style={{ borderTop: "1px solid var(--border)" }}>
+                      <td style={{ padding: "7px 10px" }}>{l.account}</td>
+                      <td style={{ padding: "7px 10px", textAlign: "right" }} className="mono">
+                        {n > 0n ? formatInr(l.amountPaise) : "—"}
+                      </td>
+                      <td style={{ padding: "7px 10px", textAlign: "right" }} className="mono">
+                        {n < 0n ? formatInr(String(-n)) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+      </Modal>
+
+      <Modal
+        open={showAdj}
+        onClose={() => setShowAdj(false)}
+        label="Post Financial Adjustment"
+        width="min(480px, 92vw)"
+      >
+        <h3 style={{ marginTop: 0 }}>Post Financial Adjustment</h3>
+        <div className="form-grid" style={{ marginBottom: 12 }}>
+          <label className="field">
+            Debit Account
+            <select className="select" value={adj.account} onChange={(e) => setAdj({ ...adj, account: e.target.value })}>
+              {(accountsQuery.data ?? []).map((a) => (
+                <option key={a.code} value={a.name}>
+                  {a.code} · {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Credit Account
+            <select className="select" value={adj.counterAccount} onChange={(e) => setAdj({ ...adj, counterAccount: e.target.value })}>
+              {(accountsQuery.data ?? []).map((a) => (
+                <option key={a.code} value={a.name}>
+                  {a.code} · {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            Amount (paise)
+            <input className="input" value={adj.amountPaise} onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })} />
+          </label>
+          <label className="field">
+            Booked On
+            <input className="input" type="date" value={adj.bookedOn} onChange={(e) => setAdj({ ...adj, bookedOn: e.target.value })} />
+          </label>
+        </div>
+        <label className="field" style={{ marginBottom: 12 }}>
+          Reason
+          <input className="input" value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="Audit-traceable reason…" />
+        </label>
+        <div className="row-gap">
+          <button
+            className="btn btn-primary"
+            disabled={adj.reason.trim().length < 5 || adjMut.isPending}
+            onClick={() => adjMut.mutate()}
+          >
+            Post Balanced Journal
+          </button>
+          <button className="btn" onClick={() => setShowAdj(false)}>Cancel</button>
+        </div>
+      </Modal>
+    </>
+  );
+}

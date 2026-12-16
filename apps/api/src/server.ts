@@ -1,0 +1,35 @@
+import { registerStatic } from "./static.js";
+import { registerAccess, configureDemo } from "./access.js";
+import { registerApiRoutes } from "./routes.js";
+import { registerWorkbench } from "./workbench.js";
+import { Pool } from "pg";
+import { buildApp } from "./app.js";
+import { config } from "./config.js";
+
+const env = config();
+const pool = new Pool({
+  connectionString: env.DATABASE_URL,
+  max: 10,
+  connectionTimeoutMillis: 2000,
+  statement_timeout: 5000,
+});
+const app = buildApp(pool);
+const disabledMembers = await configureDemo(pool, process.env.DEMO_MODE === "true");
+registerAccess(app, pool, disabledMembers);
+registerApiRoutes(app, pool);
+registerWorkbench(app, pool);
+if (process.env.WEB_DIST) registerStatic(app, process.env.WEB_DIST);
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  await app.close();
+  await pool.end();
+}
+process.on("SIGINT", () => {
+  void shutdown();
+});
+process.on("SIGTERM", () => {
+  void shutdown();
+});
+await app.listen({ host: env.HOST, port: env.PORT });

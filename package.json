@@ -1,0 +1,27 @@
+{
+  "name": "reconcilex",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @reconcilex/api db:migrate",
+    "lint": "oxlint apps packages scripts tests --ignore-pattern \"**/dist/**\" --deny-warnings && node scripts/check-boundaries.mjs && node scripts/check-unicode-hygiene.mjs",
+    "test:browser": "playwright test tests/browser.spec.mjs --workers=1",
+    "test:e2e": "node scripts/e2e-verify.mjs",
+    "verify": "pnpm build && pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "axe-core": "4.14.1",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "7.0.2"
+  }
+}

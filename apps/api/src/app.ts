@@ -1,0 +1,133 @@
+import {
+  CircuitOpenError,
+  getOrCreatePoolBreaker,
+  getTxMetricsSnapshot,
+} from "@reconcilex/database";
+import Fastify from "fastify";
+import type { Pool } from "pg";
+import { registerRateLimiter } from "./rateLimit.js";
+
+const LATENCY_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000] as const;
+
+export function buildApp(
+  pool: Pick<Pool, "query"> & { totalCount?: number; idleCount?: number },
+) {
+  const dbBreaker = getOrCreatePoolBreaker(pool, 5, 15_000);
+  const app = Fastify({
+    logger: {
+      redact: [
+        "req.headers.cookie",
+        "req.headers.authorization",
+        "body.password",
+      ],
+    },
+    requestIdHeader: "x-request-id",
+    bodyLimit: 2_500_000,
+  });
+
+  registerRateLimiter(app, [
+    { prefix: "/api/v1/login", capacity: 30, refillPerSec: 0.5 },
+    { prefix: "/api/v1/import", capacity: 30, refillPerSec: 2 },
+    { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
+  ]);
+
+  let requestsTotal = 0;
+  let errorsTotal = 0;
+  let durationSumMs = 0;
+  let durationCount = 0;
+  const bucketCounts = Array.from({length: LATENCY_BUCKETS_MS.length + 1}, () => 0);
+  const startTimes = new WeakMap<object, bigint>();
+
+  app.addHook("onRequest", async (req) => {
+    requestsTotal++;
+    startTimes.set(req, process.hrtime.bigint());
+  });
+
+  app.addHook("onSend", async (req, reply, payload) => {
+    const startNs = startTimes.get(req);
+    if (startNs !== undefined) {
+      const elapsedMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+      durationSumMs += elapsedMs;
+      durationCount += 1;
+      for (let i = 0; i < LATENCY_BUCKETS_MS.length; i++) {
+        if (elapsedMs <= LATENCY_BUCKETS_MS[i]!) bucketCounts[i]! += 1;
+      }
+      bucketCounts[LATENCY_BUCKETS_MS.length]! += 1;
+    }
+
+    if (reply.statusCode >= 500) errorsTotal++;
+    reply.header("x-request-id", req.id);
+    if (typeof req.headers.traceparent === "string") {
+      reply.header("traceparent", req.headers.traceparent);
+    }
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("x-frame-options", "DENY");
+    reply.header("referrer-policy", "strict-origin-when-cross-origin");
+    reply.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
+    reply.header("cross-origin-opener-policy", "same-origin");
+    reply.header("cross-origin-resource-policy", "same-origin");
+    reply.header(
+      "content-security-policy",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+    );
+    return payload;
+  });
+
+  app.get("/health/live", async () => ({ status: "live" as const }));
+
+  app.get("/health/ready", async (_req, reply) => {
+    try {
+      await dbBreaker.execute(() => pool.query("SELECT 1"));
+      return { status: "ready" as const, circuit: dbBreaker.getState() };
+    } catch (err) {
+      reply.code(503);
+      return {
+        status: "unavailable" as const,
+        circuit: err instanceof CircuitOpenError ? "OPEN" : dbBreaker.getState(),
+      };
+    }
+  });
+
+  app.get("/metrics", async (_req, reply) => {
+    reply.header("content-type", "text/plain; version=0.0.4; charset=utf-8");
+    const circuitNumeric =
+      dbBreaker.getState() === "CLOSED" ? 0 : dbBreaker.getState() === "HALF_OPEN" ? 1 : 2;
+    const txSnap = getTxMetricsSnapshot();
+    const lines = [
+      "# HELP reconcilex_http_requests_total Total HTTP requests handled",
+      "# TYPE reconcilex_http_requests_total counter",
+      `reconcilex_http_requests_total ${requestsTotal}`,
+      "# HELP reconcilex_http_errors_total Total HTTP 5xx responses",
+      "# TYPE reconcilex_http_errors_total counter",
+      `reconcilex_http_errors_total ${errorsTotal}`,
+      "# HELP reconcilex_http_request_duration_ms HTTP request latency distribution",
+      "# TYPE reconcilex_http_request_duration_ms histogram",
+      ...LATENCY_BUCKETS_MS.map(
+        (bound, idx) =>
+          `reconcilex_http_request_duration_ms_bucket{le="${bound}"} ${bucketCounts[idx]}`,
+      ),
+      `reconcilex_http_request_duration_ms_bucket{le="+Inf"} ${bucketCounts[LATENCY_BUCKETS_MS.length]}`,
+      `reconcilex_http_request_duration_ms_sum ${durationSumMs.toFixed(3)}`,
+      `reconcilex_http_request_duration_ms_count ${durationCount}`,
+      "# HELP reconcilex_pg_pool_total PostgreSQL pool total connections",
+      "# TYPE reconcilex_pg_pool_total gauge",
+      `reconcilex_pg_pool_total ${pool.totalCount ?? 0}`,
+      "# HELP reconcilex_pg_pool_idle PostgreSQL pool idle connections",
+      "# TYPE reconcilex_pg_pool_idle gauge",
+      `reconcilex_pg_pool_idle ${pool.idleCount ?? 0}`,
+      "# HELP reconcilex_db_circuit_state Circuit breaker state (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
+      "# TYPE reconcilex_db_circuit_state gauge",
+      `reconcilex_db_circuit_state ${circuitNumeric}`,
+      "# HELP reconcilex_db_tx_retries_total Database transaction retries by SQLSTATE",
+      "# TYPE reconcilex_db_tx_retries_total counter",
+      `reconcilex_db_tx_retries_total{code="40P01"} ${txSnap.txRetriesTotal["40P01"] ?? 0}`,
+      `reconcilex_db_tx_retries_total{code="40001"} ${txSnap.txRetriesTotal["40001"] ?? 0}`,
+      "# HELP reconcilex_db_tx_failures_total Database transaction terminal failures",
+      "# TYPE reconcilex_db_tx_failures_total counter",
+      `reconcilex_db_tx_failures_total ${txSnap.txFailuresTotal}`,
+    ];
+    return lines.join("\n") + "\n";
+  });
+
+  return app;
+}
