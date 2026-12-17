@@ -38,6 +38,16 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
       ]),
     );
   const issues = await scan();
+  await expect(
+    page.getByRole("region", { name: "Bank reconciliation" }),
+  ).toBeVisible();
+  // The end-to-end API walkthrough seeds this fixture before browser verification.
+  if (await page.getByRole("button", { name: /NEFT-HDFC-UNMATCHED/ }).count()) {
+    await page.getByRole("button", { name: /NEFT-HDFC-UNMATCHED/ }).click();
+    const credit = page.getByRole("dialog", { name: "Bank credit details" });
+    await expect(credit.getByText(/No eligible booked payout/i)).toBeVisible();
+    await credit.getByRole("button", { name: "Close bank details" }).click();
+  }
   const headings = [
     "Financial Operations",
     "Reconciliation Workbench",
@@ -91,5 +101,48 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
     page.getByRole("button", { name: /approve|reject proposal|run engine/i }),
   ).toHaveCount(0);
   expect(errors).toEqual([]);
+  await page.getByRole("button", { name: "Dry run", exact: true }).click();
+  const dry = page.getByRole("dialog", { name: "Reconciliation dry run" });
+  await expect(dry).toBeVisible();
+  await expect(dry.getByRole("button", { name: "Run & save" })).toHaveCount(0);
+  await dry.getByRole("button", { name: "Close", exact: true }).click();
   expect(issues).toEqual([]);
+});
+
+test("administrator invites an auditor and the invitee joins and signs in", async ({
+  page,
+}) => {
+  const signIn = page.getByRole("button", { name: /sign in to workspace/i });
+  await page.goto("/");
+  await page.getByLabel("Username", { exact: true }).fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill("synthetic-demo");
+  await signIn.click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Workspace role").selectOption("auditor");
+  await page
+    .getByRole("button", { name: "Create invitation", exact: true })
+    .click();
+  const code = page.getByLabel("Auditor invitation code");
+  await expect(code).toBeVisible();
+  const token = await code.inputValue();
+  await page.getByRole("button", { name: "Account options for admin" }).click();
+  await page.getByText("Sign out", { exact: true }).click();
+  await page.getByRole("button", { name: "Join with invitation" }).click();
+  const join = page.getByRole("dialog", { name: "Join a workspace" });
+  const login = "portfolio-aud-" + Date.now();
+  const password = "synthetic-invite-browser";
+  await join.getByLabel("Invitation code").fill(token);
+  await join.getByLabel("New username").fill(login);
+  await join.getByLabel("New password").fill(password);
+  await join.getByRole("button", { name: "Join workspace" }).click();
+  await expect(join).toHaveCount(0);
+  await expect(page.getByLabel("Username", { exact: true })).toHaveValue(login);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await signIn.click();
+  await expect(
+    page.getByRole("button", { name: "Account options for " + login }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Run Reconciliation", exact: true }),
+  ).toHaveCount(0);
 });

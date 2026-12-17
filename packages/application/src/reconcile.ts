@@ -8,7 +8,7 @@ import {
   runDeterministicReconciliation,
 } from "@reconcilex/domain";
 import type { PoolClient } from "pg";
-import { ConflictError, NotFoundError } from "./errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
 import { emitOutboxEvent } from "./jobs.js";
 import { postJournal } from "./ledger.js";
 
@@ -17,12 +17,9 @@ export async function lockReconciliation(client: PoolClient) {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended(current_setting('app.tenant'), 734))");
 }
 
-export async function runReconciliation(
-  client: PoolClient,
-  tolerancePaise = 0n,
-): Promise<ReconciliationRunDto> {
-  const start = Date.now();
-  await lockReconciliation(client);
+// Both paths use these exact inputs. The caller supplies a repeatable-read snapshot
+// for previews or holds the tenant reconciliation lock for persisted runs.
+async function evaluateReconciliation(client: PoolClient, tolerancePaise: bigint) {
   const evRes = await client.query<{
     id: string;
     kind: EvidenceRecord["kind"];
@@ -66,7 +63,83 @@ export async function runReconciliation(
     feePaise: r.fee,
   }));
 
-  const result = runDeterministicReconciliation(rows, decided, { tolerancePaise });
+  return runDeterministicReconciliation(rows, decided, { tolerancePaise });
+}
+
+interface QueueEntry {
+  key: string;
+  description: string;
+  content: string;
+}
+
+function compareQueue(current: QueueEntry[], projected: QueueEntry[]) {
+  const existing = new Map(current.map((row) => [row.key, row]));
+  const examples: { change: "added" | "updated" | "removed"; description: string }[] = [];
+  let added = 0;
+  let updated = 0;
+  for (const row of projected) {
+    const previous = existing.get(row.key);
+    existing.delete(row.key);
+    if (previous?.content === row.content) continue;
+    if (previous) updated++;
+    else added++;
+    if (examples.length < 3) {
+      examples.push({ change: previous ? "updated" : "added", description: row.description });
+    }
+  }
+  for (const row of existing.values()) {
+    if (examples.length === 3) break;
+    examples.push({ change: "removed", description: row.description });
+  }
+  return { before: current.length, after: projected.length, added, updated, removed: existing.size, examples };
+}
+
+function proposalEntry(p: Omit<MatchProposalDto, "id" | "status">): QueueEntry {
+  return {
+    key: p.key,
+    description: `${p.title} · ${p.evidence[0] ?? p.key}`,
+    // Compare substantive fields only. Every saved run assigns a fresh run ID.
+    content: JSON.stringify([p.ruleId, p.ruleVersion, p.title, p.explanation, p.confidence,
+      p.date, p.evidence, p.discrepancyPaise, p.legs]),
+  };
+}
+
+function exceptionEntry(e: Pick<ExceptionDto, "record" | "kind" | "category" | "reason">): QueueEntry {
+  return {
+    key: JSON.stringify([e.record, e.category]),
+    description: `${e.record} · ${e.reason}`,
+    content: JSON.stringify([e.kind, e.reason]),
+  };
+}
+
+export async function previewReconciliation(client: PoolClient, tolerancePaise = 0n) {
+  const result = await evaluateReconciliation(client, tolerancePaise);
+  const pending = await listProposals(client, "pending");
+  // Match the exception upsert below. Only a system resolution may be reopened.
+  const { rows } = await client.query<{
+    record: string; kind: string; category: string; reason: string; status: string;
+  }>(`SELECT record, kind, category, reason, status FROM reconciliation_exceptions
+      WHERE NOT (status = 'resolved' AND resolved_by IS NOT DISTINCT FROM 'system:reconciliation')
+      ORDER BY record, category`);
+  const closed = new Set(rows.filter((e) => e.status !== "open").map((e) => exceptionEntry(e).key));
+  const projected = result.exceptions.map(exceptionEntry).filter((e) => !closed.has(e.key));
+  return {
+    tolerancePaise: tolerancePaise.toString(),
+    ambiguousCount: result.ambiguousCount,
+    summary: result.summary,
+    proposals: compareQueue(pending.map(proposalEntry), result.proposals.map(proposalEntry)),
+    exceptions: compareQueue(rows.filter((e) => e.status === "open").map(exceptionEntry), projected),
+    keptClosed: result.exceptions.length - projected.length,
+  };
+}
+
+export async function runReconciliation(
+  client: PoolClient,
+  tolerancePaise = 0n,
+): Promise<ReconciliationRunDto> {
+  const start = Date.now();
+  await lockReconciliation(client);
+  const result = await evaluateReconciliation(client, tolerancePaise);
   const durationMs = Date.now() - start;
 
   const runRes = await client.query<{ id: string; triggered_by: string; created_at: Date }>(
@@ -188,7 +261,7 @@ export async function runReconciliation(
 export async function listProposals(
   client: PoolClient,
   status?: string,
-): Promise<MatchProposalDto[]> {
+): Promise<(MatchProposalDto & { runId: string | null })[]> {
   const params: unknown[] = [];
   let where = "";
   if (status) {
@@ -197,6 +270,7 @@ export async function listProposals(
   }
   const res = await client.query<{
     id: string;
+    run_id: string | null;
     key: string;
     rule_id: string;
     rule_version: string;
@@ -209,7 +283,7 @@ export async function listProposals(
     legs: [string, string][];
     status: MatchProposalDto["status"];
   }>(
-    `SELECT id::text, key, rule_id, rule_version, title, explanation,
+    `SELECT id::text, run_id::text, key, rule_id, rule_version, title, explanation,
             confidence, business_date::text, evidence, discrepancy_paise::text, legs, status
      FROM match_proposals
      ${where}
@@ -218,6 +292,7 @@ export async function listProposals(
   );
   return res.rows.map((r) => ({
     id: r.id,
+    runId: r.run_id,
     key: r.key,
     ruleId: r.rule_id,
     ruleVersion: r.rule_version,
@@ -239,8 +314,42 @@ export async function reviewProposal(
   expectedEvidence: string[],
 ): Promise<{ outcome: "approved" | "rejected"; journalId?: string }> {
   await lockReconciliation(client);
+  return reviewLockedProposal(client, key, outcome, expectedEvidence);
+}
+
+export const MAX_EXACT_APPROVALS = 50;
+
+export async function approveExactProposals(
+  client: PoolClient,
+  proposals: readonly { key: string; runId: string; evidence: string[] }[],
+) {
+  if (proposals.length < 1 || proposals.length > MAX_EXACT_APPROVALS) {
+    throw new ValidationError(`Select between 1 and ${MAX_EXACT_APPROVALS} proposals`);
+  }
+  if (new Set(proposals.map((p) => p.key)).size !== proposals.length) {
+    throw new ValidationError("Each proposal can appear only once");
+  }
+
+  // The caller owns one transaction for the batch, including audit and outbox writes.
+  await lockReconciliation(client);
+  for (const { key, runId, evidence } of proposals) {
+    await reviewLockedProposal(client, key, "approved", evidence, { runId });
+  }
+  return { approved: proposals.length };
+}
+
+async function reviewLockedProposal(
+  client: PoolClient,
+  key: string,
+  outcome: "approved" | "rejected",
+  expectedEvidence: string[],
+  exactReview?: { runId: string },
+) {
   const propRes = await client.query<{
     id: string;
+    run_id: string | null;
+    confidence: string;
+    discrepancy_paise: string;
     key: string;
     title: string;
     business_date: string;
@@ -248,7 +357,8 @@ export async function reviewProposal(
     legs: [string, string][];
     status: string;
   }>(
-    `SELECT id::text, key, title, business_date::text, evidence, legs, status
+    `SELECT id::text, run_id::text, confidence, discrepancy_paise::text,
+            key, title, business_date::text, evidence, legs, status
      FROM match_proposals
      WHERE key = $1
      FOR UPDATE`,
@@ -257,6 +367,14 @@ export async function reviewProposal(
   const proposal = propRes.rows[0];
   if (!proposal || proposal.status !== "pending") {
     throw new ConflictError("Proposal already decided or no longer pending");
+  }
+  if (exactReview) {
+    if (!proposal.run_id || proposal.run_id !== exactReview.runId) {
+      throw new ConflictError("A newer run replaced this proposal. Review the updated list.");
+    }
+    if (proposal.confidence !== "exact" || proposal.discrepancy_paise !== "0") {
+      throw new ConflictError("Only exact proposals with zero discrepancy can be approved together");
+    }
   }
   if (JSON.stringify(proposal.evidence) !== JSON.stringify(expectedEvidence)) {
     throw new ConflictError("Evidence changed since proposal was loaded");
@@ -383,13 +501,19 @@ export async function reviewProposal(
         if (payouts.length !== payoutExts.length) {
           throw new ConflictError("Settlement evidence is incomplete");
         }
+        // Check before inserting any rows so one grouped settlement can share its bank credit.
         const payments = await client.query(
-          `SELECT external_id FROM payments WHERE external_id = ANY($1::text[])
-           AND status <> 'reversed' ORDER BY id FOR UPDATE`,
-          [payouts.map((p) => p.reference)],
+          `SELECT p.external_id FROM payments p WHERE p.external_id = ANY($1::text[])
+           AND p.status <> 'reversed'
+           AND NOT EXISTS (
+             SELECT 1 FROM settlements s
+             WHERE s.payment_external_id = p.external_id OR s.bank_external_id = $2
+           )
+           ORDER BY p.id FOR UPDATE`,
+          [payouts.map((p) => p.reference), bankEv],
         );
-        if (payments.rows.length !== new Set(payouts.map((p) => p.reference)).size) {
-          throw new ConflictError("Settlement payment is missing or reversed");
+        if (payments.rows.length !== payouts.length) {
+          throw new ConflictError("Payment unavailable or bank credit already settled");
         }
         // Tolerance matching adjusts the fee to the observed bank credit.
         // Keep original evidence intact and persist what the journal booked.

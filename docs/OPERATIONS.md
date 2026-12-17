@@ -28,6 +28,12 @@ A Docker Desktop run of the [k6 scenario](../tests/load/reconcilex.k6.js) with 1
 
 Run `k6 run tests/load/reconcilex.k6.js` against the local demo. Run `node scripts/benchmark.mjs` after building to measure individual endpoints and inspect a query plan. The benchmark also runs reconciliation.
 
+## Optional document processing
+
+Use the Compose overlay described in the README. The OCR service binds only to an internal container network and has no database credentials. It accepts one bounded PNG or JPEG request at a time and runs as an unprivileged user. Images above 5 MB, 5,000 pixels per side or 12 megapixels are rejected. The engine has a 12-second limit. The processor does not keep uploads on disk. Reloading the application loses the image and any uncommitted corrections.
+
+To verify the OCR flow against the optional stack, run `pnpm exec playwright test tests/documents.spec.mjs --workers=1`. The test uses a clean invoice, a rotated lower-contrast invoice and an empty image. It checks selected fields and the import preview. The fixtures do not establish field-level accuracy for real documents.
+
 ## Boundaries
 
 The demo assumes a trusted local machine. A production deployment would need independently managed credentials and least-privilege service roles, TLS, secure cookies, external monitoring, a tested backup retention policy and independent accounting and security review. Audit proofs and checkpoints share the database trust boundary. The local relay records delivery digests without sending events to an external broker. The browser suite exercises Chromium and includes an automated accessibility check on the overview. Manual assistive technology testing remains outstanding.

@@ -19,6 +19,7 @@ export function buildApp(
         "req.headers.cookie",
         "req.headers.authorization",
         "body.password",
+        "body.token",
       ],
     },
     requestIdHeader: "x-request-id",
@@ -26,6 +27,8 @@ export function buildApp(
   });
 
   registerRateLimiter(app, [
+    { prefix: "/api/v1/documents/recognize", capacity: 4, refillPerSec: 0.25 },
+    { prefix: "/api/v1/invitations/redeem", capacity: 20, refillPerSec: 0.5 },
     { prefix: "/api/v1/login", capacity: 30, refillPerSec: 0.5 },
     { prefix: "/api/v1/import", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },

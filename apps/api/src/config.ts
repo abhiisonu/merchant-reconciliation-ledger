@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 const schema = z.object({
@@ -10,5 +11,6 @@ const schema = z.object({
 });
 
 export function config(env: NodeJS.ProcessEnv = process.env) {
-  return schema.parse(env);
+  const file = env.DATABASE_URL_FILE;
+  return schema.parse(file ? {...env,DATABASE_URL:readFileSync(file,"utf8").trim()} : env);
 }

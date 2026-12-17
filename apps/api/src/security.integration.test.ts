@@ -28,11 +28,41 @@ async function loginAs(login: string, password: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  await provision(pool, `adm-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "admin");
-  await provision(pool, `ana-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "analyst");
-  await provision(pool, `aud-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "auditor");
-  await provision(pool, `oth-${runId}`, "strong-synth-pass-1", `sec-b-${runId}`, "analyst");
-  await provision(pool, `brk-${runId}`, "strong-synth-pass-1", `sec-a-${runId}`, "analyst");
+  await provision(
+    pool,
+    `adm-${runId}`,
+    "strong-synth-pass-1",
+    `sec-a-${runId}`,
+    "admin",
+  );
+  await provision(
+    pool,
+    `ana-${runId}`,
+    "strong-synth-pass-1",
+    `sec-a-${runId}`,
+    "analyst",
+  );
+  await provision(
+    pool,
+    `aud-${runId}`,
+    "strong-synth-pass-1",
+    `sec-a-${runId}`,
+    "auditor",
+  );
+  await provision(
+    pool,
+    `oth-${runId}`,
+    "strong-synth-pass-1",
+    `sec-b-${runId}`,
+    "analyst",
+  );
+  await provision(
+    pool,
+    `brk-${runId}`,
+    "strong-synth-pass-1",
+    `sec-a-${runId}`,
+    "analyst",
+  );
 });
 
 afterAll(async () => {
@@ -41,6 +71,41 @@ afterAll(async () => {
 });
 
 describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injection", () => {
+  it("lets auditors revoke their own other sessions without affecting another account", async () => {
+    const name = `aud-${runId}`;
+    const active = await loginAs(name, "strong-synth-pass-1");
+    const other = await loginAs(name, "strong-synth-pass-1");
+    const outside = await loginAs(`oth-${runId}`, "strong-synth-pass-1");
+    const sessions = async (cookie: string) =>
+      (
+        await app.inject({ url: "/api/v1/sessions", headers: { cookie } })
+      ).json();
+    const outsideId = (await sessions(outside)).find(
+      (s: { current: boolean }) => s.current,
+    ).id;
+    const otherId = (await sessions(active)).find(
+      (s: { current: boolean }) => !s.current,
+    ).id;
+    const revoke = async (id: string) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/sessions/${id}/revoke`,
+        headers: { cookie: active, "x-reconcilex-client": "local" },
+        payload: {},
+      });
+    expect((await revoke(outsideId)).statusCode).toBe(404);
+    expect((await revoke(otherId)).statusCode).toBe(200);
+    expect(
+      (
+        await app.inject({
+          url: "/api/v1/sessions",
+          headers: { cookie: other },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(await sessions(active)).toHaveLength(1);
+  });
+
   it("enforces CSP/nosniff/DENY headers, CSRF guards, and OpenAPI schema discovery", async () => {
     const cookie = await loginAs(`ana-${runId}`, "strong-synth-pass-1");
 
@@ -54,7 +119,9 @@ describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injectio
     expect(spec.headers["x-frame-options"]).toBe("DENY");
     expect(spec.headers["cache-control"]).toBe("no-store");
     expect(spec.headers["cross-origin-opener-policy"]).toBe("same-origin");
-    expect(String(spec.headers["content-security-policy"])).toContain("frame-ancestors 'none'");
+    expect(String(spec.headers["content-security-policy"])).toContain(
+      "frame-ancestors 'none'",
+    );
     expect(spec.json().openapi).toBe("3.1.0");
 
     // Missing CSRF custom header must return 403
@@ -70,7 +137,11 @@ describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injectio
     const crossSite = await app.inject({
       method: "POST",
       url: "/api/v1/reconciliation/run",
-      headers: { cookie, "x-reconcilex-client": "local", "sec-fetch-site": "cross-site" },
+      headers: {
+        cookie,
+        "x-reconcilex-client": "local",
+        "sec-fetch-site": "cross-site",
+      },
       payload: {},
     });
     expect(crossSite.statusCode).toBe(403);
@@ -198,15 +269,21 @@ describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injectio
 
   it("counts concurrent failures and resets the counter after lockout expiry", async () => {
     const login = `adm-${runId}`;
-    const fail = () => app.inject({
-      method: "POST",
-      url: "/api/v1/login",
-      headers: { "x-reconcilex-client": "local" },
-      payload: { login, password: "wrong-password" },
-    });
+    const fail = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/login",
+        headers: { "x-reconcilex-client": "local" },
+        payload: { login, password: "wrong-password" },
+      });
     const results = await Promise.all(Array.from({ length: 5 }, fail));
-    expect(results.map((r) => r.statusCode).sort()).toEqual([401, 401, 401, 401, 423]);
-    await pool.query("UPDATE auth_lockouts SET locked_until = now() - interval '1 second' WHERE login = $1", [login]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([
+      401, 401, 401, 401, 423,
+    ]);
+    await pool.query(
+      "UPDATE auth_lockouts SET locked_until = now() - interval '1 second' WHERE login = $1",
+      [login],
+    );
     expect((await fail()).statusCode).toBe(401);
     await loginAs(login, "strong-synth-pass-1");
   });

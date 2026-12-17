@@ -41,6 +41,22 @@ Stop with `docker compose --profile demo down`. The database volume persists.
 
 A new import invalidates pending proposals when it inserts evidence. Rerunning the engine refreshes eligible proposals. A reviewer cannot approve a stale decision. Search groups beyond the subset solver's 20-candidate bound require manual review.
 
+## Investigate and correct a settlement
+
+The bank reconciliation panel compares imported credits with posted settlements and shows the difference. Open a credit to inspect the original evidence fingerprint, linked payout and payment, fee, invoice allocations and journal history. When both a payout and a bank credit lack a link and their amounts agree, a reviewer can record supporting evidence and confirm the match. The server checks eligibility again before posting.
+
+Use **Dry run** to preview how the reconciliation engine would change the queue. Exact proposals may be reviewed and posted in a single transaction. CSV and TSV files with different headers can be mapped before validation. Start with an explicit evidence kind and monetary unit.
+
+### Optional invoice image review
+
+```sh
+docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait
+```
+
+In **Import CSV**, choose **Review invoice image**. Select a PNG or JPEG, check the recognized words against their source regions, then enter the verified invoice values. The resulting draft goes through the same validation as other imports. Recognition runs locally in an isolated OCR container. Images are held for review and processing and are not retained.
+
+[Product maturity register](docs/MATURITY.md) · [HTTPS runtime with restricted database roles](docs/DEPLOYMENT.md)
+
 ## Verify
 
 Use Node.js 24 and pnpm 11.25.0 with the local demo running on its default ports. Tests write synthetic records. Use a separate disposable workspace for verification.

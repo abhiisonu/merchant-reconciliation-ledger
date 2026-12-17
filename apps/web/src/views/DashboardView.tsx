@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, CheckCircle2, FileUp, Play, ShieldCheck } from "lucide-react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  FileUp,
+  Play,
+  ShieldCheck,
+} from "lucide-react";
+import { DocumentReviewButton } from "../components/DocumentReview.js";
+import { Credits } from "../components/Credits.js";
 import { CashflowChart } from "../components/CashflowChart.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -37,10 +45,12 @@ interface DashboardData {
 }
 
 export default function DashboardView({
+  demo,
   readOnly,
   onNavigate,
   onNotify,
 }: {
+  demo: boolean;
   readOnly: boolean;
   onNavigate: (tab: string) => void;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -64,7 +74,11 @@ export default function DashboardView({
     mutationFn: async () => {
       const ex = await apiFetch<{ csv: string }>("example");
       await apiFetch("imports", {
-        body: { csv: ex.csv, filename: "worked-example.csv", autoReconcile: false },
+        body: {
+          csv: ex.csv,
+          filename: "worked-example.csv",
+          autoReconcile: false,
+        },
         idempotencyKey: `dash-bootstrap-${Date.now()}`,
       });
       return apiFetch("reconciliation/run", { method: "POST" });
@@ -77,7 +91,8 @@ export default function DashboardView({
   });
 
   if (isLoading) return <div className="card">Loading overview…</div>;
-  if (error || !data) return <div className="toast toast-error">Failed to load dashboard</div>;
+  if (error || !data)
+    return <div className="toast toast-error">Failed to load dashboard</div>;
 
   const bankRow = data.trialBalance.find((r) => r.account === "Bank");
   const bankBalance = bankRow?.netBalancePaise ?? "0";
@@ -89,32 +104,41 @@ export default function DashboardView({
         <div>
           <h2 className="page-title">Financial Operations Overview</h2>
           <span className="page-sub">
-            {data.stats.evidence_count} evidence records · {data.stats.invoice_count} invoices · {data.stats.payment_count} receipts
+            {data.stats.evidence_count} evidence records ·{" "}
+            {data.stats.invoice_count} invoices · {data.stats.payment_count}{" "}
+            receipts
           </span>
         </div>
         <div className="row-gap">
-          {!readOnly && <button className="btn" onClick={() => onNavigate("import")}>
-            <FileUp size={14} /> Import CSV
-          </button>}
+          {!readOnly && <DocumentReviewButton />}
+          {!readOnly && (
+            <button className="btn" onClick={() => onNavigate("import")}>
+              <FileUp size={14} /> Import CSV
+            </button>
+          )}
           <button className="btn" onClick={() => onNavigate("ledger")}>
             Ledger <ArrowUpRight size={14} />
           </button>
-          {!readOnly && !isEmptyWorkspace && <button
-            className="btn btn-primary"
-            disabled={runMutation.isPending || bootstrapDemo.isPending}
-            onClick={() => runMutation.mutate()}
-          >
-            <Play size={14} /> {runMutation.isPending ? "Running…" : "Run Reconciliation"}
-          </button>}
+          {!readOnly && !isEmptyWorkspace && (
+            <button
+              className="btn btn-primary"
+              disabled={runMutation.isPending || bootstrapDemo.isPending}
+              onClick={() => runMutation.mutate()}
+            >
+              <Play size={14} />{" "}
+              {runMutation.isPending ? "Running…" : "Run Reconciliation"}
+            </button>
+          )}
         </div>
       </div>
 
-      {isEmptyWorkspace && !readOnly && (
+      {isEmptyWorkspace && !readOnly && demo && (
         <div className="card row-between">
           <div>
             <strong>Workspace has no imported evidence yet</strong>
             <div style={{ fontSize: 13.5, color: "var(--text-muted)" }}>
-              Load the synthetic Indian merchant dataset and run the reconciliation engine in one click.
+              Load the synthetic Indian merchant dataset and run the
+              reconciliation engine in one click.
             </div>
           </div>
           <button
@@ -122,7 +146,8 @@ export default function DashboardView({
             disabled={bootstrapDemo.isPending}
             onClick={() => bootstrapDemo.mutate()}
           >
-            <Play size={14} /> {bootstrapDemo.isPending ? "Loading…" : "Load Sample & Reconcile"}
+            <Play size={14} />{" "}
+            {bootstrapDemo.isPending ? "Loading…" : "Load Sample & Reconcile"}
           </button>
         </div>
       )}
@@ -132,11 +157,14 @@ export default function DashboardView({
           <span className="metric-label">Settled Bank Position</span>
           <span className="metric-value mono">{formatInr(bankBalance)}</span>
           <div className="metric-foot">
-            <span>Synthetic INR</span>
+            <span>{demo ? "Synthetic INR" : "INR"}</span>
             <ArrowUpRight size={14} aria-hidden="true" />
           </div>
         </button>
-        <button className="metric-cell" onClick={() => onNavigate("reconciliation")}>
+        <button
+          className="metric-cell"
+          onClick={() => onNavigate("reconciliation")}
+        >
           <span className="metric-label">Pending Review</span>
           <span className="metric-value">{data.stats.pending_proposals}</span>
           <div className="metric-foot">
@@ -144,7 +172,10 @@ export default function DashboardView({
             <ArrowUpRight size={14} aria-hidden="true" />
           </div>
         </button>
-        <button className="metric-cell" onClick={() => onNavigate("exceptions")}>
+        <button
+          className="metric-cell"
+          onClick={() => onNavigate("exceptions")}
+        >
           <span className="metric-label">Open Exceptions</span>
           <span className="metric-value">{data.stats.open_exceptions}</span>
           <div className="metric-foot">
@@ -162,6 +193,8 @@ export default function DashboardView({
         </button>
       </section>
 
+      <Credits readOnly={readOnly} />
+
       <div className="bento-grid">
         <div className="card">
           <div className="row-between" style={{ marginBottom: 14 }}>
@@ -171,7 +204,10 @@ export default function DashboardView({
                 Net debit and credit balances by account
               </div>
             </div>
-            <button className="btn btn-sm" onClick={() => onNavigate("accounts")}>
+            <button
+              className="btn btn-sm"
+              onClick={() => onNavigate("accounts")}
+            >
               Chart of Accounts
             </button>
           </div>
@@ -181,7 +217,14 @@ export default function DashboardView({
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="card row-between">
             <div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-subtle)", textTransform: "uppercase" }}>
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "var(--text-subtle)",
+                  textTransform: "uppercase",
+                }}
+              >
                 Ledger integrity
               </div>
               <div style={{ marginTop: 4, fontWeight: 600 }}>
@@ -191,10 +234,16 @@ export default function DashboardView({
               </div>
             </div>
             <div className="row-gap">
-              <span className={`badge ${data.integrity.healthy ? "badge-success" : "badge-danger"}`}>
-                {data.integrity.healthy && <CheckCircle2 size={12} />} {data.integrity.healthy ? "Verified" : "Failed"}
+              <span
+                className={`badge ${data.integrity.healthy ? "badge-success" : "badge-danger"}`}
+              >
+                {data.integrity.healthy && <CheckCircle2 size={12} />}{" "}
+                {data.integrity.healthy ? "Verified" : "Failed"}
               </span>
-              <button className="btn btn-sm" onClick={() => onNavigate("integrity")}>
+              <button
+                className="btn btn-sm"
+                onClick={() => onNavigate("integrity")}
+              >
                 <ShieldCheck size={13} /> Details
               </button>
             </div>
@@ -203,25 +252,37 @@ export default function DashboardView({
           <div className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
               <strong style={{ fontSize: 15 }}>Recent Engine Runs</strong>
-              <span className="mono" style={{ fontSize: 12.5, color: "var(--text-subtle)" }}>
-                {data.recentRuns.length ? `Latest ${data.recentRuns.length}` : ""}
+              <span
+                className="mono"
+                style={{ fontSize: 12.5, color: "var(--text-subtle)" }}
+              >
+                {data.recentRuns.length
+                  ? `Latest ${data.recentRuns.length}`
+                  : ""}
               </span>
             </div>
             {data.recentRuns.length === 0 ? (
-              <div className="empty-state" style={{ padding: 20 }}>No reconciliation runs recorded yet.</div>
+              <div className="empty-state" style={{ padding: 20 }}>
+                No reconciliation runs recorded yet.
+              </div>
             ) : (
               <div>
                 {data.recentRuns.map((run) => (
                   <div key={run.id} className="hairline-row">
                     <div>
                       <div style={{ fontSize: 14, fontWeight: 500 }}>
-                        {run.proposalsCreated} proposals · {run.exceptionsCreated} exceptions
+                        {run.proposalsCreated} proposals ·{" "}
+                        {run.exceptionsCreated} exceptions
                       </div>
-                      <div style={{ fontSize: 12.5, color: "var(--text-subtle)" }}>
+                      <div
+                        style={{ fontSize: 12.5, color: "var(--text-subtle)" }}
+                      >
                         {new Date(run.createdAt).toLocaleString()}
                       </div>
                     </div>
-                    <span className="badge badge-neutral mono">{run.durationMs} ms</span>
+                    <span className="badge badge-neutral mono">
+                      {run.durationMs} ms
+                    </span>
                   </div>
                 ))}
               </div>

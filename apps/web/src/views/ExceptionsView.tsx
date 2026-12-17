@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { CreditTrace } from "../components/Credits.js";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
@@ -25,16 +26,29 @@ export default function ExceptionsView({
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("open");
   const [selected, setSelected] = useState<ExceptionRow | null>(null);
+  const [credit, openCredit] = useState("");
   const [note, setNote] = useState("");
 
-  const { data = [], isLoading } = useQuery({
+  const {
+    data = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["exceptions", statusFilter],
     queryFn: ({ signal }) =>
-      apiFetch<ExceptionRow[]>(`reconciliation/exceptions?status=${statusFilter}`, { signal }),
+      apiFetch<ExceptionRow[]>(
+        `reconciliation/exceptions?status=${statusFilter}`,
+        { signal },
+      ),
   });
 
   const resolveMut = useMutation({
-    mutationFn: (vars: { id: string; status: "resolved" | "ignored"; note: string }) =>
+    mutationFn: (vars: {
+      id: string;
+      status: "resolved" | "ignored";
+      note: string;
+    }) =>
       apiFetch(`reconciliation/exceptions/${vars.id}/resolve`, {
         body: { status: vars.status, note: vars.note },
       }),
@@ -56,7 +70,11 @@ export default function ExceptionsView({
             Unmatched, ambiguous, or conflicting financial evidence
           </span>
         </div>
-        <div className="segmented-control" role="tablist" aria-label="Filter exceptions">
+        <div
+          className="segmented-control"
+          role="tablist"
+          aria-label="Filter exceptions"
+        >
           {(["open", "resolved", "ignored"] as const).map((status) => (
             <button
               key={status}
@@ -71,24 +89,57 @@ export default function ExceptionsView({
         </div>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <button className="btn" onClick={() => void refetch()}>
+          Could not load exceptions. Retry
+        </button>
+      ) : isLoading ? (
         <div className="card">Loading exceptions…</div>
       ) : (
         <VirtualTable
           data={data}
           emptyMessage={`No ${statusFilter} exceptions.`}
           columns={[
-            { key: "record", header: "Record", width: "130px", render: (r) => <span className="mono">{r.record}</span> },
-            { key: "kind", header: "Kind", width: "90px", render: (r) => <span className="badge badge-neutral">{r.kind}</span> },
-            { key: "category", header: "Category", width: "170px", render: (r) => <span className="mono">{r.category}</span> },
-            { key: "reason", header: "Reason", width: "minmax(220px, 1fr)", render: (r) => r.reason },
+            {
+              key: "record",
+              header: "Record",
+              width: "130px",
+              render: (r) => <span className="mono">{r.record}</span>,
+            },
+            {
+              key: "kind",
+              header: "Kind",
+              width: "90px",
+              render: (r) => (
+                <span className="badge badge-neutral">{r.kind}</span>
+              ),
+            },
+            {
+              key: "category",
+              header: "Category",
+              width: "170px",
+              render: (r) => <span className="mono">{r.category}</span>,
+            },
+            {
+              key: "reason",
+              header: "Reason",
+              width: "minmax(220px, 1fr)",
+              render: (r) => r.reason,
+            },
             {
               key: "action",
               header: "Action",
               width: "120px",
               align: "right",
               render: (r) =>
-                r.status === "open" && !readOnly ? (
+                r.kind === "bank" ? (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => openCredit(r.record)}
+                  >
+                    Investigate
+                  </button>
+                ) : r.status === "open" && !readOnly ? (
                   <button className="btn btn-sm" onClick={() => setSelected(r)}>
                     Resolve
                   </button>
@@ -100,6 +151,13 @@ export default function ExceptionsView({
         />
       )}
 
+      {credit && (
+        <CreditTrace
+          id={credit}
+          readOnly={readOnly}
+          close={() => openCredit("")}
+        />
+      )}
       <Modal
         open={selected !== null}
         onClose={() => setSelected(null)}
@@ -108,8 +166,12 @@ export default function ExceptionsView({
       >
         {selected && (
           <>
-            <h3 style={{ marginTop: 0 }}>Resolve Exception: {selected.record}</h3>
-            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>{selected.reason}</p>
+            <h3 style={{ marginTop: 0 }}>
+              Resolve Exception: {selected.record}
+            </h3>
+            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>
+              {selected.reason}
+            </p>
             <label className="field" style={{ marginBottom: 12 }}>
               Resolution note
               <textarea
@@ -124,14 +186,26 @@ export default function ExceptionsView({
               <button
                 className="btn btn-primary"
                 disabled={note.trim().length < 2 || resolveMut.isPending}
-                onClick={() => resolveMut.mutate({ id: selected.id, status: "resolved", note })}
+                onClick={() =>
+                  resolveMut.mutate({
+                    id: selected.id,
+                    status: "resolved",
+                    note,
+                  })
+                }
               >
                 Mark Resolved
               </button>
               <button
                 className="btn"
                 disabled={note.trim().length < 2 || resolveMut.isPending}
-                onClick={() => resolveMut.mutate({ id: selected.id, status: "ignored", note })}
+                onClick={() =>
+                  resolveMut.mutate({
+                    id: selected.id,
+                    status: "ignored",
+                    note,
+                  })
+                }
               >
                 Ignore
               </button>

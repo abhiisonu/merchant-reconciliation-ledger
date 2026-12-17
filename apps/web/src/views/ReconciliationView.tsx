@@ -1,7 +1,53 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock, Network, Play, X } from "lucide-react";
+import { Check, Clock, Eye, Network, Play, X } from "lucide-react";
 import { useState } from "react";
+import { Modal } from "../components/Modal.js";
 import { apiFetch, formatInr } from "../lib/api.js";
+
+const MAX_EXACT_APPROVALS = 50;
+
+interface QueueDiff {
+  before: number;
+  after: number;
+  added: number;
+  updated: number;
+  removed: number;
+  examples: { change: "added" | "updated" | "removed"; description: string }[];
+}
+
+interface DryRun {
+  tolerancePaise: string;
+  ambiguousCount: number;
+  proposals: QueueDiff;
+  exceptions: QueueDiff;
+  keptClosed: number;
+}
+
+function QueueChanges({ name, diff }: { name: string; diff: QueueDiff }) {
+  return (
+    <section style={{ paddingBlock: 14, borderTop: "1px solid var(--border)" }}>
+      <div className="row-between">
+        <strong>{name}</strong>
+        <span className="mono">{diff.before} now → {diff.after} after run</span>
+      </div>
+      <p className="page-sub" style={{ marginBlock: 8 }}>
+        {diff.added} added · {diff.updated} updated · {diff.removed} removed from queue
+      </p>
+      {diff.examples.length > 0 && (
+        <ul style={{ paddingLeft: 18, marginBottom: 0, fontSize: 13, overflowWrap: "anywhere" }}>
+          {diff.examples.map((example, index) => (
+            <li key={index} style={{ marginTop: 6 }}>
+              {example.description} <span className="badge badge-neutral">{example.change}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {diff.added + diff.updated + diff.removed > diff.examples.length && (
+        <small>Showing the first {diff.examples.length} changes.</small>
+      )}
+    </section>
+  );
+}
 
 interface FlowSolveResult {
   kind: "empty" | "unique" | "ambiguous";
@@ -12,6 +58,7 @@ interface FlowSolveResult {
 
 interface Proposal {
   id: string;
+  runId: string | null;
   key: string;
   ruleId: string;
   ruleVersion: string;
@@ -37,16 +84,17 @@ export default function ReconciliationView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tolerancePaise, setTolerancePaise] = useState("0");
   const [flowResult, setFlowResult] = useState<FlowSolveResult | null>(null);
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const [batch, setBatch] = useState<Proposal[]>([]);
 
-  const proposalAmount = (p: Proposal): string => {
+  const proposalDebit = (p: Proposal): bigint => {
     let sum = 0n;
     for (const [, amt] of p.legs) {
       const v = BigInt(amt);
       if (v > 0n) sum += v;
     }
-    return formatInr(sum.toString());
+    return sum;
   };
+  const proposalAmount = (p: Proposal) => formatInr(proposalDebit(p).toString());
 
   const { data = [], isLoading, error } = useQuery({
     queryKey: ["proposals", filter],
@@ -56,11 +104,15 @@ export default function ReconciliationView({
 
   const activeProposal = data.find((p) => p.id === selectedId) ?? data[0] ?? null;
 
+  const validTolerance = /^(0|[1-9]\d{0,6})$/.test(tolerancePaise);
+  const preview = useMutation({
+    mutationFn: (tolerance: string) =>
+      apiFetch<DryRun>(`reconciliation/dry-run?tolerancePaise=${encodeURIComponent(tolerance)}`),
+    onError: (e: Error) => onNotify(e.message, true),
+  });
   const runNow = useMutation({
-    mutationFn: () =>
-      apiFetch("reconciliation/run", {
-        body: { tolerancePaise: /^\d+$/.test(tolerancePaise) ? tolerancePaise : "0" },
-      }),
+    mutationFn: (tolerance: string) =>
+      apiFetch("reconciliation/run", { body: { tolerancePaise: tolerance } }),
     onSuccess: () => {
       void qc.invalidateQueries();
       onNotify("Reconciliation pass completed");
@@ -97,27 +149,20 @@ export default function ReconciliationView({
     onError: (e: Error) => onNotify(e.message, true),
   });
 
-  const exactPending = filter === "pending" ? data.filter((p) => p.confidence === "exact") : [];
-
-  const approveAllExact = async () => {
-    if (exactPending.length === 0) return;
-    setBulkBusy(true);
-    let count = 0;
-    try {
-      for (const p of exactPending) {
-        await apiFetch("reconciliation/proposals/review", {
-          body: { key: p.key, outcome: "approved", evidence: p.evidence },
-        });
-        count++;
-      }
-      onNotify(`Approved ${count} exact proposal${count === 1 ? "" : "s"}`);
-    } catch (e) {
-      onNotify((e as Error).message, true);
-    } finally {
-      await qc.invalidateQueries();
-      setBulkBusy(false);
-    }
-  };
+  const exactPending = data.filter((p) =>
+    p.status === "pending" && p.confidence === "exact" && p.discrepancyPaise === "0" && p.runId,
+  );
+  const approveExact = useMutation({
+    mutationFn: (proposals: Proposal[]) =>
+      apiFetch<{ approved: number }>("reconciliation/proposals/approve-exact", {
+        body: { proposals: proposals.map(({ key, runId, evidence }) => ({ key, runId, evidence })) },
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    onSuccess: ({ approved }) => onNotify(`Approved and posted ${approved} exact proposals`),
+    onError: (e: Error) => onNotify(e.message, true),
+    onSettled: () => qc.invalidateQueries(),
+  });
+  const bulkBusy = approveExact.isPending;
 
   return (
     <>
@@ -125,7 +170,7 @@ export default function ReconciliationView({
         <div>
           <h2 className="page-title">Reconciliation Workbench</h2>
           <span className="page-sub">
-            One-click proposal approval and lock-revalidated journal posting
+            Review journal entries individually or approve exact matches together.
           </span>
         </div>
         <div className="row-gap">
@@ -145,15 +190,28 @@ export default function ReconciliationView({
               </button>
             ))}
           </div>
-          <input
-            className="input mono"
-            style={{ width: 96 }}
-            value={tolerancePaise}
-            onChange={(e) => setTolerancePaise(e.target.value)}
-            title="Settlement fee tolerance in paise"
-            aria-label="Tolerance paise"
-            placeholder="Tol (p)"
-          />
+          <label className="row-gap" style={{ fontSize: 13 }}>
+            Tolerance (paise)
+            <input
+              className="input mono"
+              style={{ width: 96 }}
+              value={tolerancePaise}
+              inputMode="numeric"
+              onChange={(e) => setTolerancePaise(e.target.value)}
+              title="Settlement fee tolerance in paise"
+              aria-label="Tolerance paise"
+              aria-invalid={!validTolerance}
+              disabled={preview.isPending}
+            />
+          </label>
+          {!validTolerance && <span role="alert">Enter 0 to 9999999 paise without leading zeros.</span>}
+          <button
+            className="btn"
+            disabled={!validTolerance || preview.isPending || runNow.isPending || bulkBusy || review.isPending}
+            onClick={() => preview.mutate(tolerancePaise)}
+          >
+            <Eye size={14} /> {preview.isPending ? "Previewing…" : "Dry run"}
+          </button>
           <button
             className="btn"
             disabled={flowSolveMut.isPending}
@@ -166,23 +224,23 @@ export default function ReconciliationView({
               {exactPending.length > 1 && (
                 <button
                   className="btn"
-                  disabled={bulkBusy || review.isPending}
-                  onClick={() => void approveAllExact()}
+                  disabled={bulkBusy || review.isPending || runNow.isPending || preview.isPending || !!error}
+                  onClick={() => setBatch(exactPending.slice(0, MAX_EXACT_APPROVALS))}
                 >
-                  <Check size={14} /> Approve Exact ({exactPending.length})
+                  <Check size={14} /> {bulkBusy ? "Posting…" : `Approve Exact (${Math.min(exactPending.length, MAX_EXACT_APPROVALS)})`}
                 </button>
               )}
               <button
                 className="btn"
-                disabled={runAsync.isPending}
+                disabled={runAsync.isPending || bulkBusy}
                 onClick={() => runAsync.mutate()}
               >
                 <Clock size={14} /> Queue
               </button>
               <button
                 className="btn btn-primary"
-                disabled={runNow.isPending}
-                onClick={() => runNow.mutate()}
+                disabled={!validTolerance || runNow.isPending || bulkBusy || preview.isPending}
+                onClick={() => runNow.mutate(tolerancePaise)}
               >
                 <Play size={14} /> Run Engine
               </button>
@@ -190,6 +248,83 @@ export default function ReconciliationView({
           )}
         </div>
       </div>
+
+      {preview.data && (
+        <Modal open onClose={preview.reset} label="Reconciliation dry run" width="min(600px, 92vw)">
+          <div className="row-between">
+            <h3 style={{ margin: 0 }}>Reconciliation dry run</h3>
+            <span className="badge badge-neutral">No changes saved</span>
+          </div>
+          <p className="page-sub">
+            {formatInr(preview.data.tolerancePaise)} fee tolerance · {preview.data.ambiguousCount} ambiguous matches
+          </p>
+          <QueueChanges name="Pending proposals" diff={preview.data.proposals} />
+          <QueueChanges name="Open exceptions" diff={preview.data.exceptions} />
+          {preview.data.keptClosed > 0 && (
+            <p className="page-sub">Previously resolved or ignored findings kept closed · {preview.data.keptClosed}</p>
+          )}
+          {!readOnly && <p className="page-sub">Running the engine checks the latest evidence again and saves the results.</p>}
+          <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 16 }}>
+            <button className="btn" onClick={() => preview.reset()}>Close</button>
+            {!readOnly && (
+              <button
+                className="btn btn-primary"
+                disabled={runNow.isPending || bulkBusy || review.isPending}
+                onClick={() => {
+                  runNow.mutate(preview.data.tolerancePaise);
+                  preview.reset();
+                }}
+              >
+                <Play size={14} /> Run &amp; save
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      <Modal
+        open={!readOnly && batch.length > 0}
+        onClose={() => setBatch([])}
+        label="Review exact matches"
+        width="min(600px, 92vw)"
+      >
+        <h3 style={{ marginTop: 0 }}>Review {batch.length} exact matches</h3>
+        <p className="page-sub">
+          Only matches with zero discrepancy are included. If any proposal has changed,
+          the entire batch will be cancelled.
+          {exactPending.length > batch.length && ` This batch covers the first ${batch.length} of ${exactPending.length} eligible matches.`}
+        </p>
+        <div style={{ maxHeight: "36vh", overflowY: "auto", marginBlock: 16 }}>
+          {batch.map((p) => (
+            <div key={p.id} className="row-between" style={{ borderBottom: "1px solid var(--border)", paddingBlock: 10 }}>
+              <div style={{ overflowWrap: "anywhere" }}>
+                <strong>{p.title}</strong>
+                <div className="mono" style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {p.date} · {p.evidence.join(" · ")}
+                </div>
+              </div>
+              <span className="mono">{proposalAmount(p)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="row-between">
+          <strong>Total journal debits</strong>
+          <strong className="mono">{formatInr(batch.reduce((sum, p) => sum + proposalDebit(p), 0n).toString())}</strong>
+        </div>
+        <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 20 }}>
+          <button className="btn" onClick={() => setBatch([])}>Cancel</button>
+          <button
+            className="btn btn-primary"
+            disabled={bulkBusy}
+            onClick={() => {
+              approveExact.mutate(batch);
+              setBatch([]);
+            }}
+          >
+            Approve &amp; post {batch.length} journals
+          </button>
+        </div>
+      </Modal>
 
       {flowResult && (
         <div className="flow-strip">

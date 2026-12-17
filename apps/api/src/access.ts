@@ -5,8 +5,18 @@ import { promisify } from "node:util";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
+import {
+  invitationRedemptionPath,
+  registerInvitations,
+} from "./invitations.js";
 
 const derive = promisify(scrypt);
+async function passwordCredentials(password: string) {
+  const salt = randomBytes(24).toString("hex");
+  const digest = (await derive(password, salt, 64)) as Buffer;
+  return { salt, digest: digest.toString("hex") };
+}
+
 export type Member = { login: string; tenant: string; role: string };
 const context = new WeakMap<FastifyRequest, Member>();
 
@@ -19,7 +29,8 @@ export function member(req: FastifyRequest): Member {
 const tokenHash = (r: FastifyRequest) =>
   createHash("sha256")
     .update(
-      (r.headers.cookie || "").match(/(?:^|; )rx=([a-f0-9]{64})(?:;|$)/)?.[1] || "",
+      (r.headers.cookie || "").match(/(?:^|; )rx=([a-f0-9]{64})(?:;|$)/)?.[1] ||
+        "",
     )
     .digest("hex");
 
@@ -38,11 +49,10 @@ export async function provision(
   ) {
     throw new Error("Invalid member configuration");
   }
-  const salt = randomBytes(24).toString("hex");
-  const digest = (await derive(password, salt, 64)) as Buffer;
+  const { salt, digest } = await passwordCredentials(password);
   await pool.query(
     "INSERT INTO members VALUES($1,$2,$3,$4,$5) ON CONFLICT(login) DO NOTHING",
-    [login, tenant, role, salt, digest.toString("hex")],
+    [login, tenant, role, salt, digest],
   );
 }
 
@@ -64,13 +74,17 @@ export async function configureDemo(pool: Pool, enabled: boolean) {
   }
   // A persistent demo volume may still contain seeded accounts and live sessions.
   // Preserve independently provisioned accounts with the same names.
-  const { rows } = await pool.query<{ login: string; salt: string; digest: string }>(
-    "SELECT login, salt, digest FROM members WHERE login = ANY($1::text[])",
-    [demoMembers.map(([login]) => login)],
-  );
+  const { rows } = await pool.query<{
+    login: string;
+    salt: string;
+    digest: string;
+  }>("SELECT login, salt, digest FROM members WHERE login = ANY($1::text[])", [
+    demoMembers.map(([login]) => login),
+  ]);
   for (const row of rows) {
     const hash = (await derive(demoPassword, row.salt, 64)) as Buffer;
-    if (timingSafeEqual(Buffer.from(row.digest, "hex"), hash)) disabled.add(row.login);
+    if (timingSafeEqual(Buffer.from(row.digest, "hex"), hash))
+      disabled.add(row.login);
   }
   return disabled;
 }
@@ -97,7 +111,12 @@ export function registerAccess(
       return reply.code(403).send({ message: "Invalid origin" });
     }
 
-    if (pathname === "/api/v1/login") return;
+    if (
+      (req.method === "GET" && pathname === "/api/v1/login-options") ||
+      pathname === "/api/v1/login" ||
+      (req.method === "POST" && pathname === invitationRedemptionPath)
+    )
+      return;
 
     const m = (
       await pool.query<Member>(
@@ -118,15 +137,25 @@ export function registerAccess(
       m.role === "auditor" &&
       req.method !== "GET" &&
       req.method !== "HEAD" &&
-      pathname !== "/api/v1/logout"
+      pathname !== "/api/v1/logout" &&
+      pathname !== "/api/v1/sessions/:id/revoke"
     ) {
       return reply.code(403).send({ message: "Read-only account" });
     }
   });
 
+  registerInvitations(app, pool, member, passwordCredentials);
+
+  app.get("/api/v1/login-options", async () => ({
+    demo: process.env.DEMO_MODE === "true",
+  }));
+
   app.post("/api/v1/login", async (req, reply) => {
     const parsed = z
-      .object({ login: z.string().regex(/^[\w-]{1,50}$/), password: z.string().min(1).max(200) })
+      .object({
+        login: z.string().regex(/^[\w-]{1,50}$/),
+        password: z.string().min(1).max(200),
+      })
       .safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ message: "Invalid login payload" });
@@ -152,10 +181,14 @@ export function registerAccess(
     }
 
     const m = (
-      await pool.query<{ login: string; tenant: string; salt: string; digest: string }>(
-        "SELECT login, tenant, salt, digest FROM members WHERE login = $1",
-        [login],
-      )
+      await pool.query<{
+        login: string;
+        tenant: string;
+        salt: string;
+        digest: string;
+      }>("SELECT login, tenant, salt, digest FROM members WHERE login = $1", [
+        login,
+      ])
     ).rows[0];
 
     const hash = (await derive(
@@ -164,7 +197,11 @@ export function registerAccess(
       64,
     )) as Buffer;
 
-    if (!m || disabled.has(login) || !timingSafeEqual(Buffer.from(m.digest, "hex"), hash)) {
+    if (
+      !m ||
+      disabled.has(login) ||
+      !timingSafeEqual(Buffer.from(m.digest, "hex"), hash)
+    ) {
       // Count against the locked row so concurrent failures cannot overwrite one another.
       const failure = await pool.query<{ locked_until: Date | null }>(
         `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
@@ -185,9 +222,10 @@ export function registerAccess(
       );
       if (!failure.rows[0] || failure.rows[0].locked_until) {
         reply.header("retry-after", "600");
-        return reply
-          .code(423)
-          .send({ message: "Too many failed login attempts; account locked for 10 minutes" });
+        return reply.code(423).send({
+          message:
+            "Too many failed login attempts; account locked for 10 minutes",
+        });
       }
       return reply.code(401).send({ message: "Invalid login" });
     }
@@ -202,7 +240,7 @@ export function registerAccess(
 
     const secret = randomBytes(32).toString("hex");
     await pool.query(
-      "INSERT INTO sessions VALUES($1, $2, now() + interval '8 hours')",
+      "INSERT INTO sessions (token,login,expires_at) VALUES($1, $2, now() + interval '8 hours')",
       [createHash("sha256").update(secret).digest("hex"), login],
     );
 
@@ -211,6 +249,33 @@ export function registerAccess(
       `rx=${secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secureFlag}`,
     );
     return { login };
+  });
+
+  app.get("/api/v1/sessions", async (req) => {
+    const { login } = member(req);
+    const sessions = await pool.query(
+      `SELECT id, issued_at AS "issuedAt", expires_at AS "expiresAt", token=$2 AS current
+       FROM sessions WHERE login=$1 AND expires_at>now()
+       ORDER BY (token=$2) DESC, issued_at DESC LIMIT 100`,
+      [login, tokenHash(req)],
+    );
+    return sessions.rows;
+  });
+
+  app.post("/api/v1/sessions/:id/revoke", async (req, reply) => {
+    const { login } = member(req);
+    const params = z.object({ id: z.uuid() }).safeParse(req.params);
+    if (!params.success)
+      return reply.code(400).send({ message: "Invalid session identifier" });
+    const deleted = await pool.query(
+      "DELETE FROM sessions WHERE login=$1 AND id=$2 AND token<>$3",
+      [login, params.data.id, tokenHash(req)],
+    );
+    if (!deleted.rowCount)
+      return reply.code(404).send({
+        message: "Session not found. Use Sign out to close this session.",
+      });
+    return { ok: true };
   });
 
   app.post("/api/v1/logout", async (req, reply) => {

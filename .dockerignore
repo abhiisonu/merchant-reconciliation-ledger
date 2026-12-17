@@ -16,3 +16,5 @@ DECISIONS.md
 scripts/access-proof.mjs
 scripts/demo-proof.mjs
 fixtures/scale-*.csv
+
+.secrets

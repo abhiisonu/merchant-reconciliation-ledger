@@ -1,0 +1,88 @@
+services:
+  db:
+    image: postgres:17.9
+    environment:
+      POSTGRES_USER: reconcilex
+      POSTGRES_DB: reconcilex
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner_password
+    secrets: [owner_password]
+    volumes:
+      - ledger:/var/lib/postgresql/data
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reconcilex -d reconcilex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  migrate:
+    build: .
+    environment:
+      DATABASE_URL_FILE: /run/secrets/owner_url
+    secrets: [owner_url]
+    networks: [storage]
+    command: ["node", "apps/api/dist/migrate.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: [setup]
+  app:
+    build: .
+    environment:
+      DATABASE_URL_FILE: /run/secrets/api_url
+      COOKIE_SECURE: "true"
+      DEMO_MODE: "false"
+    secrets: [api_url]
+    networks: [storage, ingress]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+    profiles: [runtime]
+  worker:
+    build: .
+    command: ["node", "apps/worker/dist/worker.js"]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/worker_url
+    secrets: [worker_url]
+    networks: [storage]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      app:
+        condition: service_healthy
+    profiles: [runtime]
+  proxy:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    ports:
+      - "${RX_TLS_BIND:-127.0.0.1}:${RX_TLS_PORT:-8443}:8443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    secrets: [tls_cert, tls_key]
+    networks: [ingress]
+    depends_on:
+      app:
+        condition: service_healthy
+    profiles: [runtime]
+networks:
+  storage:
+    internal: true
+  ingress:
+volumes:
+  ledger:
+secrets:
+  owner_password:
+    file: ${RX_SECRETS_DIR:-.secrets}/owner-password
+  owner_url:
+    file: ${RX_SECRETS_DIR:-.secrets}/owner-url
+  api_url:
+    file: ${RX_SECRETS_DIR:-.secrets}/api-url
+  worker_url:
+    file: ${RX_SECRETS_DIR:-.secrets}/worker-url
+  tls_cert:
+    file: ${RX_SECRETS_DIR:-.secrets}/tls.crt
+  tls_key:
+    file: ${RX_SECRETS_DIR:-.secrets}/tls.key

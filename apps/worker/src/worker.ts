@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { runReconciliation, verifyIntegrity } from "@reconcilex/application";
@@ -10,7 +11,8 @@ const envSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
 });
 
-const env = envSchema.parse(process.env);
+const urlFile = process.env.DATABASE_URL_FILE;
+const env = envSchema.parse(urlFile ? {...process.env,DATABASE_URL:readFileSync(urlFile,"utf8").trim()} : process.env);
 const workerId = `${hostname()}-${process.pid}`;
 const pool = createPgPool(env.DATABASE_URL, Math.max(6, env.WORKER_CONCURRENCY + 3));
 pool.on("error", (err) => {

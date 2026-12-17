@@ -1,0 +1,19 @@
+services:
+  ocr:
+    profiles: [demo]
+    build: ./services/ocr
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 32
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks: [document]
+  app:
+    environment:
+      DOCUMENT_OCR_URL: http://ocr:7070/recognize
+    networks: [default, document]
+networks:
+  document:
+    internal: true

@@ -4,3 +4,5 @@ export * from "./workflows.js";
 export * from "./ingestion.js";
 export * from "./reconcile.js";
 export * from "./jobs.js";
+
+export * from "./credits.js";

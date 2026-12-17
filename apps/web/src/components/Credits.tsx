@@ -1,0 +1,482 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  X,
+  Landmark,
+  ArrowRight,
+} from "lucide-react";
+import { apiFetch, formatInr as money } from "../lib/api.js";
+import { Modal } from "./Modal.js";
+import "./credits.css";
+
+type Credit = {
+  id: string;
+  date: string;
+  reference: string;
+  amount: string;
+  booked: string;
+  status: "unmatched" | "settled" | "reversed" | "difference";
+};
+type Report = {
+  summary: {
+    received: string;
+    booked: string;
+    gap: string;
+    total: number;
+    settled: number;
+  };
+  items: Credit[];
+  more: boolean;
+};
+type Candidate = {
+  payout: string;
+  payment: string;
+  gross: string;
+  fee: string;
+  date: string;
+};
+type Trace = {
+  credit: Credit & { rowNumber: number; digest: string };
+  options: Candidate[];
+  tooMany: boolean;
+  payouts: (Candidate & {
+    net: string;
+    reportedFee: string;
+    actor: string;
+    explanation: string;
+    allocations: { invoice: string; amount: string }[];
+  })[];
+  entries: {
+    journal: string;
+    source: string;
+    date: string;
+    account: string;
+    amount: string;
+  }[];
+  issues: { reason: string; status: string; note: string | null }[];
+  proposals: { title: string; status: string; explanation: string }[];
+};
+const labels = {
+  unmatched: "Unposted",
+  settled: "Settled",
+  reversed: "Reversed",
+  difference: "Difference",
+};
+function State({ credit }: { credit: Credit }) {
+  return (
+    <span className={"credit-state " + credit.status}>
+      {labels[credit.status]}
+    </span>
+  );
+}
+function date(s: string) {
+  return new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export function CreditTrace({
+  id,
+  close,
+  readOnly,
+}: {
+  id: string;
+  close: () => void;
+  readOnly: boolean;
+}) {
+  const qc = useQueryClient();
+  const path = "credits/" + encodeURIComponent(id);
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["credit", id],
+    queryFn: ({ signal }) => apiFetch<Trace>(path, { signal }),
+    staleTime: 0,
+  });
+  const [choice, select] = useState("");
+  const [note, write] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const settle = useMutation({
+    mutationFn: () =>
+      apiFetch<{ journalId: string }>(path + "/settle", {
+        body: { payout: choice, reason: note },
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries();
+    },
+    onError: () => {
+      setConfirm(false);
+      void refetch();
+    },
+  });
+  const picked = data?.options.find((x) => x.payout === choice);
+  return (
+    <Modal
+      open
+      label="Bank credit details"
+      width="min(690px,94vw)"
+      onClose={close}
+    >
+      <div className="credit-trace">
+        <div className="row-between">
+          <h3>Bank credit details</h3>
+          <button
+            className="btn btn-sm"
+            aria-label="Close bank details"
+            onClick={close}
+          >
+            <X size={15} />
+          </button>
+        </div>
+        {isError ? (
+          <button className="btn" onClick={() => void refetch()}>
+            Could not load credit. Retry
+          </button>
+        ) : !data ? (
+          <p>Loading evidence…</p>
+        ) : (
+          <>
+            <div className="credit-hero">
+              <div>
+                <b>{id}</b>
+                <p>
+                  {date(data.credit.date)} · Ref. {data.credit.reference}
+                </p>
+              </div>
+              <div>
+                <strong className="mono">{money(data.credit.amount)}</strong>
+                <State credit={data.credit} />
+              </div>
+            </div>
+            {settle.isSuccess && (
+              <div role="status">
+                Posted journal #{settle.data.journalId}. Both exceptions
+                resolved.
+              </div>
+            )}
+            {data.payouts.map((p) => (
+              <section key={p.payout}>
+                <h4>
+                  {p.payout} <ArrowRight size={14} /> {id}
+                </h4>
+                <div className="credit-amounts">
+                  <span>
+                    Gross<b>{money(p.gross)}</b>
+                  </span>
+                  <span>
+                    Fee<b>− {money(p.fee)}</b>
+                  </span>
+                  <span>
+                    Net credit<b>{money(p.net)}</b>
+                  </span>
+                </div>
+                {p.reportedFee !== p.fee && (
+                  <p>
+                    Reported fee {money(p.reportedFee)}. Posted fee reflects the
+                    approved bank difference.
+                  </p>
+                )}
+                <p>
+                  Payment <b>{p.payment}</b> · Approved by {p.actor}
+                </p>
+                {p.allocations.length === 0 ? (
+                  <p>No active invoice allocations.</p>
+                ) : (
+                  p.allocations.map((a) => (
+                    <div key={a.invoice} className="row-between">
+                      <span>Applied to {a.invoice}</span>
+                      <b className="mono">{money(a.amount)}</b>
+                    </div>
+                  ))
+                )}
+                <p>{p.explanation}</p>
+              </section>
+            ))}
+            {data.entries.length > 0 && (
+              <section>
+                <h4>Journal entries</h4>
+                {data.entries.map((r, i) => (
+                  <div key={i}>
+                    {r.journal !== data.entries[i - 1]?.journal && (
+                      <p>
+                        #{r.journal} · {r.source} · {date(r.date)}
+                      </p>
+                    )}
+                    <div className="row-between">
+                      <span>{r.account}</span>
+                      <b className="mono">
+                        {BigInt(r.amount) > 0n ? "Dr" : "Cr"}{" "}
+                        {money(r.amount.replace(/^-/, ""))}
+                      </b>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+            {data.proposals.map((p, i) => (
+              <p key={i}>
+                <b>
+                  {p.title} · {p.status}
+                </b>
+                <br />
+                {p.explanation}
+              </p>
+            ))}
+            {data.issues.map((r, i) => (
+              <p key={i}>
+                <b>Exception · {r.status}</b>
+                <br />
+                {r.reason}
+                {r.note && <> · {r.note}</>}
+              </p>
+            ))}
+            {!data.payouts.length &&
+              !data.proposals.length &&
+              !data.options.length && (
+                <p>
+                  {data.tooMany
+                    ? "More than 20 candidates. Verify the payout report before proceeding."
+                    : "No eligible booked payout. Check the payment and payout records, then run reconciliation."}
+                </p>
+              )}
+            {data.options.length > 0 && !readOnly && !settle.isSuccess && (
+              <section>
+                <h4>Review a missing reference</h4>
+                <p>
+                  The amounts agree but the bank reference does not identify a
+                  payout. Verify the source documents before posting.
+                </p>
+                <label className="field">
+                  Payout
+                  <select
+                    className="input"
+                    disabled={confirm}
+                    value={choice}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    <option value="">Select a payout</option>
+                    {data.options.map((o) => (
+                      <option key={o.payout} value={o.payout}>
+                        {o.payout} · {o.payment} · {date(o.date)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {picked && (
+                  <>
+                    <div className="credit-amounts">
+                      <span>
+                        Clearing credit<b>{money(picked.gross)}</b>
+                      </span>
+                      <span>
+                        Fee debit<b>{money(picked.fee)}</b>
+                      </span>
+                      <span>
+                        Bank debit<b>{money(data.credit.amount)}</b>
+                      </span>
+                    </div>
+                    <label className="field">
+                      Evidence for this match
+                      <textarea
+                        className="textarea"
+                        placeholder="Record the processor confirmation or statement reference"
+                        disabled={confirm}
+                        maxLength={300}
+                        value={note}
+                        onChange={(e) => write(e.target.value)}
+                      />
+                    </label>
+                    {confirm ? (
+                      <>
+                        <p>Post this settlement and resolve both exceptions?</p>
+                        <div className="row-gap">
+                          <button
+                            className="btn"
+                            disabled={settle.isPending}
+                            onClick={() => setConfirm(false)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            className="btn btn-primary"
+                            disabled={settle.isPending}
+                            onClick={() => settle.mutate()}
+                          >
+                            Post settlement
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <button
+                        className="btn btn-primary"
+                        disabled={note.trim().length < 10}
+                        onClick={() => setConfirm(true)}
+                      >
+                        Review settlement
+                      </button>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+            {settle.error && <p role="alert">{settle.error.message}</p>}
+            <details>
+              <summary>Source file · row {data.credit.rowNumber}</summary>
+              <p>SHA-256</p>
+              <code>{data.credit.digest}</code>
+            </details>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export function Credits({ readOnly }: { readOnly: boolean }) {
+  const [filter, setFilter] = useState("all"),
+    [page, setPage] = useState(0),
+    [input, setInput] = useState(""),
+    [search, setSearch] = useState(""),
+    [id, open] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(0);
+      setSearch(input.trim());
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [input]);
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["credits", filter, search, page],
+    queryFn: ({ signal }) =>
+      apiFetch<Report>(
+        "credits?" +
+          new URLSearchParams({ filter, search, page: String(page) }),
+        { signal },
+      ),
+  });
+  const summary = data?.summary;
+  const percent =
+    summary && BigInt(summary.received) > 0n
+      ? Number((BigInt(summary.booked) * 1000n) / BigInt(summary.received)) / 10
+      : 0;
+  return (
+    <section className="card credit-panel" aria-label="Bank reconciliation">
+      <div className="credit-summary">
+        <div className="row-gap">
+          <Landmark size={18} />
+          <h3>Bank reconciliation</h3>
+        </div>
+        {summary && (
+          <>
+            <div className="credit-total mono">{money(summary.received)}</div>
+            <span>Across {summary.total} statement credits</span>
+            <div className="credit-meter">
+              <div
+                style={{ width: Math.max(0, Math.min(100, percent)) + "%" }}
+              />
+            </div>
+            <div className="row-between">
+              <b>{percent}% posted</b>
+              <span>
+                {summary.settled} of {summary.total} settled
+              </span>
+            </div>
+            <div className="credit-breakdown">
+              <div className="row-between">
+                <span>Posted net</span>
+                <b>{money(summary.booked)}</b>
+              </div>
+              <div className="row-between">
+                <span>Difference</span>
+                <b>{money(summary.gap)}</b>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+      <div className="credit-list">
+        <div className="credit-controls">
+          <div className="row-gap">
+            {["all", "open", "settled"].map((v, i) => (
+              <button
+                key={v}
+                className="btn btn-sm"
+                aria-pressed={filter === v}
+                onClick={() => {
+                  setPage(0);
+                  setFilter(v);
+                }}
+              >
+                {["All credits", "Outstanding", "Settled"][i]}
+              </button>
+            ))}
+          </div>
+          <label>
+            <Search size={14} />
+            <input
+              type="search"
+              maxLength={64}
+              placeholder="Search ID or reference"
+              aria-label="Search bank credits"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
+        </div>
+        {isError ? (
+          <button className="btn" onClick={() => void refetch()}>
+            Could not load credits. Retry
+          </button>
+        ) : !data ? (
+          <p>Loading credits…</p>
+        ) : data.items.length === 0 ? (
+          <p className="empty-state">No credits match this selection.</p>
+        ) : (
+          data.items.map((r) => (
+            <button
+              key={r.id}
+              className="credit-row"
+              onClick={() => open(r.id)}
+            >
+              <span>
+                <b>{r.id}</b>
+                <small>
+                  {date(r.date)} · {r.reference}
+                </small>
+              </span>
+              <State credit={r} />
+              <b className="mono">{money(r.amount)}</b>
+              <ChevronRight size={16} />
+            </button>
+          ))
+        )}
+        {(page > 0 || data?.more) && (
+          <div className="row-gap">
+            <button
+              className="btn btn-sm"
+              disabled={!page}
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft size={14} />
+              Previous
+            </button>
+            Page {page + 1}
+            <button
+              className="btn btn-sm"
+              disabled={!data?.more}
+              onClick={() => setPage(page + 1)}
+            >
+              Next
+              <ChevronRight size={14} />
+            </button>
+          </div>
+        )}
+      </div>
+      {id && <CreditTrace id={id} close={() => open("")} readOnly={readOnly} />}
+    </section>
+  );
+}

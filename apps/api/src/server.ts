@@ -1,3 +1,4 @@
+import { registerDocuments } from "./documents.js";
 import { registerStatic } from "./static.js";
 import { registerAccess, configureDemo } from "./access.js";
 import { registerApiRoutes } from "./routes.js";
@@ -18,6 +19,7 @@ const disabledMembers = await configureDemo(pool, process.env.DEMO_MODE === "tru
 registerAccess(app, pool, disabledMembers);
 registerApiRoutes(app, pool);
 registerWorkbench(app, pool);
+registerDocuments(app);
 if (process.env.WEB_DIST) registerStatic(app, process.env.WEB_DIST);
 let shuttingDown = false;
 async function shutdown() {

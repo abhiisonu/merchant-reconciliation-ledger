@@ -1,8 +1,10 @@
 import {
   ConflictError,
+  MAX_EXACT_APPROVALS,
   NotFoundError,
   ValidationError,
   allocatePayment,
+  approveExactProposals,
   computeOptimalAllocationFlow,
   createAccount,
   enqueueJob,
@@ -28,6 +30,7 @@ import {
   postAdjustment,
   postJournal,
   previewCsv,
+  previewReconciliation,
   resolveException,
   retryDeadLetterJob,
   reviewProposal,
@@ -392,15 +395,29 @@ export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
   });
 
   // Reconciliation
+  const reconciliationOptions = z.object({
+    tolerancePaise: z.string().regex(/^(0|[1-9]\d{0,6})$/).optional(),
+  });
+
+  app.get("/api/v1/reconciliation/dry-run", async (req, reply) => {
+    try {
+      const m = member(req);
+      const { tolerancePaise } = reconciliationOptions.strict().parse(req.query);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: false, isolation: "REPEATABLE READ" },
+        (client) => previewReconciliation(client, BigInt(tolerancePaise ?? "0")),
+      );
+    } catch (err) {
+      return mapError(err, reply);
+    }
+  });
+
   app.post("/api/v1/reconciliation/run", async (req, reply) => {
     try {
       const m = member(req);
-      const body = z
-        .object({
-          tolerancePaise: z.string().regex(/^(0|[1-9]\d{0,6})$/).optional(),
-        })
-        .optional()
-        .parse(req.body);
+      const body = reconciliationOptions.optional().parse(req.body);
       const tolerance = body?.tolerancePaise ? BigInt(body.tolerancePaise) : 0n;
       return await withTransaction(
         pool,
@@ -477,6 +494,30 @@ export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
         { tenant: m.tenant, actor: m.login },
         { write: false },
         (client) => listProposals(client, status),
+      );
+    } catch (err) {
+      return mapError(err, reply);
+    }
+  });
+
+  app.post("/api/v1/reconciliation/proposals/approve-exact", async (req, reply) => {
+    try {
+      const m = member(req);
+      const proposal = z.strictObject({
+        key: z.string().min(1).max(120),
+        runId: z.string().uuid(),
+        evidence: z.array(z.string().min(1)).min(1).max(2000),
+      });
+      const body = z.strictObject({
+        proposals: z.array(proposal).min(1).max(MAX_EXACT_APPROVALS),
+      }).parse(req.body);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: true },
+        (client) => withIdempotency(req, reply, client, m.tenant, body, async () => ({
+          data: await approveExactProposals(client, body.proposals),
+        })),
       );
     } catch (err) {
       return mapError(err, reply);
@@ -694,6 +735,8 @@ export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
         "/api/v1/payments/allocate": { post: { summary: "Deterministic lock-ordered payment allocation" } },
         "/api/v1/imports": { post: { summary: "UNNEST bulk CSV ingest + quarantine" } },
         "/api/v1/reconciliation/run": { post: { summary: "Deterministic multi-pass + flow reconciliation" } },
+        "/api/v1/reconciliation/dry-run": { get: { summary: "Preview pending proposals and open exceptions without saving a run" } },
+        "/api/v1/reconciliation/proposals/approve-exact": { post: { summary: `Approve up to ${MAX_EXACT_APPROVALS} exact proposals in one transaction` } },
         "/api/v1/reconciliation/flow-solve": { post: { summary: "Edmonds-Karp bipartite max-flow + cycle ambiguity solver" } },
         "/api/v1/audit/merkle": { get: { summary: "Binary Merkle root & O(log N) inclusion proof" } },
         "/api/v1/audit/merkle/checkpoint": { post: { summary: "Persist Merkle root epoch checkpoint" } },

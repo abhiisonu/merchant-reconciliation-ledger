@@ -1,3 +1,4 @@
+import { JoinWorkspace } from "./components/Invitations.js";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -104,8 +105,9 @@ function AppShell() {
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  const [login, setLogin] = useState("analyst");
-  const [password, setPassword] = useState("synthetic-demo");
+  const [joining, setJoining] = useState(false);
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
@@ -114,6 +116,8 @@ function AppShell() {
     if (meta) meta.setAttribute("content", theme === "dark" ? "#09090b" : "#f8f8fa");
   }, [theme]);
 
+  const {data: loginOptions}=useQuery({queryKey:["login-options"],queryFn:()=>apiFetch<{demo:boolean}>("login-options"),staleTime:Infinity});
+  const demo=loginOptions?.demo??false;
   const { data: dashCounts } = useQuery({
     queryKey: ["dashboard"],
     enabled: Boolean(user),
@@ -243,7 +247,7 @@ function AppShell() {
           <div className="card login-card">
             <div className="row-between">
               <h2 className="page-title">Sign in</h2>
-              <span className="badge badge-neutral mono">Synthetic Demo</span>
+              {demo&&<span className="badge badge-neutral mono">Synthetic demo</span>}
             </div>
 
             <form
@@ -286,8 +290,12 @@ function AppShell() {
                 {authBusy ? "Signing in…" : "Sign in to Workspace"}
               </button>
             </form>
+            <button className="btn" onClick={()=>setJoining(true)}>Join with invitation</button>
+            {joining&&<JoinWorkspace close={()=>setJoining(false)} done={name=>{
+              setJoining(false);setLogin(name);setPassword("");notify("Workspace joined. Sign in with your new password.");
+            }}/>}
 
-            <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 7, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+            {demo&&<div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", flexDirection: "column", gap: 7, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
               <div className="row-between">
                 <span>Select a demo role to fill both fields.</span>
               </div>
@@ -308,7 +316,7 @@ function AppShell() {
                 ))}
               </div>
               <span style={{ fontSize: 11.5, color: "var(--text-subtle)" }}>{roleHint}</span>
-            </div>
+            </div>}
 
             {toast && (
               <div className="toast-viewport" role="status" aria-live="polite">
@@ -489,7 +497,7 @@ function AppShell() {
           <ErrorBoundary key={tab}>
             <div className="view-stage" key={tab}>
               <Suspense fallback={<div className="card">Loading view…</div>}>
-                {tab === "dashboard" && <DashboardView readOnly={readOnly} onNavigate={setTab} onNotify={notify} />}
+                {tab === "dashboard" && <DashboardView demo={demo} readOnly={readOnly} onNavigate={setTab} onNotify={notify} />}
                 {tab === "reconciliation" && <ReconciliationView onNotify={notify} readOnly={readOnly} />}
                 {tab === "exceptions" && <ExceptionsView onNotify={notify} readOnly={readOnly} />}
                 {tab === "ledger" && <LedgerView onNotify={notify} readOnly={readOnly} />}
@@ -518,4 +526,3 @@ createRoot(document.getElementById("root")!).render(
     <AppShell />
   </QueryClientProvider>,
 );
-

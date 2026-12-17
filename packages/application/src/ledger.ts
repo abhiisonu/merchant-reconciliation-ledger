@@ -342,6 +342,143 @@ export async function listJournalsCursor(
   };
 }
 
+async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]> {
+  // Compare each document independently. Equal and opposite errors can leave
+  // tenant-wide totals unchanged. Only active allocations consume a balance.
+  const { rows: [counts] } = await client.query<{
+    invoices: string;
+    payments: string;
+    bookings: string;
+    allocations: string;
+    settlements: string;
+  }>(
+    `WITH invoice_totals AS (
+       SELECT invoice_id, sum(amount_paise) AS amount
+       FROM allocations WHERE status = 'active' GROUP BY invoice_id
+     ), payment_totals AS (
+       SELECT payment_id, sum(amount_paise) AS amount
+       FROM allocations WHERE status = 'active' GROUP BY payment_id
+     ), posted AS (
+       SELECT j.id, j.source, j.booked_on, j.event_type,
+              jsonb_object_agg(p.account, p.amount) AS legs,
+              jsonb_object_agg(p.account, -p.amount) FILTER (WHERE j.event_type = 'reversal') AS inverse
+       FROM journals j JOIN postings p ON p.journal_id = j.id
+       GROUP BY j.id
+     ), bookings AS (
+       SELECT journal_id, business_date, 'invoice' AS kind, external_id, status,
+              jsonb_build_object('Receivables', amount_paise, 'Revenue', -amount_paise) AS legs
+       FROM invoices
+       UNION ALL
+       SELECT journal_id, business_date, 'payment', external_id, status,
+              jsonb_build_object('Gateway clearing', amount_paise, 'Unapplied receipts', -amount_paise)
+       FROM payments
+     ), allocation_journals AS (
+       -- The original journal includes every split, even after a reversal.
+       SELECT a.journal_id, sum(a.amount_paise) AS amount,
+              count(DISTINCT a.payment_id) AS payment_count,
+              bool_and(i.id IS NOT NULL AND p.id IS NOT NULL) AS linked
+       FROM allocations a
+       LEFT JOIN invoices i ON i.id = a.invoice_id
+       LEFT JOIN payments p ON p.id = a.payment_id
+       GROUP BY a.journal_id
+     ), settlement_journals AS (
+       -- A batch has several payouts but only one bank credit. A single
+       -- payout may have an approved fee adjustment to match the bank.
+       SELECT s.journal_id, sum(s.net_paise) AS net, sum(s.gross_paise) AS gross,
+              sum(s.fee_paise) AS fee, count(*) AS payouts,
+              count(DISTINCT s.bank_external_id) AS banks, max(b.amount) AS credit,
+              bool_or(s.status = 'reversed') AS reversed, count(DISTINCT s.status) AS statuses,
+              max('settle/' || e.id) AS single_source, max('settle-batch/' || b.id) AS batch_source,
+              bool_and(b.reference = s.payout_external_id) AS direct_reference,
+              max(s.bank_external_id) AS bank_id,
+              bool_and(s.fee_paise = e.fee) AS original_fees,
+              bool_and(p.id IS NOT NULL AND e.id IS NOT NULL AND b.id IS NOT NULL
+                       AND s.gross_paise = p.amount_paise AND s.gross_paise = e.amount
+                       AND e.reference = p.external_id AND p.business_date <= e.business_date
+                       AND e.business_date <= b.business_date AND s.business_date = b.business_date
+                       AND (s.status = 'reversed' OR p.status <> 'reversed')) AS linked,
+              max(s.business_date) AS booked_on
+       FROM settlements s
+       LEFT JOIN payments p ON p.external_id = s.payment_external_id
+       LEFT JOIN evidence e ON e.kind = 'payout' AND e.external_id = s.payout_external_id
+       LEFT JOIN evidence b ON b.kind = 'bank' AND b.external_id = s.bank_external_id
+       GROUP BY s.journal_id
+     )
+     SELECT
+       (SELECT count(*) FROM invoices i LEFT JOIN invoice_totals t ON t.invoice_id = i.id
+        WHERE i.allocated_paise <> coalesce(t.amount, 0)
+           OR CASE WHEN i.status = 'reversed' THEN i.allocated_paise <> 0
+                   WHEN i.allocated_paise = 0 THEN i.status <> 'open'
+                   WHEN i.allocated_paise = i.amount_paise THEN i.status <> 'paid'
+                   ELSE i.status <> 'partially_paid' END) AS invoices,
+       (SELECT count(*) FROM payments p LEFT JOIN payment_totals t ON t.payment_id = p.id
+        WHERE p.allocated_paise <> coalesce(t.amount, 0)
+           OR CASE WHEN p.status = 'reversed' THEN p.allocated_paise <> 0
+                   WHEN p.allocated_paise = 0 THEN p.status <> 'unallocated'
+                   WHEN p.allocated_paise = p.amount_paise THEN p.status <> 'allocated'
+                   ELSE p.status <> 'partially_allocated' END) AS payments,
+       (SELECT count(*) FROM bookings b LEFT JOIN posted j ON j.id = b.journal_id
+        LEFT JOIN evidence e ON j.source = 'book/' || e.id
+        LEFT JOIN posted r ON r.source = 'reverse/' || j.source
+        WHERE j.id IS NULL OR j.legs <> b.legs OR j.booked_on <> b.business_date
+           OR (b.status = 'reversed') <> (r.id IS NOT NULL)
+           OR (r.id IS NOT NULL AND r.inverse IS DISTINCT FROM j.legs)
+           OR (j.event_type = 'book' AND (e.id IS NULL OR e.kind <> b.kind
+               OR e.external_id <> b.external_id OR e.business_date <> b.business_date)))
+       + (SELECT count(*) FROM posted j WHERE j.event_type = 'book' AND j.source LIKE 'book/%'
+          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.journal_id = j.id)) AS bookings,
+       (SELECT count(*) FROM allocation_journals a LEFT JOIN posted j ON j.id = a.journal_id
+        WHERE j.id IS NULL OR NOT a.linked OR a.payment_count <> 1
+           OR j.legs <> jsonb_build_object('Unapplied receipts', a.amount, 'Receivables', -a.amount))
+       + (SELECT count(*) FROM allocations a LEFT JOIN posted j ON j.source = 'unalloc/' || a.id
+          WHERE (a.status = 'reversed') <> (j.id IS NOT NULL)
+             OR j.legs <> jsonb_build_object('Receivables', a.amount_paise, 'Unapplied receipts', -a.amount_paise))
+       + (SELECT count(*) FROM posted j WHERE j.event_type IN ('allocate', 'allocate-flow', 'allocation')
+          AND split_part(j.source, '/', 1) IN ('allocate', 'allocate-flow', 'alloc-manual')
+          AND NOT EXISTS (SELECT 1 FROM allocation_journals a WHERE a.journal_id = j.id)) AS allocations,
+       (SELECT count(*) FROM settlement_journals s LEFT JOIN posted j ON j.id = s.journal_id
+        LEFT JOIN posted r ON r.source = 'reverse/' || j.source
+        LEFT JOIN match_proposals m ON m.key = j.source AND m.status = 'approved'
+        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net
+           OR s.statuses <> 1 OR s.reversed <> (r.id IS NOT NULL)
+           OR (r.id IS NOT NULL AND r.inverse IS DISTINCT FROM j.legs)
+           OR m.id IS NULL OR NOT (m.evidence ? ('bank/' || s.bank_id))
+           OR (s.payouts = 1 AND j.source <> s.single_source)
+           OR (s.payouts = 1 AND NOT s.direct_reference
+               AND (m.rule_id <> 'MANUAL-NET' OR NOT s.original_fees))
+           OR (s.payouts > 1 AND j.source <> s.batch_source)
+           OR s.booked_on <> j.booked_on OR (s.payouts > 1 AND NOT s.original_fees)
+           OR j.legs <> jsonb_strip_nulls(jsonb_build_object(
+                'Bank', s.net, 'Gateway clearing', -s.gross, 'Processing fees', nullif(s.fee, 0))))
+       + (SELECT count(*) FROM posted j WHERE j.event_type IN ('settle', 'settle-batch')
+          AND split_part(j.source, '/', 1) IN ('settle', 'settle-batch')
+          AND NOT EXISTS (SELECT 1 FROM settlement_journals s WHERE s.journal_id = j.id)) AS settlements`,
+  );
+  const { invoices, payments, bookings, allocations, settlements } = counts!;
+  return [
+    {
+      name: "allocation_projection_drift",
+      passed: invoices === "0" && payments === "0",
+      detail: `${invoices} invoice(s) and ${payments} payment(s) with incorrect allocated totals or status`,
+    },
+    {
+      name: "booking_journals",
+      passed: bookings === "0",
+      detail: `${bookings} discrepancies between booked documents and journal entries`,
+    },
+    {
+      name: "allocation_journals",
+      passed: allocations === "0",
+      detail: `${allocations} discrepancies in allocation or reversal journals`,
+    },
+    {
+      name: "settlement_integrity",
+      passed: settlements === "0",
+      detail: `${settlements} discrepancies between settlements, payments, bank evidence and journals`,
+    },
+  ];
+}
+
 export async function verifyIntegrity(
   client: PoolClient,
 ): Promise<IntegrityReportDto> {
@@ -404,6 +541,8 @@ export async function verifyIntegrity(
         : `${overAllocCount} over-allocated record(s) found`,
   });
 
+  checks.push(...await verifySubledger(client));
+
   const auditChain = await client.query<{
     seq: string;
     prev_hash: string;
@@ -443,16 +582,18 @@ export async function verifyIntegrity(
        SELECT account,
               COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS dr,
               COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS cr,
-              COALESCE(SUM(amount), 0) AS net
+              COALESCE(SUM(amount), 0) AS net, count(*) AS tx_count
        FROM postings
        GROUP BY account
      )
      SELECT count(*)::text AS drift_count
      FROM raw_agg r
      FULL OUTER JOIN account_balances ab ON ab.account = r.account
-     WHERE COALESCE(r.dr, 0) <> COALESCE(ab.debit_total_paise, 0)
-        OR COALESCE(r.cr, 0) <> COALESCE(ab.credit_total_paise, 0)
-        OR COALESCE(r.net, 0) <> COALESCE(ab.net_balance_paise, 0)`,
+     WHERE r.account IS NULL OR ab.account IS NULL
+        OR r.tx_count <> ab.tx_count
+        OR r.dr <> ab.debit_total_paise
+        OR r.cr <> ab.credit_total_paise
+        OR r.net <> ab.net_balance_paise`,
   );
   const driftCount = Number(driftRes.rows[0]?.drift_count ?? "0");
   checks.push({

@@ -1,4 +1,10 @@
 import {
+  listCredits,
+  traceCredit,
+  settleCredit,
+  NotFoundError,
+} from "@reconcilex/application";
+import {
   ConflictError,
   lockReconciliation,
   postJournal,
@@ -31,16 +37,78 @@ async function snapshot(db: PoolClient) {
 }
 
 function handleErr(err: unknown, reply: FastifyReply) {
+  if (err instanceof NotFoundError)
+    return reply.code(404).send({ message: err.message });
   if (err instanceof ConflictError) {
     return reply.code(409).send({ message: err.message });
   }
   if (err instanceof z.ZodError) {
     return reply.code(400).send({ message: "Invalid request" });
   }
+  reply.log.error(
+    { code: (err as { code?: string })?.code },
+    "Workspace operation failed",
+  );
   return reply.code(500).send({ message: "Workspace operation failed" });
 }
 
 export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
+  const bankId = z.object({ id: z.string().regex(/^[\w-]{1,64}$/) });
+  app.get("/api/v1/credits", async (req, reply) => {
+    try {
+      const m = member(req);
+      const q = z
+        .object({
+          filter: z.enum(["all", "open", "settled"]).default("all"),
+          search: z.string().max(64).default(""),
+          page: z.coerce.number().int().min(0).max(10000).default(0),
+        })
+        .parse(req.query);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: false },
+        (c) => listCredits(c, q.filter, q.search, q.page),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+  app.get("/api/v1/credits/:id", async (req, reply) => {
+    try {
+      const m = member(req);
+      const { id } = bankId.parse(req.params);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: false },
+        (c) => traceCredit(c, id),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+  app.post("/api/v1/credits/:id/settle", async (req, reply) => {
+    try {
+      const m = member(req);
+      const { id } = bankId.parse(req.params);
+      const { payout, reason } = z
+        .object({
+          payout: z.string().max(64),
+          reason: z.string().trim().min(10).max(300),
+        })
+        .parse(req.body);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: true },
+        (c) => settleCredit(c, id, payout, reason),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+
   app.get("/api/v1/workspace", async (req, reply) => {
     try {
       const m = member(req);
