@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Eye, Network, Play, X } from "lucide-react";
 import { useState } from "react";
+import { CopyValue } from "../components/CopyButton.js";
 import { Modal } from "../components/Modal.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -84,6 +85,10 @@ export default function ReconciliationView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tolerancePaise, setTolerancePaise] = useState("0");
   const [flowResult, setFlowResult] = useState<FlowSolveResult | null>(null);
+  const [decision, setDecision] = useState<{
+    proposal: Proposal;
+    outcome: "approved" | "rejected";
+  } | null>(null);
   const [batch, setBatch] = useState<Proposal[]>([]);
 
   const proposalDebit = (p: Proposal): bigint => {
@@ -96,11 +101,25 @@ export default function ReconciliationView({
   };
   const proposalAmount = (p: Proposal) => formatInr(proposalDebit(p).toString());
 
-  const { data = [], isLoading, error } = useQuery({
+  const { data = [], isLoading, error, refetch } = useQuery({
     queryKey: ["proposals", filter],
     queryFn: ({ signal }) =>
       apiFetch<Proposal[]>(`reconciliation/proposals?status=${filter}`, { signal }),
   });
+
+  const formatStoryText = (text: string) =>
+    text.replace(/\b(\d+)p\b/g, (_m, p) => {
+      try {
+        return formatInr(p);
+      } catch {
+        return _m;
+      }
+    });
+
+  const formatEvidenceBadge = (ev: string) => {
+    const [kind, ...rest] = ev.split("/");
+    return { kind: (kind ?? "record").toUpperCase(), ref: rest.join("/") || ev };
+  };
 
   const activeProposal = data.find((p) => p.id === selectedId) ?? data[0] ?? null;
 
@@ -143,6 +162,7 @@ export default function ReconciliationView({
     mutationFn: (p: { key: string; outcome: "approved" | "rejected"; evidence: string[] }) =>
       apiFetch("reconciliation/proposals/review", { body: p }),
     onSuccess: (_d, vars) => {
+      setDecision(null);
       void qc.invalidateQueries();
       onNotify(`Proposal ${vars.key} ${vars.outcome}`);
     },
@@ -166,15 +186,45 @@ export default function ReconciliationView({
 
   return (
     <>
-      <div className="page-header">
+      {decision && (
+        <Modal open label="Confirm proposal decision" onClose={() => {
+          if (!review.isPending) { review.reset(); setDecision(null); }
+        }}>
+          <div className="review-confirm">
+            <h3>{decision.outcome === "approved" ? "Post this entry?" : "Reject this match?"}</h3>
+            <div className="row-between">
+              <strong>{decision.proposal.title}</strong>
+              <strong>{proposalAmount(decision.proposal)}</strong>
+            </div>
+            <p>{formatStoryText(decision.proposal.explanation)}</p>
+            <div className="mono">{decision.proposal.evidence.join(" · ")}</div>
+            <p>{decision.outcome === "approved"
+              ? "Approval posts a journal entry. To undo it, you’ll need to record a reversal."
+              : "This moves the proposal to Rejected without posting an entry."}</p>
+            {review.isError && <p role="alert">{review.error.message}</p>}
+            <div className="row-gap">
+              <button className="btn" disabled={review.isPending}
+                onClick={() => { review.reset(); setDecision(null); }}>Cancel</button>
+              <button className="btn btn-accent" disabled={review.isPending}
+                onClick={() => review.mutate({
+                  key: decision.proposal.key,
+                  outcome: decision.outcome,
+                  evidence: decision.proposal.evidence,
+                })}>
+                {review.isPending ? "Saving…" : decision.outcome === "approved" ? "Confirm posting" : "Confirm rejection"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      <div className="page-header review-header">
         <div>
-          <h2 className="page-title">Reconciliation Workbench</h2>
+          <h2 className="page-title">Reconciliation</h2>
           <span className="page-sub">
-            Review journal entries individually or approve exact matches together.
+            {readOnly ? "Inspect proposed matches and journal entries." : "Review matches before posting them to the ledger."}
           </span>
         </div>
-        <div className="row-gap">
-          <div className="segmented-control" role="tablist" aria-label="Filter proposal status">
+        <div className="segmented-control" role="tablist" aria-label="Filter proposal status">
             {(["pending", "approved", "rejected"] as const).map((status) => (
               <button
                 key={status}
@@ -190,6 +240,7 @@ export default function ReconciliationView({
               </button>
             ))}
           </div>
+        <div className="row-gap review-tools">
           <label className="row-gap" style={{ fontSize: 13 }}>
             Tolerance (paise)
             <input
@@ -217,7 +268,7 @@ export default function ReconciliationView({
             disabled={flowSolveMut.isPending}
             onClick={() => flowSolveMut.mutate()}
           >
-            <Network size={14} /> Max-Flow
+            <Network size={14} /> Allocation preview
           </button>
           {!readOnly && (
             <>
@@ -235,14 +286,14 @@ export default function ReconciliationView({
                 disabled={runAsync.isPending || bulkBusy}
                 onClick={() => runAsync.mutate()}
               >
-                <Clock size={14} /> Queue
+                <Clock size={14} /> Run in background
               </button>
               <button
-                className="btn btn-primary"
+                className="btn btn-accent"
                 disabled={!validTolerance || runNow.isPending || bulkBusy || preview.isPending}
                 onClick={() => runNow.mutate(tolerancePaise)}
               >
-                <Play size={14} /> Run Engine
+                <Play size={14} /> Run now
               </button>
             </>
           )}
@@ -370,38 +421,76 @@ export default function ReconciliationView({
       )}
 
       {error ? (
-        <div role="alert" className="toast toast-error">{error.message}</div>
+        <div role="alert" className="card empty-state">
+          <span>{error.message}</span>
+          <button className="btn btn-sm" onClick={() => void refetch()}>Retry</button>
+        </div>
       ) : isLoading ? (
-        <div className="card">Loading proposals…</div>
+        <div className="split-workbench" aria-busy="true">
+          <div className="card">
+            <div className="skeleton" style={{ width: "80%", height: 18, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: "65%", height: 18, marginBottom: 12 }} />
+            <div className="skeleton" style={{ width: "90%", height: 18 }} />
+          </div>
+          <div className="card">
+            <div className="skeleton" style={{ width: "45%", height: 22, marginBottom: 14 }} />
+            <div className="skeleton" style={{ width: "100%", height: 110 }} />
+          </div>
+        </div>
       ) : data.length === 0 ? (
-        <div className="card empty-state">No {filter} proposals in queue.</div>
+        <div className="card empty-state">
+          <span>No {filter} proposals in queue.</span>
+          {!readOnly && filter === "pending" && (
+            <button className="btn btn-sm btn-accent" onClick={() => runNow.mutate(tolerancePaise)}>
+              <Play size={13} /> Run now
+            </button>
+          )}
+        </div>
       ) : (
         <div className="split-workbench">
-          <div className="split-list" role="listbox" aria-label="Match proposals">
+          <div
+            className="split-list"
+            role="list"
+            aria-label="Match proposals"
+            onKeyDown={(e) => {
+              if (!data.length) return;
+              const curIdx = data.findIndex((p) => p.id === activeProposal?.id);
+              if (e.key === "ArrowDown" || e.key === "j") {
+                e.preventDefault();
+                setSelectedId(data[(Math.max(0, curIdx) + 1) % data.length]!.id);
+              } else if (e.key === "ArrowUp" || e.key === "k") {
+                e.preventDefault();
+                setSelectedId(data[(Math.max(0, curIdx) - 1 + data.length) % data.length]!.id);
+              }
+            }}
+          >
             {data.map((p) => {
               const selected = activeProposal?.id === p.id;
               return (
                 <div
                   key={p.id}
-                  role="option"
-                  tabIndex={0}
-                  aria-selected={selected}
+                  role="listitem"
                   className={`split-item ${selected ? "active" : ""}`}
-                  onClick={() => setSelectedId(p.id)}
-                  onKeyDown={(e) => {
-                    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                      e.preventDefault();
-                      setSelectedId(p.id);
-                    }
-                  }}
                 >
-                  <div className="row-between">
-                    <span style={{ fontSize: 14.5, fontWeight: 600 }}>{p.title}</span>
-                    <span className="mono" style={{ fontWeight: 600 }}>
-                      {proposalAmount(p)}
-                    </span>
-                  </div>
-                  <div className="row-between">
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    className="split-item-select" aria-controls="proposal-details"
+                    onClick={() => {
+                      setSelectedId(p.id);
+                      if (matchMedia("(max-width: 1080px)").matches) {
+                        document.getElementById("proposal-details")?.focus();
+                      }
+                    }}
+                  >
+                    <div className="row-between" style={{ width: "100%" }}>
+                      <span style={{ fontSize: 14.5, fontWeight: 600 }}>{p.title}</span>
+                      <span className="mono" style={{ fontWeight: 600 }}>
+                        {proposalAmount(p)}
+                      </span>
+                    </div>
+                  </button>
+                  <div className="split-item-footer">
                     <span className="mono" style={{ fontSize: 12.5, color: "var(--text-subtle)" }}>
                       {p.date} · {p.ruleId}
                     </span>
@@ -422,16 +511,12 @@ export default function ReconciliationView({
                           <button
                             type="button"
                             className="icon-action approve"
-                            title="Quick approve & post journal"
+                            title="Review approval"
                             aria-label={`Approve ${p.key}`}
                             disabled={review.isPending || bulkBusy}
                             onClick={(e) => {
                               e.stopPropagation();
-                              review.mutate({
-                                key: p.key,
-                                outcome: "approved",
-                                evidence: p.evidence,
-                              });
+                              setDecision({proposal: p, outcome: "approved"});
                             }}
                           >
                             <Check size={14} />
@@ -439,16 +524,12 @@ export default function ReconciliationView({
                           <button
                             type="button"
                             className="icon-action reject"
-                            title="Quick reject"
+                            title="Review rejection"
                             aria-label={`Reject ${p.key}`}
                             disabled={review.isPending || bulkBusy}
                             onClick={(e) => {
                               e.stopPropagation();
-                              review.mutate({
-                                key: p.key,
-                                outcome: "rejected",
-                                evidence: p.evidence,
-                              });
+                              setDecision({proposal: p, outcome: "rejected"});
                             }}
                           >
                             <X size={14} />
@@ -463,7 +544,7 @@ export default function ReconciliationView({
           </div>
 
           {activeProposal && (
-            <article className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <article id="proposal-details" tabIndex={-1} className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div className="row-between" style={{ alignItems: "flex-start" }}>
                 <div>
                   <div className="row-gap">
@@ -480,8 +561,9 @@ export default function ReconciliationView({
                       {activeProposal.confidence}
                     </span>
                   </div>
-                  <div className="mono" style={{ fontSize: 13, color: "var(--text-subtle)", marginTop: 4 }}>
-                    {activeProposal.key} · {activeProposal.ruleId} v{activeProposal.ruleVersion} · {activeProposal.date}
+                  <div className="row-gap" style={{ fontSize: 12.5, color: "var(--text-subtle)", marginTop: 4 }}>
+                    <CopyValue value={activeProposal.key} label="Copy proposal key" />
+                    <span className="mono">{activeProposal.ruleId} v{activeProposal.ruleVersion} · {activeProposal.date}</span>
                   </div>
                 </div>
                 {activeProposal.status === "pending" && !readOnly && (
@@ -490,24 +572,16 @@ export default function ReconciliationView({
                       className="btn btn-sm"
                       disabled={review.isPending || bulkBusy}
                       onClick={() =>
-                        review.mutate({
-                          key: activeProposal.key,
-                          outcome: "rejected",
-                          evidence: activeProposal.evidence,
-                        })
+                        setDecision({proposal: activeProposal, outcome: "rejected"})
                       }
                     >
                       <X size={14} /> Reject
                     </button>
                     <button
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-accent btn-sm"
                       disabled={review.isPending || bulkBusy}
                       onClick={() =>
-                        review.mutate({
-                          key: activeProposal.key,
-                          outcome: "approved",
-                          evidence: activeProposal.evidence,
-                        })
+                        setDecision({proposal: activeProposal, outcome: "approved"})
                       }
                     >
                       <Check size={14} /> Approve &amp; Post
@@ -517,23 +591,68 @@ export default function ReconciliationView({
               </div>
 
               <p style={{ margin: 0, fontSize: 14.5, color: "var(--text-muted)", lineHeight: 1.55 }}>
-                {activeProposal.explanation}
+                {formatStoryText(activeProposal.explanation)}
               </p>
 
+              <div className="evidence-chain" aria-label="Causal financial relationship chain">
+                <div className="chain-node">
+                  <div className="chain-node-k">{formatEvidenceBadge(activeProposal.evidence[0] ?? "evidence").kind}</div>
+                  <div className="chain-node-id">{formatEvidenceBadge(activeProposal.evidence[0] ?? "—").ref}</div>
+                  <div className="chain-node-sub">Primary source</div>
+                </div>
+                <div className="chain-edge" aria-hidden="true">── {activeProposal.confidence} ──▶</div>
+                <div className="chain-node highlight">
+                  <div className="chain-node-k">
+                    {activeProposal.evidence[1]
+                      ? formatEvidenceBadge(activeProposal.evidence[1]).kind
+                      : "RULE MATCH"}
+                  </div>
+                  <div className="chain-node-id">
+                    {activeProposal.evidence[1]
+                      ? formatEvidenceBadge(activeProposal.evidence[1]).ref
+                      : activeProposal.ruleId}
+                  </div>
+                  <div className="chain-node-sub">
+                    {activeProposal.discrepancyPaise === "0"
+                      ? "Zero variance"
+                      : activeProposal.ruleId.includes("SETTLE")
+                        ? `Fee variance ${formatInr(activeProposal.discrepancyPaise)}`
+                        : `Open balance diff ${formatInr(activeProposal.discrepancyPaise)}`}
+                  </div>
+                </div>
+                <div className="chain-edge" aria-hidden="true">── DR/CR ──▶</div>
+                <div className="chain-node">
+                  <div className="chain-node-k">LEDGER POSTING</div>
+                  <div className="chain-node-id">{proposalAmount(activeProposal)}</div>
+                  <div className="chain-node-sub" style={{ color: "var(--success)" }}>Balanced Σ = 0</div>
+                </div>
+              </div>
+
               <div className="row-gap" style={{ fontSize: 12.5 }}>
-                <span style={{ color: "var(--text-subtle)", fontWeight: 500 }}>Evidence:</span>
+                <span style={{ color: "var(--text-subtle)", fontWeight: 500 }}>All Evidence:</span>
                 {activeProposal.evidence.map((ev) => (
-                  <span key={ev} className="badge badge-neutral mono">{ev}</span>
+                  <CopyValue key={ev} value={ev} label="Copy evidence reference" />
                 ))}
               </div>
 
-              <div style={{ border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
+              <details open style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
+                <summary
+                  style={{
+                    padding: "9px 14px",
+                    background: "var(--bg-subtle)",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  Double-Entry Posting Preview ({activeProposal.legs.length} legs · Σ DR = Σ CR = {proposalAmount(activeProposal)})
+                </summary>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
                   <thead>
-                    <tr style={{ background: "var(--bg-subtle)", textAlign: "left" }}>
-                      <th style={{ padding: "10px 14px", fontSize: 12.5, color: "var(--text-subtle)" }}>Account</th>
-                      <th style={{ padding: "10px 14px", textAlign: "right", fontSize: 12.5, color: "var(--text-subtle)" }}>Debit</th>
-                      <th style={{ padding: "10px 14px", textAlign: "right", fontSize: 12.5, color: "var(--text-subtle)" }}>Credit</th>
+                    <tr style={{ background: "var(--bg-card)", textAlign: "left", borderTop: "1px solid var(--border)" }}>
+                      <th style={{ padding: "9px 14px", fontSize: 12, color: "var(--text-subtle)" }}>Account</th>
+                      <th style={{ padding: "9px 14px", textAlign: "right", fontSize: 12, color: "var(--text-subtle)" }}>Debit</th>
+                      <th style={{ padding: "9px 14px", textAlign: "right", fontSize: 12, color: "var(--text-subtle)" }}>Credit</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -541,11 +660,11 @@ export default function ReconciliationView({
                       const n = BigInt(amt);
                       return (
                         <tr key={idx} style={{ borderTop: "1px solid var(--border)" }}>
-                          <td style={{ padding: "10px 14px", fontWeight: 500 }}>{acc}</td>
-                          <td style={{ padding: "10px 14px", textAlign: "right" }} className="mono">
+                          <td style={{ padding: "9px 14px", fontWeight: 500 }}>{acc}</td>
+                          <td style={{ padding: "9px 14px", textAlign: "right" }} className="mono">
                             {n > 0n ? formatInr(amt) : "—"}
                           </td>
-                          <td style={{ padding: "10px 14px", textAlign: "right" }} className="mono">
+                          <td style={{ padding: "9px 14px", textAlign: "right" }} className="mono">
                             {n < 0n ? formatInr(String(-n)) : "—"}
                           </td>
                         </tr>
@@ -553,20 +672,7 @@ export default function ReconciliationView({
                     })}
                   </tbody>
                 </table>
-                <div
-                  className="row-between mono"
-                  style={{
-                    padding: "8px 14px",
-                    borderTop: "1px solid var(--border)",
-                    background: "var(--bg-subtle)",
-                    fontSize: 12,
-                    color: "var(--text-subtle)",
-                  }}
-                >
-                  <span>Double-entry balance verified</span>
-                  <span>Σ DR = Σ CR = {proposalAmount(activeProposal)}</span>
-                </div>
-              </div>
+              </details>
             </article>
           )}
         </div>

@@ -39,15 +39,12 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="balance-chart" role="group" aria-label="Net balances by account"
         style={{
-          border: "1px solid var(--border)",
-          borderRadius: 10,
-          padding: "12px 14px",
           display: "flex",
           flexDirection: "column",
-          gap: 6,
+          gap: 4,
         }}
       >
         <div
@@ -107,9 +104,9 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
                       style={{
                         height: 8,
                         width: `${widthPct}%`,
-                        borderRadius: "999px 0 0 999px",
-                        background: "var(--text)",
-                        opacity: active ? 1 : 0.82,
+                        borderRadius: "4px 0 0 4px",
+                        background: "var(--bar-debit)",
+                        opacity: active ? 1 : 0.85,
                       }}
                     />
                   )}
@@ -121,9 +118,9 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
                       style={{
                         height: 8,
                         width: `${widthPct}%`,
-                        borderRadius: "0 999px 999px 0",
-                        background: "var(--info)",
-                        opacity: active ? 1 : 0.85,
+                        borderRadius: "0 4px 4px 0",
+                        background: "var(--bar-credit)",
+                        opacity: active ? 1 : 0.88,
                       }}
                     />
                   )}

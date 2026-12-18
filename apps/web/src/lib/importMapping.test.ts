@@ -4,19 +4,55 @@ import { canonicalCsv, header, layout } from "./importMapping.js";
 describe("evidence mapping", () => {
   const bank =
     "UTR\tValue Date\tReference No.\tCredit Amount\tCurrency\r\n0001\t2026-12-01\tRef-A\t90071992547409.93\tINR";
-  const bankMap = { ...layout(bank)!.mapping, kind: "=bank", fee: "=0", amountUnit: "inr" };
+  const bankMap = {
+    ...layout(bank)!.mapping,
+    kind: "=bank",
+    fee: "=0",
+    amountUnit: "inr",
+  };
 
   it("preserves original canonical text and leaves quarantine to the server", () => {
     const csv = "\uFEFF" + header + "\r\ninvoice,I1,R1,2026-12-01,100,0\r\nbad row\r\n";
     expect(canonicalCsv(csv)).toBe(csv);
   });
   it("maps a TSV without rounding or altering identifiers", () => {
-    expect(canonicalCsv(bank, bankMap)).toBe(header + "\nbank,0001,Ref-A,2026-12-01,9007199254740993,0");
+    expect(canonicalCsv(bank, bankMap)).toBe(
+      header + "\nbank,0001,Ref-A,2026-12-01,9007199254740993,0",
+    );
   });
   it("handles quoted CSV, a comma and escaped quotes in an unused column, and independent money units", () => {
     const csv =
       '"Amount (INR)",Type,Reference,ID,Date,Fee Paise,Note\n"123.4",PAYOUT,Ref-1,ID-01,2026-12-01,7,"Hello, ""merchant"""';
     expect(canonicalCsv(csv)).toBe(header + "\npayout,ID-01,Ref-1,2026-12-01,12340,7");
+  });
+  it("maps JSON using record keys across different key orders and preserves exact money lexemes", () => {
+    const json = `\uFEFF[
+      {"type":"PAYOUT","id":"0001","ref":"Ref-1","date":"2026-12-01","amount_inr":90071992547409.93,"fee_paise":7},
+      {"fee_paise":"0","amount_inr":"2.50","date":"2026-12-02","ref":"Ref-2","id":"0002","type":"invoice"}
+    ]`;
+    expect(canonicalCsv(json)).toBe(
+      header +
+        "\npayout,0001,Ref-1,2026-12-01,9007199254740993,7" +
+        "\ninvoice,0002,Ref-2,2026-12-02,250,0",
+    );
+  });
+  it("validates JSON numeric syntax and bounds without trusting floating-point conversion", () => {
+    const record = (amount: string, currency = "INR") =>
+      `[{"kind":"bank","id":"B1","reference":"R1","date":"2026-12-01","amount_paise":${amount},"fee_paise":0,"currency":"${currency}"}]`;
+    expect(canonicalCsv(record("9223372036854775807"))).toContain("9223372036854775807");
+    expect(() => canonicalCsv(record("9223372036854775808"))).toThrow(/paise limit/);
+    expect(() => canonicalCsv(record("1e3"))).toThrow(/integer paise/);
+    expect(() => canonicalCsv(record("1", "USD"))).toThrow(/Only INR/);
+  });
+  it.each([
+    ["{}", /JSON array/],
+    ["[]", /JSON array/],
+    ["[{]", /valid JSON/],
+    ["[1]", /must be an object/],
+    ['[{"a":{"b":1}}]', /flat values/],
+    ['[{"a":"line\\nbreak"}]', /line breaks/],
+  ])("refuses unsupported JSON %s", (json, message) => {
+    expect(() => layout(json)).toThrow(message);
   });
   it("requires explicit units and distinct source columns", () => {
     expect(() => canonicalCsv(bank, { ...bankMap, amountUnit: "" })).toThrow(/unit/);

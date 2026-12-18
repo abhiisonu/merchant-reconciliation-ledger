@@ -49,17 +49,17 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
     await credit.getByRole("button", { name: "Close bank details" }).click();
   }
   const headings = [
-    "Financial Operations",
-    "Reconciliation Workbench",
-    "Exception Management",
-    "Data Import",
-    "Ledger Explorer",
-    "Chart of Accounts",
-    "Invoices, Payments",
-    "Audit History",
-    "Background Job",
-    "Financial Integrity",
-    "Workspace Settings",
+    "Financial overview",
+    "Reconciliation",
+    "Exceptions",
+    "Import data",
+    "Ledger and trial balance",
+    "Chart of accounts",
+    "Invoices and payments",
+    "Audit history",
+    "Background jobs",
+    "Integrity checks",
+    "Workspace settings",
   ];
   for (const [i, nav] of (await page.locator(".nav-btn").all()).entries()) {
     await nav.click();
@@ -77,6 +77,7 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
       await page.screenshot({ path: "docs/images/review.png" });
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
   await page.locator(".nav-btn").first().click();
   await expect(page.locator(".page-title")).toContainText(headings[0]);
   await page.waitForLoadState("networkidle");
@@ -93,12 +94,13 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
   await page.getByRole("button", { name: /sign in to workspace/i }).click();
   await expect(page.locator(".page-title")).toContainText(headings[0]);
   await expect(
-    page.getByRole("button", { name: "Run Reconciliation" }),
+    page.getByRole("button", { name: "Run reconciliation" }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Open navigation" }).click();
   await page.locator(".nav-btn").nth(1).click();
   await expect(page.locator(".page-title")).toContainText(headings[1]);
   await expect(
-    page.getByRole("button", { name: /approve|reject proposal|run engine/i }),
+    page.getByRole("button", { name: /approve|reject proposal|run engine|run now|run in background/i }),
   ).toHaveCount(0);
   expect(errors).toEqual([]);
   await page.getByRole("button", { name: "Dry run", exact: true }).click();
@@ -143,6 +145,35 @@ test("administrator invites an auditor and the invitee joins and signs in", asyn
     page.getByRole("button", { name: "Account options for " + login }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Run Reconciliation", exact: true }),
+    page.getByRole("button", { name: "Run reconciliation", exact: true }),
   ).toHaveCount(0);
+});
+
+test("mobile navigation, settlement shortcut and safe proposal review", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await page.goto("/");
+  await page.getByRole("button", { name: /^analyst$/i }).click();
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await page.getByRole("button", { name: /Bank settlements/ }).click();
+  await expect(page.getByRole("tab", { name: "Bank Settlements" })).toHaveAttribute("aria-selected", "true");
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  await menu.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole("button", {name: "Reconciliation", exact: true}).click();
+  await expect(page.locator(".split-list, .empty-state").first()).toBeVisible();
+  if (await page.locator(".split-item-select").count()) {
+    const posts = [];
+    page.on("request", r => {
+      if (r.url().endsWith("/proposals/review")) posts.push(r.url());
+    });
+    await page.locator(".split-item-select").first().click();
+    await page.getByRole("button", {name:"Approve & Post",exact:true}).click();
+    const confirm = page.getByRole("dialog", {name:"Confirm proposal decision"});
+    await expect(confirm.getByRole("button", {name:"Confirm posting"})).toBeVisible();
+    await confirm.getByRole("button", {name:"Cancel"}).click();
+    await expect(confirm).toHaveCount(0);
+    expect(posts).toEqual([]);
+  }
 });

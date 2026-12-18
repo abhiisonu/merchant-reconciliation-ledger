@@ -101,7 +101,7 @@ export default function LedgerView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Ledger Explorer &amp; Trial Balance</h2>
+          <h2 className="page-title">Ledger and trial balance</h2>
           <span className="page-sub">
             Immutable double-entry postings in exact INR paise
           </span>
@@ -124,13 +124,17 @@ export default function LedgerView({
         </strong>
         <VirtualTable
           data={tb.data ?? []}
+          loading={tb.isLoading}
+          errorMessage={tb.isError ? "Could not load trial balance." : undefined}
+          onRetry={() => void tb.refetch()}
+          getRowKey={(r) => r.code}
           maxHeight={260}
           columns={[
-            { key: "code", header: "Code", width: "90px", render: (r) => <span className="mono">{r.code}</span> },
-            { key: "account", header: "Account", width: "minmax(160px, 1fr)", render: (r) => r.account },
-            { key: "type", header: "Type", width: "100px", render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
-            { key: "dr", header: "Debit", width: "140px", align: "right", render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
-            { key: "cr", header: "Credit", width: "140px", align: "right", render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
+            { key: "code", header: "Code", width: "90px", sortValue: (r) => r.code, render: (r) => <span className="mono">{r.code}</span> },
+            { key: "account", header: "Account", width: "minmax(160px, 1fr)", sortValue: (r) => r.account, render: (r) => r.account },
+            { key: "type", header: "Type", width: "100px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+            { key: "dr", header: "Debit", width: "140px", align: "right", sortValue: (r) => BigInt(r.debitPaise), render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
+            { key: "cr", header: "Credit", width: "140px", align: "right", sortValue: (r) => BigInt(r.creditPaise), render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
           ]}
         />
       </div>
@@ -170,12 +174,17 @@ export default function LedgerView({
         </div>
         <VirtualTable
           data={journals.data?.items ?? []}
+          loading={journals.isLoading}
+          errorMessage={journals.isError ? "Could not load journal entries." : undefined}
+          onRetry={() => void journals.refetch()}
+          getRowKey={(r, i) => `${r.journalId}-${r.account}-${i}`}
           maxHeight={380}
           columns={[
             {
               key: "id",
               header: "Journal",
               width: "90px",
+              sortValue: (r) => Number(r.journalId),
               render: (r) => (
                 <button
                   className="btn btn-sm mono"
@@ -185,14 +194,15 @@ export default function LedgerView({
                 </button>
               ),
             },
-            { key: "date", header: "Booked On", width: "110px", render: (r) => <span className="mono">{r.bookedOn}</span> },
-            { key: "source", header: "Source", width: "minmax(160px, 1fr)", render: (r) => <span className="mono">{r.source}</span> },
-            { key: "account", header: "Account", width: "170px", render: (r) => r.account },
+            { key: "date", header: "Booked On", width: "110px", sortValue: (r) => r.bookedOn, render: (r) => <span className="mono">{r.bookedOn}</span> },
+            { key: "source", header: "Source", width: "minmax(160px, 1fr)", sortValue: (r) => r.source, render: (r) => <span className="mono">{r.source}</span> },
+            { key: "account", header: "Account", width: "170px", sortValue: (r) => r.account, render: (r) => r.account },
             {
               key: "amount",
               header: "Signed Movement",
               width: "150px",
               align: "right",
+              sortValue: (r) => BigInt(r.amountPaise),
               render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span>,
             },
           ]}

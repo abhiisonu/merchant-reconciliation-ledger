@@ -9,10 +9,20 @@ import {
   fields,
   header,
   layout,
+  looksLikeJson,
   maxBytes,
   unitFor,
   type Mapping,
 } from "../lib/importMapping.js";
+import {
+  applyMappingProfile,
+  createMappingProfile,
+  readMappingProfiles,
+  writeMappingProfiles,
+  type MappingProfile,
+  type ProfileScope,
+} from "../lib/importMappingProfiles.js";
+import { decodeTextWithFallback, xlsxToCsv } from "../lib/xlsx.js";
 import "./ImportView.css";
 
 const empty = { csv: "", filename: "pasted.csv" };
@@ -32,8 +42,8 @@ function ColumnMapping({
     <fieldset className="csv-columns" disabled={disabled}>
       <legend>Map columns</legend>
       <p className="csv-note">
-        Review the suggested columns. Unselected columns are omitted. Batch history records the SHA-256
-        of the mapped CSV.
+        Review the suggested columns. Unselected columns are omitted. Batch history records the
+        SHA-256 of the mapped CSV.
       </p>
       {fields.map((field) => (
         <label className="field" key={field}>
@@ -90,6 +100,162 @@ function ColumnMapping({
             </select>
           </label>
         ),
+      )}
+    </fieldset>
+  );
+}
+
+function MappingProfiles({
+  scope,
+  columns,
+  validatedMapping,
+  disabled,
+  onApply,
+}: {
+  scope: ProfileScope;
+  columns: string[];
+  validatedMapping: Mapping | undefined;
+  disabled: boolean;
+  onApply: (mapping: Mapping) => void;
+}) {
+  const [saved, setSaved] = useState(() => {
+    try {
+      return {
+        profiles: readMappingProfiles(localStorage, scope),
+        readError: false,
+      };
+    } catch {
+      return { profiles: [], readError: true };
+    }
+  });
+  const [name, setName] = useState("");
+  const [selected, setSelected] = useState("");
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+  const profile = saved.profiles.find((entry) => entry.name === selected);
+  const applicable = profile ? applyMappingProfile(profile, columns) : null;
+
+  function persist(update: (profiles: MappingProfile[]) => MappingProfile[], success: string) {
+    try {
+      const profiles = update(readMappingProfiles(localStorage, scope));
+      writeMappingProfiles(localStorage, scope, profiles);
+      setSaved({ profiles, readError: false });
+      setFeedback({ text: success });
+    } catch (error) {
+      setFeedback({
+        text: error instanceof Error ? error.message : "Browser storage is unavailable.",
+        error: true,
+      });
+    }
+  }
+
+  return (
+    <fieldset className="csv-columns" disabled={disabled}>
+      <legend>Mapping profiles</legend>
+      <p className="csv-note">
+        Profiles save column assignments and units for this login and workspace in this browser.
+      </p>
+      {!!saved.profiles.length && (
+        <>
+          <label className="field">
+            Saved profile
+            <select
+              className="select"
+              value={selected}
+              onChange={(event) => {
+                setSelected(event.target.value);
+                setFeedback(undefined);
+              }}
+            >
+              <option value="">Select profile</option>
+              {saved.profiles.map((entry) => (
+                <option key={entry.name}>{entry.name}</option>
+              ))}
+            </select>
+          </label>
+          <div className="csv-profile-actions row-gap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!applicable}
+              onClick={() => {
+                if (applicable) {
+                  onApply(applicable);
+                  setFeedback({
+                    text: "Profile applied. Validate the updated mapping.",
+                  });
+                }
+              }}
+            >
+              Apply profile
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!profile}
+              onClick={() => {
+                persist(
+                  (profiles) => profiles.filter((entry) => entry.name !== selected),
+                  "Profile removed.",
+                );
+                setSelected("");
+              }}
+            >
+              Remove profile
+            </button>
+          </div>
+          {profile && !applicable && (
+            <p className="csv-note">Load data with the source column names used by this profile.</p>
+          )}
+        </>
+      )}
+      {validatedMapping ? (
+        <>
+          <label className="field">
+            New profile name
+            <input
+              className="input"
+              maxLength={60}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <div className="csv-profile-actions row-gap">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!name.trim()}
+              onClick={() => {
+                persist((profiles) => {
+                  const next = createMappingProfile(name, validatedMapping, columns);
+                  if (
+                    profiles.some((entry) => entry.name.toLowerCase() === next.name.toLowerCase())
+                  )
+                    throw new Error("A profile with that name already exists.");
+                  return [...profiles, next];
+                }, "Profile saved.");
+              }}
+            >
+              Save profile
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="csv-note">
+          Validate a mapped file with at least one valid row to save its mapping.
+        </p>
+      )}
+      {saved.readError && (
+        <p className="csv-error" role="alert">
+          Saved mapping profiles could not be read.
+        </p>
+      )}
+      {feedback && (
+        <p
+          className={feedback.error ? "csv-error" : "csv-note"}
+          role={feedback.error ? "alert" : "status"}
+        >
+          {feedback.text}
+        </p>
       )}
     </fieldset>
   );
@@ -157,7 +323,9 @@ function JobStatus({ id }: { id: string }) {
   const status = job.data?.status;
   useEffect(() => {
     if (status === "completed") {
-      void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== "jobs" });
+      void qc.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== "jobs",
+      });
     }
   }, [status, qc]);
   return (
@@ -252,9 +420,11 @@ function Preview({ result }: { result: PreviewResult }) {
 export default function ImportView({
   onNotify,
   readOnly,
+  profileScope,
 }: {
   onNotify: (msg: string, isError?: boolean) => void;
   readOnly: boolean;
+  profileScope: ProfileScope;
 }) {
   const qc = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -271,14 +441,31 @@ export default function ImportView({
   const [dragging, setDragging] = useState(false);
   const [inspect, setInspect] = useState<BatchRow | null>(null);
 
+  const rollbackBatch = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ rolledBack: boolean; compensatedCount: number }>(`imports/batches/${id}/rollback`, {
+        method: "POST",
+      }),
+    onSuccess: (res) => {
+      onNotify(`Rolled back batch (${res.compensatedCount} unposted record(s) excluded)`);
+      setInspect(null);
+      void qc.invalidateQueries();
+    },
+    onError: (e: Error) => onNotify(e.message, true),
+  });
+
   const batchErrors = useQuery({
     queryKey: ["batch-errors", inspect?.id],
     enabled: !!inspect?.errorRows,
     queryFn: ({ signal }) =>
-      apiFetch<{ id: string; rowNumber: number; rawRow: string; errorMessage: string }[]>(
-        `imports/batches/${inspect?.id}/errors`,
-        { signal },
-      ),
+      apiFetch<
+        {
+          id: string;
+          rowNumber: number;
+          rawRow: string;
+          errorMessage: string;
+        }[]
+      >(`imports/batches/${inspect?.id}/errors`, { signal }),
   });
   const batches = useQuery({
     queryKey: ["import-batches"],
@@ -290,7 +477,9 @@ export default function ImportView({
       const encoder = new TextEncoder();
       const csv = canonicalCsv(draft.csv, mapping);
       const bytes = encoder.encode(csv);
-      const result = await apiFetch<PreviewResult>("imports/preview", { body: { csv } });
+      const result = await apiFetch<PreviewResult>("imports/preview", {
+        body: { csv },
+      });
       // Retry the same request with the same key, including after a lost response.
       const hash = crypto.subtle ? await digest(bytes) : null;
       const key = hash
@@ -323,18 +512,16 @@ export default function ImportView({
         return { csv: example.csv, filename: "worked-example.csv" };
       }
       const file = files[0];
-      if (files.length !== 1 || !file || !/\.(csv|tsv)$/i.test(file.name))
-        throw new Error("Choose one .csv or .tsv file.");
-      if (file.name.length > 120) throw new Error("Shorten the filename to 120 characters or fewer.");
+      if (files.length !== 1 || !file || !/\.(csv|tsv|json|xlsx)$/i.test(file.name))
+        throw new Error("Choose one .csv, .tsv, .json or .xlsx file.");
+      if (file.name.length > 120)
+        throw new Error("Shorten the filename to 120 characters or fewer.");
       if (file.size > maxBytes) throw new Error("File exceeds the 2 MB limit.");
       const bytes = await file.arrayBuffer();
-      let csv;
-      try {
-        csv = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      } catch {
-        throw new Error("Save the file as UTF-8 and try again.");
-      }
-      if (!csv.trim()) throw new Error("Choose a CSV with a header and at least one data row.");
+      const csv = /\.xlsx$/i.test(file.name)
+        ? await xlsxToCsv(bytes)
+        : decodeTextWithFallback(bytes);
+      if (!csv.trim()) throw new Error("Choose a file with at least one data row.");
       return { csv, filename: file.name };
     },
     onMutate: () => {
@@ -352,41 +539,69 @@ export default function ImportView({
   const result = commit.data;
   const error = load.error ?? validation.error ?? commit.error;
   function edit(next: typeof draft) {
-    const oldHeader = draft.csv.split(/\r?\n/, 1)[0];
-    if (!next.csv || oldHeader !== next.csv.split(/\r?\n/, 1)[0]) setMapping(undefined);
+    if (mapping) {
+      const previous = source instanceof Error ? undefined : source?.columns;
+      try {
+        const columns = next.csv.trim() ? layout(next.csv)?.columns : undefined;
+        if (JSON.stringify(columns) !== JSON.stringify(previous)) setMapping(undefined);
+      } catch {
+        setMapping(undefined);
+      }
+    }
     load.reset();
     validation.reset();
     commit.reset();
     setDraft(next);
   }
 
+  function updateMapping(next: Mapping) {
+    load.reset();
+    validation.reset();
+    commit.reset();
+    setMapping(next);
+  }
+
   return (
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Data Import</h2>
+          <h2 className="page-title">Import data</h2>
           <span className="page-sub">
             {readOnly
               ? "Review past imports and quarantined rows."
-              : "Validate synthetic evidence before adding it to the workspace."}
+              : "Upload a file, paste records or review an invoice before importing."}
           </span>
         </div>
         {!readOnly && (
           <button className="btn" disabled={busy} onClick={() => load.mutate(null)}>
-            <Sparkles size={14} /> Load Worked Example
+            <Sparkles size={14} /> Load sample data
           </button>
         )}
       </div>
 
       {!readOnly && (
         <section className="card csv-panel">
+          <div className="csv-steps" aria-label="Import workflow progress">
+            <div className={`csv-step ${draft.csv.trim() ? "done" : "active"}`}>
+              <span className="csv-step-num">1</span>
+              <span>Choose source</span>
+            </div>
+            <div className={`csv-step ${preview ? "done" : draft.csv.trim() ? "active" : ""}`}>
+              <span className="csv-step-num">2</span>
+              <span>Map and validate</span>
+            </div>
+            <div className={`csv-step ${result ? "done" : preview?.result.validCount ? "active" : ""}`}>
+              <span className="csv-step-num">3</span>
+              <span>Import and reconcile</span>
+            </div>
+          </div>
           <input
             hidden
             ref={fileInput}
             type="file"
-            accept=".csv,.tsv,text/csv,text/tab-separated-values"
+            accept=".csv,.tsv,.json,.xlsx,text/csv,text/tab-separated-values,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             disabled={busy}
-            aria-label="Choose CSV or TSV file"
+            aria-label="Choose CSV, TSV, JSON or XLSX file"
             onChange={(e) => {
               const input = e.currentTarget;
               if (input.files?.length) load.mutate(Array.from(input.files));
@@ -418,22 +633,26 @@ export default function ImportView({
                 ? "Loading data…"
                 : dragging
                   ? "Drop file here"
-                  : "Choose CSV or TSV file or drop it here"}
+                  : "Choose a file or drop it here"}
             </strong>
-            <span className="csv-note">UTF-8 · Up to 2 MB and 5,000 data rows</span>
+            <span className="csv-note">CSV, TSV, JSON or XLSX · Up to 2 MB and 5,000 rows</span>
           </button>
-          <div className="row-between">
-            <fieldset disabled={busy}>
-              <DocumentReviewButton onDraft={(csv) => edit({ csv, filename: "reviewed-invoice.csv" })} />
-            </fieldset>
-            <label htmlFor="csv-input">
-              <strong>{draft.csv ? draft.filename : "Paste CSV or TSV"}</strong>
+          <div className="row-between" style={{ paddingTop: 2 }}>
+            <label htmlFor="csv-input" style={{ fontSize: 13.5 }}>
+              <strong>{draft.csv ? `Active Draft · ${draft.filename}` : "Paste CSV, TSV or JSON"}</strong>
             </label>
-            {draft.csv && (
-              <button className="btn btn-sm" disabled={busy} onClick={() => edit(empty)}>
-                Clear
-              </button>
-            )}
+            <div className="row-gap">
+              <fieldset disabled={busy} style={{ border: "none", padding: 0, margin: 0, display: "inline-flex", minWidth: 0, flexWrap: "wrap", gap: 6 }}>
+                <DocumentReviewButton
+                  onDraft={(csv) => edit({ csv, filename: "reviewed-invoice.csv" })}
+                />
+              </fieldset>
+              {draft.csv && (
+                <button className="btn btn-sm" disabled={busy} onClick={() => edit(empty)}>
+                  Clear Draft
+                </button>
+              )}
+            </div>
           </div>
           <textarea
             id="csv-input"
@@ -443,16 +662,25 @@ export default function ImportView({
             disabled={busy}
             spellCheck={false}
             wrap="off"
-            aria-label="CSV payload"
-            onChange={(e) => edit({ ...empty, csv: e.target.value })}
+            aria-label={looksLikeJson(draft.csv) ? "JSON payload" : "CSV payload"}
+            onChange={(e) => {
+              const csv = e.target.value;
+              const filename = draft.filename.startsWith("pasted.")
+                ? looksLikeJson(csv)
+                  ? "pasted.json"
+                  : "pasted.csv"
+                : draft.filename;
+              edit({ csv, filename });
+            }}
             placeholder={header + "\ninvoice,INV-01,ORDER-01,2026-01-01,129900,0"}
           />
           <details className="csv-note">
             <summary>File format and sample header</summary>
             <code>{header}</code>
             <p>
-              Use the header above for integer paise or map up to 64 named columns. Use one record per
-              line, ISO dates and plain INR or paise. Only payouts can include a nonzero fee.
+              Text files can use UTF-8, UTF-16 or Windows-1252. Use one record per line for CSV or TSV. For JSON, use an array of flat objects with
+              keys for column names. You can map up to 64 columns. Use ISO dates and plain INR or
+              integer paise. Only payouts can include a nonzero fee.
             </p>
           </details>
           {source instanceof Error ? (
@@ -465,15 +693,22 @@ export default function ImportView({
                 columns={source.columns}
                 map={mapping ?? source.mapping}
                 disabled={busy}
-                onChange={(next) => {
-                  load.reset();
-                  validation.reset();
-                  commit.reset();
-                  setMapping(next);
-                }}
+                onChange={updateMapping}
               />
             )
           )}
+          {source && !(source instanceof Error) && <MappingProfiles
+            key={JSON.stringify([profileScope.tenant, profileScope.login])}
+            scope={profileScope}
+            columns={source && !(source instanceof Error) ? source.columns : []}
+            validatedMapping={
+              preview?.result.validCount && source && !(source instanceof Error)
+                ? (mapping ?? source.mapping)
+                : undefined
+            }
+            disabled={busy}
+            onApply={updateMapping}
+          />}
           {error && (
             <div role="alert" className="csv-error">
               {error.message}
@@ -501,7 +736,7 @@ export default function ImportView({
               {validation.isPending ? "Validating…" : "Validate Preview"}
             </button>
             <button
-              className="btn btn-primary"
+              className="btn btn-accent"
               disabled={busy || !preview?.result.validCount || !!duplicate || batches.isLoading}
               onClick={() => {
                 if (preview) commit.mutate(preview);
@@ -512,9 +747,13 @@ export default function ImportView({
           </div>
           {result && (
             <div className="csv-result" role="status">
-              <strong>Batch {result.batchId.slice(0, 8)} saved</strong> · {result.inserted} imported ·{" "}
-              {result.duplicates} duplicates · {result.errors.length} quarantined
-              {result.jobId ? <JobStatus id={result.jobId} /> : <div>No new rows to reconcile.</div>}
+              <strong>Batch {result.batchId.slice(0, 8)} saved</strong> · {result.inserted} imported
+              · {result.duplicates} duplicates · {result.errors.length} quarantined
+              {result.jobId ? (
+                <JobStatus id={result.jobId} />
+              ) : (
+                <div>No new rows to reconcile.</div>
+              )}
             </div>
           )}
         </section>
@@ -539,7 +778,12 @@ export default function ImportView({
         {batches.isLoading && <div role="status">Loading batches…</div>}
         {batches.data?.length === 0 && <div className="empty-state">No import batches yet.</div>}
         {!!batches.data?.length && (
-          <div className="csv-scroll" role="region" aria-label="Latest 50 import batches" tabIndex={0}>
+          <div
+            className="csv-scroll"
+            role="region"
+            aria-label="Latest 50 import batches"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>
@@ -550,6 +794,7 @@ export default function ImportView({
                   <th className="num">Inserted</th>
                   <th className="num">Duplicates</th>
                   <th className="num">Quarantined</th>
+                  <th>Status</th>
                   <th>SHA-256</th>
                 </tr>
               </thead>
@@ -575,6 +820,11 @@ export default function ImportView({
                         0
                       )}
                     </td>
+                    <td>
+                      <span className={`badge ${b.status === "rolled_back" ? "badge-warn" : b.status === "completed" ? "badge-success" : "badge-neutral"}`}>
+                        {b.status.replaceAll("_", " ")}
+                      </span>
+                    </td>
                     <td className="mono" title={b.fileHash}>
                       {b.fileHash.slice(0, 12)}…
                     </td>
@@ -595,9 +845,21 @@ export default function ImportView({
           <div className="csv-panel">
             <div className="row-between">
               <h3>{inspect.filename}</h3>
-              <button className="btn btn-sm" onClick={() => setInspect(null)}>
-                Close
-              </button>
+              <div className="row-gap">
+                {!readOnly &&
+                  (inspect.status === "completed" || inspect.status === "completed_with_errors") && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={rollbackBatch.isPending}
+                      onClick={() => rollbackBatch.mutate(inspect.id)}
+                    >
+                      {rollbackBatch.isPending ? "Rolling back…" : "Rollback Unposted Batch"}
+                    </button>
+                  )}
+                <button className="btn btn-sm" onClick={() => setInspect(null)}>
+                  Close
+                </button>
+              </div>
             </div>
             <div>
               {inspect.actor} · {new Date(inspect.createdAt).toLocaleString()} ·{" "}
@@ -610,8 +872,8 @@ export default function ImportView({
               SHA-256 <div className="mono">{inspect.fileHash}</div>
             </div>
             <strong>
-              {inspect.insertedRows} inserted · {inspect.duplicateRows} duplicates · {inspect.errorRows}{" "}
-              quarantined
+              {inspect.insertedRows} inserted · {inspect.duplicateRows} duplicates ·{" "}
+              {inspect.errorRows} quarantined
             </strong>
             {inspect.errorRows > 0 && (
               <>

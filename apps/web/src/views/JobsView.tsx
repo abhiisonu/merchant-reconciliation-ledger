@@ -41,9 +41,9 @@ export default function JobsView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Background Job Monitor</h2>
+          <h2 className="page-title">Background jobs</h2>
           <span className="page-sub">
-            PostgreSQL-backed queue (FOR UPDATE SKIP LOCKED) with dead-letter recovery
+            Track queued runs and retry failed jobs.
           </span>
         </div>
         <button className="btn" onClick={() => void qc.invalidateQueries({ queryKey: ["jobs"] })}>
@@ -51,53 +51,52 @@ export default function JobsView({
         </button>
       </div>
 
-      {isLoading ? (
-        <div className="card">Loading jobs…</div>
-      ) : (
-        <VirtualTable
-          data={data}
-          emptyMessage="No background jobs queued yet."
-          columns={[
-            { key: "type", header: "Job Type", width: "170px", render: (r) => <span className="mono">{r.jobType}</span> },
-            {
-              key: "status",
-              header: "Status",
-              width: "120px",
-              render: (r) => (
-                <span
-                  className={`badge ${
-                    r.status === "completed"
-                      ? "badge-success"
-                      : r.status === "dead_letter"
-                        ? "badge-danger"
-                        : "badge-warn"
-                  }`}
-                >
-                  {r.status}
+      <VirtualTable
+        data={data}
+        loading={isLoading}
+        getRowKey={(r) => r.id}
+        emptyMessage="No background jobs queued yet."
+        columns={[
+          { key: "type", header: "Job Type", width: "170px", sortValue: (r) => r.jobType, render: (r) => <span className="mono">{r.jobType}</span> },
+          {
+            key: "status",
+            header: "Status",
+            width: "120px",
+            sortValue: (r) => r.status,
+            render: (r) => (
+              <span
+                className={`badge ${
+                  r.status === "completed"
+                    ? "badge-success"
+                    : r.status === "dead_letter"
+                      ? "badge-danger"
+                      : "badge-warn"
+                }`}
+              >
+                {r.status}
+              </span>
+            ),
+          },
+          { key: "att", header: "Attempts", width: "100px", render: (r) => `${r.attempts}/${r.maxAttempts}` },
+          { key: "err", header: "Last Error", width: "minmax(180px, 1fr)", render: (r) => r.lastError ?? "—" },
+          {
+            key: "act",
+            header: "Action",
+            width: "110px",
+            align: "right",
+            render: (r) =>
+              r.status === "dead_letter" && !readOnly ? (
+                <button className="btn btn-sm" onClick={() => retryMut.mutate(r.id)}>
+                  Retry
+                </button>
+              ) : (
+                <span className="mono" style={{ fontSize: 11.5, color: "var(--text-subtle)" }}>
+                  {new Date(r.updatedAt).toLocaleTimeString()}
                 </span>
               ),
-            },
-            { key: "att", header: "Attempts", width: "100px", render: (r) => `${r.attempts}/${r.maxAttempts}` },
-            { key: "err", header: "Last Error", width: "minmax(180px, 1fr)", render: (r) => r.lastError ?? "—" },
-            {
-              key: "act",
-              header: "Action",
-              width: "110px",
-              align: "right",
-              render: (r) =>
-                r.status === "dead_letter" && !readOnly ? (
-                  <button className="btn btn-sm" onClick={() => retryMut.mutate(r.id)}>
-                    Retry
-                  </button>
-                ) : (
-                  <span className="mono" style={{ fontSize: 11.5, color: "var(--text-subtle)" }}>
-                    {new Date(r.updatedAt).toLocaleTimeString()}
-                  </span>
-                ),
-            },
-          ]}
-        />
-      )}
+          },
+        ]}
+      />
     </>
   );
 }

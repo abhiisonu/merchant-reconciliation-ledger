@@ -1,8 +1,11 @@
 import { InvitePanel } from "../components/Invitations.js";
+import { RecoveryPanel } from "../components/AccountRecovery.js";
+import { IdentityLifecyclePanel } from "../components/IdentityLifecycle.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Unlock } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
+import type { DensityPreference, ThemePreference, UiPreferences } from "../lib/preferences.js";
 
 interface ActiveSession {
   id: string;
@@ -21,11 +24,17 @@ interface PeriodRow {
 export default function SettingsView({
   user,
   theme,
+  themePreference = theme,
+  density = "comfortable",
   onToggleTheme,
+  onUpdatePrefs,
 }: {
   user: { login: string; tenant: string; role: string };
   theme: "light" | "dark";
+  themePreference?: ThemePreference;
+  density?: DensityPreference;
   onToggleTheme: () => void;
+  onUpdatePrefs?: (patch: Partial<UiPreferences>) => void;
 }) {
   const qc = useQueryClient();
   const [periodInput, setPeriodInput] = useState(
@@ -67,31 +76,41 @@ export default function SettingsView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">
-            Workspace Settings &amp; Period Controls
-          </h2>
+          <h2 className="page-title">Workspace settings</h2>
           <span className="page-sub">
-            Organization isolation, accounting period locks &amp; appearance
+            Manage access, appearance and accounting periods.
           </span>
         </div>
       </div>
 
+      <div className="settings-layout">
+        <nav className="settings-rail" aria-label="Settings sections">
+          <a href="#sec-workspace">Workspace &amp; Display</a>
+          {user.role === "admin" && <a href="#sec-team">Team &amp; Recovery</a>}
+          <a href="#sec-security">Security &amp; MFA</a>
+          <a href="#sec-sessions">Active Sessions</a>
+          <a href="#sec-periods">Period Locks</a>
+          <a href="#sec-shortcuts">Shortcuts</a>
+        </nav>
+
+        <div className="settings-stack">
       <div
+        id="sec-workspace"
         className="card"
         style={{ display: "flex", flexDirection: "column", gap: 12 }}
       >
         <div className="row-between">
           <div>
-            <strong>Organization Tenant</strong>
+            <strong>Workspace</strong>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-              Row-Level Security (RLS) enforced on every transaction
+              Records are isolated by workspace.
             </div>
           </div>
           <span className="badge badge-neutral mono">{user.tenant}</span>
         </div>
         <div className="row-between">
           <div>
-            <strong>Signed-in Operator</strong>
+            <strong>Signed in as</strong>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
               Role-based access control ({user.role})
             </div>
@@ -104,17 +123,62 @@ export default function SettingsView({
           <div>
             <strong>Appearance</strong>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
-              Switch between light and dark workspace themes
+              Follow OS preference or override light/dark theme persistently
             </div>
           </div>
-          <button className="btn" onClick={onToggleTheme}>
-            Current: {theme === "dark" ? "Dark" : "Light"} (Toggle)
-          </button>
+          {onUpdatePrefs ? (
+            <div className="segmented-control" role="group" aria-label="Theme preference">
+              {(["system", "light", "dark"] as const).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={themePreference === opt}
+                  className={`segmented-btn ${themePreference === opt ? "active" : ""}`}
+                  onClick={() => onUpdatePrefs({ theme: opt })}
+                >
+                  {opt[0]!.toUpperCase() + opt.slice(1)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button className="btn" onClick={onToggleTheme}>
+              Current: {theme === "dark" ? "Dark" : "Light"} (Toggle)
+            </button>
+          )}
         </div>
+        {onUpdatePrefs && (
+          <div className="row-between">
+            <div>
+              <strong>Table &amp; Workbench Density</strong>
+              <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                Adjust financial table row height and card spacing
+              </div>
+            </div>
+            <div className="segmented-control" role="group" aria-label="Table density">
+              {(["comfortable", "compact"] as const).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={density === opt}
+                  className={`segmented-btn ${density === opt ? "active" : ""}`}
+                  onClick={() => onUpdatePrefs({ density: opt })}
+                >
+                  {opt[0]!.toUpperCase() + opt.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {user.role === "admin" && <InvitePanel />}
-      <section className="card" aria-label="Active sessions">
+      <div id="sec-team" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        {user.role === "admin" && <InvitePanel />}
+        {user.role === "admin" && <RecoveryPanel />}
+      </div>
+      <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <IdentityLifecyclePanel user={user} />
+      </div>
+      <section id="sec-sessions" className="card" aria-label="Active sessions">
         <h3>
           <strong>Active sessions</strong>
         </h3>
@@ -175,6 +239,7 @@ export default function SettingsView({
       </section>
 
       <div
+        id="sec-periods"
         className="card"
         style={{ display: "flex", flexDirection: "column", gap: 12 }}
       >
@@ -244,7 +309,7 @@ export default function SettingsView({
         )}
       </div>
 
-      <div className="card">
+      <div id="sec-shortcuts" className="card">
         <strong style={{ display: "block", marginBottom: 8 }}>
           Keyboard Shortcuts
         </strong>
@@ -258,11 +323,22 @@ export default function SettingsView({
           }}
         >
           <div>
-            <kbd>Ctrl+K</kbd> / <kbd>Cmd+K</kbd> — Open Command Palette
+            <kbd>Ctrl+K</kbd> / <kbd>Cmd+K</kbd> — Open Command Palette &amp; live financial search
           </div>
           <div>
-            <kbd>ESC</kbd> — Close active dialog or palette
+            <kbd>Ctrl+\</kbd> / <kbd>Cmd+\</kbd> — Collapse or expand navigation sidebar
           </div>
+          <div>
+            <kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>J</kbd> / <kbd>K</kbd> — Step through Reconciliation proposals
+          </div>
+          <div>
+            <kbd>←</kbd> / <kbd>→</kbd> — Step across OCR words in Document Review
+          </div>
+          <div>
+            <kbd>ESC</kbd> — Close active dialog, popover, or palette
+          </div>
+        </div>
+      </div>
         </div>
       </div>
     </>

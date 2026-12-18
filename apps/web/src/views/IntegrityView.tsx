@@ -73,9 +73,9 @@ export default function IntegrityView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Financial Integrity &amp; Cryptographic Telemetry</h2>
+          <h2 className="page-title">Integrity checks</h2>
           <span className="page-sub">
-            Live PostgreSQL invariant checks, Binary Merkle Audit Root, Transactional Outbox &amp; Worker Heartbeats
+            Check ledger balances, audit proofs and worker health.
           </span>
         </div>
         <div className="row-gap">
