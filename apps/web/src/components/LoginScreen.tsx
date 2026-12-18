@@ -144,9 +144,9 @@ export function LoginScreen({
             <button type="button" className="btn" onClick={() => setJoining(true)}>
               Join with invitation
             </button>
-            <button type="button" className="btn" onClick={() => setResetting(true)}>
+            {__WORKSPACE_MODULES__.recovery && <button type="button" className="btn" onClick={() => setResetting(true)}>
               Forgot password?
-            </button>
+            </button>}
           </div>
 
           {resetting && (

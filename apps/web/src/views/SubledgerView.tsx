@@ -276,7 +276,7 @@ export default function SubledgerView({
             { key: "date", header: "Date", width: "110px", sortValue: (r) => r.businessDate, render: (r) => <span className="mono">{r.businessDate}</span> },
             { key: "amt", header: "Amount", width: "130px", align: "right", sortValue: (r) => BigInt(r.amountPaise), render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
             { key: "status", header: "Status", width: "140px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
-            { key: "returns", header: "Returns", width: "120px", render:(r)=><button className="btn btn-sm" onClick={()=>setReturnTarget(r)}>View returns</button> },
+            ...(__WORKSPACE_MODULES__.returns ? [{ key: "returns", header: "Returns", width: "120px", render:(r: PaymentRow)=><button className="btn btn-sm" onClick={()=>setReturnTarget(r)}>View returns</button> }] : []),
             { key: "unalloc", header: "Unallocated", width: "130px", align: "right", sortValue: (r) => BigInt(r.unallocatedPaise), render: (r) => <span className="mono">{formatInr(r.unallocatedPaise)}</span> },
             {
               key: "act",

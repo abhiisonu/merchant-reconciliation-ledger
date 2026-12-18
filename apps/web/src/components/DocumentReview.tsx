@@ -113,7 +113,7 @@ export function DocumentReviewButton({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const availability = useQuery({
     queryKey: ["document-capabilities"],
-    queryFn: () => apiFetch<{ imageReview: boolean }>("documents/capabilities"),
+    queryFn: () => apiFetch<{ imageReview: boolean; pdfReview?: boolean }>("documents/capabilities"),
   });
 
   return (
@@ -123,21 +123,23 @@ export function DocumentReviewButton({
           <ScanLine size={16} /> Review invoice documents
         </button>
       )}
-      <button className="btn" onClick={() => setArchiveOpen(true)}>
+      {__WORKSPACE_MODULES__.archive && <button className="btn" onClick={() => setArchiveOpen(true)}>
         Document archive
-      </button>
+      </button>}
       {archiveOpen && <DocumentArchive close={() => setArchiveOpen(false)} />}
       {open && (
-        <DocumentReview close={() => setOpen(false)} onDraft={onDraft} />
+        <DocumentReview pdfEnabled={availability.data?.pdfReview === true} close={() => setOpen(false)} onDraft={onDraft} />
       )}
     </>
   );
 }
 
 function DocumentReview({
+  pdfEnabled,
   close,
   onDraft,
 }: {
+  pdfEnabled: boolean;
   close: () => void;
   onDraft?: ((csv: string) => void) | undefined;
 }) {
@@ -188,6 +190,9 @@ function DocumentReview({
   async function processFile(file: File, index: number, signal: AbortSignal) {
     let upload: Upload;
     try {
+      if (!pdfEnabled && file.type === "application/pdf") {
+        throw Error("This workspace accepts PNG or JPEG images only.");
+      }
       upload = {
         name: file.name,
         source: file,
@@ -240,15 +245,16 @@ function DocumentReview({
       <div className="document-review">
         <h3>Invoice document review</h3>
         <p>
-          Choose up to eight PNG, JPEG, or PDF files, each up to 5 MB. PDFs can
-          have up to four pages. Select recognized words to locate them on the
+          {pdfEnabled
+            ? "Choose up to eight PNG, JPEG or PDF files, each up to 5 MB. PDFs can have up to four pages."
+            : "Choose up to eight PNG or JPEG images, each up to 5 MB."} Select recognized words to locate them on the
           page, then enter one invoice per document.
         </p>
         <label className="field">
           Invoice documents
           <input
             type="file"
-            accept={types.join(",")}
+            accept={pdfEnabled ? types.join(",") : "image/png,image/jpeg"}
             multiple
             disabled={busy}
             onChange={(e) => {
@@ -522,7 +528,7 @@ function DocumentReview({
                 <summary>Source fingerprint</summary>
                 <code>{doc.digest}</code>
               </details>
-              {uploads[active]?.source && (
+              {__WORKSPACE_MODULES__.archive && uploads[active]?.source && (
                 <PreserveDocument
                   key={doc.digest}
                   file={uploads[active].source}

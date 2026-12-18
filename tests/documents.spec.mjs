@@ -1,5 +1,8 @@
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
+
+const hasArchive = existsSync(new URL("../apps/api/src/documentArchive.ts", import.meta.url));
 
 test.use({
   baseURL: process.env.E2E_URL || "http://127.0.0.1:8080",
@@ -85,8 +88,13 @@ test("image review marks recognized regions and sends verified values to import 
     .getByRole("button", { name: "NS-4021", exact: true })
     .click({ timeout: 15_000 });
   await expect(dialog.locator(".document-source span")).toBeVisible();
-  await dialog.getByRole("button",{name:"Preserve original in workspace"}).click();
+  const preserve = dialog.getByRole("button", {name: "Preserve original in workspace"});
+  if (hasArchive) {
+    await preserve.click();
   await expect(dialog.getByRole("status").filter({hasText:/Original (already )?preserved/})).toBeVisible();
+  } else {
+    await expect(preserve).toHaveCount(0);
+  }
   await fillInvoice(dialog, "NS-4021", "OR-6007", "2026-12-07", "1250.00");
   await dialog
     .getByRole("button", { name: "Use values in import draft" })
@@ -96,6 +104,10 @@ test("image review marks recognized regions and sends verified values to import 
   );
   await page.getByRole("button", { name: "Validate Preview" }).click();
   await expect(page.getByText("NS-4021", { exact: true })).toBeVisible();
+  if (!hasArchive) {
+    await expect(page.getByRole("button", {name: "Document archive"})).toHaveCount(0);
+    return;
+  }
   await page.locator("main").getByRole("button",{name:"Document archive",exact:true}).first().click();
   const archive=page.getByRole("dialog",{name:"Document archive"});
   const digest = createHash("sha256").update(crisp).digest("hex");
@@ -134,7 +146,24 @@ test("mixed batch reviews PDF pages and image regions, isolates failures, and ex
   await fixture.close();
 
   const dialog = await openDocumentReview(page);
-  await dialog.getByLabel("Invoice documents", { exact: true }).setInputFiles([
+  const capabilities = await page.request.get("/api/v1/documents/capabilities");
+  expect(capabilities.ok()).toBeTruthy();
+  const { pdfReview } = await capabilities.json();
+  const documents = dialog.getByLabel("Invoice documents", {exact:true});
+  if (pdfReview === undefined) {
+    // The image-only API must reject PDFs locally and still process the next image.
+    await expect(documents).toHaveAttribute("accept", "image/png,image/jpeg");
+    await documents.setInputFiles([
+      {name: "invoice.pdf", mimeType: "application/pdf", buffer: pdf},
+      {name: "photo.png", mimeType: "image/png", buffer: image},
+    ]);
+    await expect(dialog.getByRole("alert")).toContainText("PNG or JPEG images only");
+    await dialog.getByRole("combobox", {name:"Document", exact:true}).selectOption("1");
+    await expect(dialog.getByRole("button", {name:"745.20",exact:true})).toBeVisible({ timeout: 15000 });
+    return;
+  }
+  expect(pdfReview).toBe(true);
+  await documents.setInputFiles([
     {
       name: "damaged.pdf",
       mimeType: "application/pdf",

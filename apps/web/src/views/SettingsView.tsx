@@ -86,8 +86,8 @@ export default function SettingsView({
       <div className="settings-layout">
         <nav className="settings-rail" aria-label="Settings sections">
           <a href="#sec-workspace">Workspace &amp; Display</a>
-          {user.role === "admin" && <a href="#sec-team">Team &amp; Recovery</a>}
-          <a href="#sec-security">Security &amp; MFA</a>
+          {user.role === "admin" && <a href="#sec-team">Team members</a>}
+          {__WORKSPACE_MODULES__.identity && <a href="#sec-security">Security &amp; MFA</a>}
           <a href="#sec-sessions">Active Sessions</a>
           <a href="#sec-periods">Period Locks</a>
           <a href="#sec-shortcuts">Shortcuts</a>
@@ -173,11 +173,11 @@ export default function SettingsView({
 
       <div id="sec-team" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {user.role === "admin" && <InvitePanel />}
-        {user.role === "admin" && <RecoveryPanel />}
+        {user.role === "admin" && __WORKSPACE_MODULES__.recovery && <RecoveryPanel />}
       </div>
-      <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {__WORKSPACE_MODULES__.identity && <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <IdentityLifecyclePanel user={user} />
-      </div>
+      </div>}
       <section id="sec-sessions" className="card" aria-label="Active sessions">
         <h3>
           <strong>Active sessions</strong>
