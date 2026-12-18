@@ -257,3 +257,28 @@
 }
 .credit-row:focus-visible, .nav-btn:focus-visible { outline-offset: -2px; }
 .credit-state::before { vertical-align: 1px; }
+
+/* Consistent dialog typography and form spacing on first load. */
+.modal-backdrop .card :is(form.document-review,.return-form) { display: grid; gap: 16px; }
+.modal-backdrop .card :is(form.document-review,.return-head,.review-confirm) h3 {
+  font: 400 27px/1.12 var(--serif); letter-spacing: -.035em;
+}
+.modal-backdrop .card :is(form.document-review,.return-head,.return-form) p {
+  color: var(--text-muted); font-size: 14px; margin: 0; line-height: 1.55;
+}
+.modal-backdrop .card [role="alert"] { color: var(--danger); }
+.return-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 14px; overflow-wrap: anywhere; }
+.return-head + p { padding-block: 10px; color: var(--text-muted); font-size: 13px; }
+.return-form { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 8px; }
+.return-form h4 { font-size: 16px; font-weight: 600; margin-bottom: -9px; }
+.return-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.return-fields .field:last-child { grid-column: 1/-1; }
+.return-fields .input { min-width: 0; width: 100%; }
+.return-form .return-total { display: grid; gap: 5px; padding: 14px; background: var(--bg-subtle); font-variant-numeric: tabular-nums; }
+.return-total strong { border-top: 1px solid var(--border-strong); padding-top: 6px; }
+.modal-backdrop .card .return-form p[role=alert] { color: var(--danger); }
+@media(max-width:560px) {
+  .return-fields { grid-template-columns: minmax(0,1fr); }
+  .return-form > .row-gap button { flex: 1; }
+  .modal-backdrop .card form.document-review .btn { min-height: 42px; }
+}

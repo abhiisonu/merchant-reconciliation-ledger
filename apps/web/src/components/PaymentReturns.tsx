@@ -62,11 +62,17 @@ export function PaymentReturns({
       setReverse(null);
       setReference("");
       setAmount("");
+      setFee("0");
+      setDate("");
       setReason("");
       await qc.invalidateQueries();
     },
   });
   const available = BigInt(payment.unallocatedPaise);
+  const principal = reverse?.amountPaise ?? amount;
+  const charge = reverse?.feePaise ?? (kind === "chargeback" ? fee : "0");
+  const valid = /^[1-9][0-9]{0,13}$/.test(principal) && /^(0|[1-9][0-9]{0,13})$/.test(charge);
+  const exceeds = !reverse && valid && BigInt(principal) > available;
   return (
     <Modal
       open
@@ -74,10 +80,13 @@ export function PaymentReturns({
       onClose={close}
       width="min(700px,94vw)"
     >
-      <h3>
-        <strong>Refunds and chargebacks</strong>
-      </h3>
-      <p>Payment {payment.externalId}</p>
+      <div className="return-head">
+        <div>
+          <h3>Refunds and chargebacks</h3>
+          <p>Payment {payment.externalId}</p>
+        </div>
+        <button type="button" className="btn btn-sm" onClick={close} disabled={write.isPending}>Close</button>
+      </div>
       {entries.isPending ? (
         <p>Loading activity…</p>
       ) : entries.isError ? (
@@ -120,9 +129,10 @@ export function PaymentReturns({
       )}
       {!readOnly && (
         <form
-          style={{ display: "grid", gap: 8, marginTop: 12 }}
+          className="return-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!valid || exceeds || write.isPending) return;
             if (confirm) write.mutate();
             else {
               setConfirm(true);
@@ -140,8 +150,7 @@ export function PaymentReturns({
           </p>
           <fieldset
             disabled={confirm}
-            className="row-gap"
-            style={{ flexWrap: "wrap" }}
+            className="return-fields"
           >
             {!reverse && (
               <>
@@ -150,7 +159,7 @@ export function PaymentReturns({
                   <select
                     className="input"
                     value={kind}
-                    onChange={(e) => setKind(e.target.value)}
+                    onChange={(e) => { setKind(e.target.value); setFee("0"); }}
                   >
                     <option value="refund">Refund</option>
                     <option value="chargeback">Chargeback</option>
@@ -214,12 +223,18 @@ export function PaymentReturns({
               />
             </label>
           </fieldset>
-          {confirm && (
-            <p>
-              Post {reverse ? "reversal" : kind} of{" "}
-              {formatInr(reverse?.amountPaise ?? amount)} against{" "}
-              {payment.externalId}?
-            </p>
+          {!reverse && <p>Unallocated amount <b>{formatInr(String(available))}</b></p>}
+          {exceeds && <p role="alert">The return exceeds the unallocated amount.</p>}
+          {valid && !exceeds && (
+            <div className="return-total" aria-live="polite">
+              <div className="row-between"><span>Principal</span><span>{formatInr(principal)}</span></div>
+              {BigInt(charge) > 0n && <div className="row-between"><span>Fee</span><span>{formatInr(charge)}</span></div>}
+              <strong className="row-between">
+                <span>{reverse ? "Bank credit" : "Bank debit"}</span>
+                <span>{formatInr(String(BigInt(principal) + BigInt(charge)))}</span>
+              </strong>
+              {confirm && <p>Post {reverse ? "reversal" : kind} against {payment.externalId}?</p>}
+            </div>
           )}
           <div className="row-gap">
             {reverse && (
@@ -247,7 +262,7 @@ export function PaymentReturns({
               className="btn btn-primary"
               disabled={
                 write.isPending ||
-                (!reverse && available === 0n)
+                exceeds || (!reverse && available === 0n)
               }
             >
               {confirm ? "Confirm and post" : "Review journal"}
@@ -259,9 +274,6 @@ export function PaymentReturns({
       {write.isSuccess && (
         <p role="status">Posted journal #{write.data.journalId}</p>
       )}
-      <button className="btn" onClick={close}>
-        Close
-      </button>
     </Modal>
   );
 }
