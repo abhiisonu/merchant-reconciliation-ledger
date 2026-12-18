@@ -1,3 +1,4 @@
+import { journalTotals } from "../lib/statement.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Eye, Network, Play, X } from "lucide-react";
 import { useState } from "react";
@@ -91,14 +92,7 @@ export default function ReconciliationView({
   } | null>(null);
   const [batch, setBatch] = useState<Proposal[]>([]);
 
-  const proposalDebit = (p: Proposal): bigint => {
-    let sum = 0n;
-    for (const [, amt] of p.legs) {
-      const v = BigInt(amt);
-      if (v > 0n) sum += v;
-    }
-    return sum;
-  };
+  const proposalDebit = (p: Proposal) => journalTotals(p.legs).debit;
   const proposalAmount = (p: Proposal) => formatInr(proposalDebit(p).toString());
 
   const { data = [], isLoading, error, refetch } = useQuery({
@@ -123,6 +117,7 @@ export default function ReconciliationView({
 
   const activeProposal = data.find((p) => p.id === selectedId) ?? data[0] ?? null;
 
+  const totals = journalTotals(activeProposal?.legs ?? []);
   const validTolerance = /^(0|[1-9]\d{0,6})$/.test(tolerancePaise);
   const preview = useMutation({
     mutationFn: (tolerance: string) =>
@@ -170,7 +165,7 @@ export default function ReconciliationView({
   });
 
   const exactPending = data.filter((p) =>
-    p.status === "pending" && p.confidence === "exact" && p.discrepancyPaise === "0" && p.runId,
+    p.status === "pending" && p.confidence === "exact" && p.discrepancyPaise === "0" && p.runId && journalTotals(p.legs).balanced,
   );
   const approveExact = useMutation({
     mutationFn: (proposals: Proposal[]) =>
@@ -205,7 +200,7 @@ export default function ReconciliationView({
             <div className="row-gap">
               <button className="btn" disabled={review.isPending}
                 onClick={() => { review.reset(); setDecision(null); }}>Cancel</button>
-              <button className="btn btn-accent" disabled={review.isPending}
+              <button className="btn btn-accent" disabled={review.isPending || (decision.outcome === "approved" && !journalTotals(decision.proposal.legs).balanced)}
                 onClick={() => review.mutate({
                   key: decision.proposal.key,
                   outcome: decision.outcome,
@@ -511,9 +506,9 @@ export default function ReconciliationView({
                           <button
                             type="button"
                             className="icon-action approve"
-                            title="Review approval"
+                            title={journalTotals(p.legs).balanced ? "Review approval" : "Review journal imbalance"}
                             aria-label={`Approve ${p.key}`}
-                            disabled={review.isPending || bulkBusy}
+                            disabled={review.isPending || bulkBusy || !journalTotals(p.legs).balanced}
                             onClick={(e) => {
                               e.stopPropagation();
                               setDecision({proposal: p, outcome: "approved"});
@@ -579,7 +574,7 @@ export default function ReconciliationView({
                     </button>
                     <button
                       className="btn btn-accent btn-sm"
-                      disabled={review.isPending || bulkBusy}
+                      disabled={review.isPending || bulkBusy || !totals.balanced}
                       onClick={() =>
                         setDecision({proposal: activeProposal, outcome: "approved"})
                       }
@@ -594,59 +589,24 @@ export default function ReconciliationView({
                 {formatStoryText(activeProposal.explanation)}
               </p>
 
-              <div className="evidence-chain" aria-label="Causal financial relationship chain">
-                <div className="chain-node">
-                  <div className="chain-node-k">{formatEvidenceBadge(activeProposal.evidence[0] ?? "evidence").kind}</div>
-                  <div className="chain-node-id">{formatEvidenceBadge(activeProposal.evidence[0] ?? "—").ref}</div>
-                  <div className="chain-node-sub">Primary source</div>
-                </div>
-                <div className="chain-edge" aria-hidden="true">── {activeProposal.confidence} ──▶</div>
-                <div className="chain-node highlight">
-                  <div className="chain-node-k">
-                    {activeProposal.evidence[1]
-                      ? formatEvidenceBadge(activeProposal.evidence[1]).kind
-                      : "RULE MATCH"}
-                  </div>
-                  <div className="chain-node-id">
-                    {activeProposal.evidence[1]
-                      ? formatEvidenceBadge(activeProposal.evidence[1]).ref
-                      : activeProposal.ruleId}
-                  </div>
-                  <div className="chain-node-sub">
-                    {activeProposal.discrepancyPaise === "0"
-                      ? "Zero variance"
-                      : activeProposal.ruleId.includes("SETTLE")
-                        ? `Fee variance ${formatInr(activeProposal.discrepancyPaise)}`
-                        : `Open balance diff ${formatInr(activeProposal.discrepancyPaise)}`}
-                  </div>
-                </div>
-                <div className="chain-edge" aria-hidden="true">── DR/CR ──▶</div>
-                <div className="chain-node">
-                  <div className="chain-node-k">LEDGER POSTING</div>
-                  <div className="chain-node-id">{proposalAmount(activeProposal)}</div>
-                  <div className="chain-node-sub" style={{ color: "var(--success)" }}>Balanced Σ = 0</div>
+              <div className="voucher-sources">
+                {activeProposal.evidence.map(ev => {
+                  const source = formatEvidenceBadge(ev);
+                  return <div key={ev}>
+                    <span>{source.kind}</span>
+                    <CopyValue value={ev} display={source.ref} label="Copy evidence reference"/>
+                  </div>;
+                })}
+                <div>
+                  <span>{activeProposal.ruleId.includes("SETTLE") ? "Fee variance" : "Difference"}</span>
+                  <b>{formatInr(activeProposal.discrepancyPaise)}</b>
                 </div>
               </div>
-
-              <div className="row-gap" style={{ fontSize: 12.5 }}>
-                <span style={{ color: "var(--text-subtle)", fontWeight: 500 }}>All Evidence:</span>
-                {activeProposal.evidence.map((ev) => (
-                  <CopyValue key={ev} value={ev} label="Copy evidence reference" />
-                ))}
-              </div>
-
-              <details open style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
-                <summary
-                  style={{
-                    padding: "9px 14px",
-                    background: "var(--bg-subtle)",
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  Double-Entry Posting Preview ({activeProposal.legs.length} legs · Σ DR = Σ CR = {proposalAmount(activeProposal)})
-                </summary>
+              {!totals.balanced && <p role="alert" className="journal-warning">
+                Approval unavailable. Check the debit and credit amounts.
+              </p>}
+              <details open className="voucher">
+                <summary>Journal preview · INR</summary>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
                   <thead>
                     <tr style={{ background: "var(--bg-card)", textAlign: "left", borderTop: "1px solid var(--border)" }}>
@@ -671,6 +631,13 @@ export default function ReconciliationView({
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Total</th>
+                      <td>{formatInr(String(totals.debit))}</td>
+                      <td>{formatInr(String(totals.credit))}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </details>
             </article>

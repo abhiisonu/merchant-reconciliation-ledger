@@ -426,7 +426,8 @@ function AppShell() {
               {prefs.sidebarCollapsed ? <PanelTopOpen size={15} /> : <PanelTopClose size={15} />}
             </button>
             <div className="brand"><BrandMark/><span className="brand-title">ReconcileX</span></div>
-            <span className="workspace-id">{user.tenant} ledger</span>
+            {(!demo || user.tenant.toLowerCase() !== "demo") && <span className="workspace-id">{user.tenant}</span>}
+            {demo && <span className="demo-label">Demo</span>}
             <h1 className="sr-only">{activeTitle}</h1>
             {readOnly && <span className="badge badge-warn">Read-only</span>}
           </div>
@@ -436,7 +437,7 @@ function AppShell() {
               <span className="row-gap" style={{ minWidth: 0 }}>
                 <Search size={14} style={{ flexShrink: 0 }} />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  Search records and pages
+                  Search workspace
                 </span>
               </span>
               <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>

@@ -177,3 +177,23 @@ test("mobile navigation, settlement shortcut and safe proposal review", async ({
     expect(posts).toEqual([]);
   }
 });
+
+test("a one-paise journal difference blocks approval even for an exact match", async ({ page }) => {
+  await page.route("**/reconciliation/proposals?status=pending", route =>
+    route.fulfill({ json: [{
+      id: "fixture", runId: "run", key: "fixture-credit", ruleId: "SETTLE",
+      ruleVersion: "1", title: "Check settlement", explanation: "Synthetic preview",
+      status: "pending", date: "2026-12-02", confidence: "exact",
+      discrepancyPaise: "0", evidence: ["payment/P-1", "bank/B-1"],
+      legs: [["Bank", "10000"], ["Clearing", "-9999"]],
+    }] })
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: /^analyst$/i }).click();
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await page.getByRole("navigation").getByRole("button", {name:"Reconciliation",exact:true}).click();
+  await expect(page.getByRole("alert")).toContainText("Approval unavailable");
+  await expect(page.getByRole("button",{name:"Approve fixture-credit"})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Approve & Post"})).toBeDisabled();
+  await expect(page.locator("tfoot td")).toHaveText(["₹100.00", "₹99.99"]);
+});

@@ -90,7 +90,6 @@ body:has(.nav-drawer[open]) { overflow: hidden; }
   .record-list .num { text-align: left; }
 }
 
-.chain-node.highlight .chain-node-k { color: var(--text); }
 .login-card .auth-error { color: var(--danger); font-size: 13px; }
 .settings-stack [id^="sec-"] { scroll-margin-top: 78px; }
 .settings-stack h3, .modal-backdrop h3 { font-size: 16px; font-weight: 630; letter-spacing: -.02em; }

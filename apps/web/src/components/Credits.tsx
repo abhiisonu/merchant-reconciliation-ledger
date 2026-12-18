@@ -8,6 +8,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { apiFetch, formatInr as money } from "../lib/api.js";
+import { difference } from "../lib/statement.js";
 import { Modal } from "./Modal.js";
 import "./credits.css";
 
@@ -358,43 +359,27 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
       ),
   });
   const summary = data?.summary;
-  const percent =
-    summary && BigInt(summary.received) > 0n
-      ? Number((BigInt(summary.booked) * 1000n) / BigInt(summary.received)) / 10
-      : 0;
   return (
     <section className="card credit-panel" aria-label="Bank reconciliation">
       <div className="credit-summary">
-        <div className="row-gap">
-          <h3>Statement coverage</h3>
-        </div>
-        {summary && (
+        <h3>Reconciliation totals</h3>
+        {summary ? (
           <>
-            <div className="credit-total">{money(summary.received)}</div>
-            <span>{summary.total} statement credits</span>
-            <div className="credit-meter">
-              <div
-                style={{ width: Math.max(0, Math.min(100, percent)) + "%" }}
-              />
-            </div>
-            <div className="row-between">
-              <b>{percent}% posted</b>
-              <span>
-                {summary.settled} of {summary.total} settled
-              </span>
-            </div>
-            <div className="credit-breakdown">
+            <p>All {summary.total} statement credits · Unfiltered</p>
+            <dl>
+              <div><dt>Statement credits</dt><dd>{money(summary.received)}</dd></div>
+              <div><dt>Posted settlements</dt><dd>{money(summary.booked)}</dd></div>
+              <div><dt>Net difference</dt><dd>{money(summary.gap)}</dd></div>
+            </dl>
+            <div className="settlement-progress">
               <div className="row-between">
-                <span>Posted net</span>
-                <b>{money(summary.booked)}</b>
+                <span>{summary.settled} settled</span>
+                <span>{summary.total - summary.settled} outstanding</span>
               </div>
-              <div className="row-between">
-                <span>Difference</span>
-                <b>{money(summary.gap)}</b>
-              </div>
+              {summary.total > 0 && <progress aria-label="Settled credits" max={summary.total} value={summary.settled}/>}
             </div>
           </>
-        )}
+        ) : <p>{isError ? "Totals unavailable" : "Loading totals…"}</p>}
       </div>
       <div className="credit-list">
         <h3>Bank reconciliation</h3>
@@ -433,24 +418,37 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
         ) : !data ? (
           <p>Loading credits…</p>
         ) : data.items.length === 0 ? (
-          <p className="empty-state">No credits match this selection.</p>
+          <div className="empty-state">
+            <p>{data.summary.total === 0 ? "No bank credits imported yet." : "No credits match these filters."}</p>
+            {(input || filter !== "all") && <button className="btn btn-sm" onClick={() => {
+              setInput(""); setSearch(""); setPage(0); setFilter("all");
+            }}>Clear filters</button>}
+          </div>
         ) : (
-          data.items.map((r) => (
+          <>
+          <div className="credit-head" aria-hidden="true">
+            <span>Credit / Reference</span><span>Date</span><span>Status</span>
+            <span>Statement</span><span>Posted</span><span>Difference</span><span/>
+          </div>
+          {data.items.map((r) => (
             <button
               key={r.id}
               className="credit-row"
               onClick={() => open(r.id)}
             >
               <span>
-                <b>{r.id}</b>
-                <small>{r.reference}</small>
+                <b title={r.id}>{r.id}</b>
+                <small title={r.reference}>{r.reference}</small>
               </span>
               <time dateTime={r.date}>{date(r.date)}</time>
               <State credit={r} />
-              <b className="mono">{money(r.amount)}</b>
+              <span className="credit-money"><small>Statement</small>{money(r.amount)}</span>
+              <span className="credit-money"><small>Posted</small>{money(r.booked)}</span>
+              <span className="credit-money variance"><small>Difference</small>{money(difference(r.amount,r.booked))}</span>
               <ChevronRight size={16} />
             </button>
-          ))
+          ))}
+          </>
         )}
         {(page > 0 || data?.more) && (
           <div className="row-gap">

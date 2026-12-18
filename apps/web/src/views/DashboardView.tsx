@@ -2,14 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   ListChecks,
+  RefreshCw,
   CircleAlert,
   Layers,
   CheckCircle2,
   FileUp,
   Play,
-  ShieldCheck,
 } from "lucide-react";
 import { CashflowChart } from "../components/CashflowChart.js";
+import { creditBalance } from "../lib/statement.js";
 import { Credits } from "../components/Credits.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -46,12 +47,6 @@ interface DashboardData {
   }[];
 }
 
-function absPaise(val?: string): string {
-  if (!val) return "0";
-  const n = BigInt(val);
-  return String(n < 0n ? -n : n);
-}
-
 export default function DashboardView({
   demo,
   readOnly,
@@ -64,7 +59,7 @@ export default function DashboardView({
   onNotify: (msg: string, isError?: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["dashboard"],
     queryFn: ({ signal }) => apiFetch<DashboardData>("dashboard", { signal }),
   });
@@ -120,19 +115,28 @@ export default function DashboardView({
 
   const findRow = (name: string) => data.trialBalance.find((r) => r.account === name);
   const bankBalance = findRow("Bank")?.netBalancePaise ?? "0";
-  const revenueCredit = absPaise(findRow("Revenue")?.netBalancePaise);
+  const revenueCredit = creditBalance(findRow("Revenue")?.netBalancePaise ?? "0");
   const receivablesOpen = findRow("Receivables")?.netBalancePaise ?? "0";
   const gatewayClearing = findRow("Gateway clearing")?.netBalancePaise ?? "0";
+  const checked = new Date(data.integrity.checkedAt);
+  const checkedAt = checked.toLocaleString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+    timeZone: "Asia/Kolkata", hour12: false,
+  });
   const isEmptyWorkspace = data.stats.evidence_count === "0";
   return (
     <>
       <div className="page-header overview-heading">
         <div>
-          <span className="edition">{demo ? "Demo ledger" : "Ledger"} &nbsp; / &nbsp; INR &nbsp; / &nbsp; {new Date(data.integrity.checkedAt).toLocaleDateString("en-GB",{day:"2-digit",month:"long",year:"numeric"})}</span>
           <h2 className="page-title">Financial overview</h2>
+          <div className="balance-note">Posted ledger balances · All dates · INR</div>
         </div>
-        {!readOnly && (
-          <div className="row-gap">
+        <div className="row-gap">
+          <button className="btn" disabled={isFetching} onClick={() => {
+            void refetch();
+            void qc.invalidateQueries({queryKey:["credits"]});
+          }}><RefreshCw size={14}/>{isFetching ? "Refreshing…" : "Refresh"}</button>
+          {!readOnly && <>
             <button className="btn" onClick={() => onNavigate("import")}>
               <FileUp size={16} /> Import data
             </button>
@@ -140,8 +144,8 @@ export default function DashboardView({
               onClick={() => runMutation.mutate()}>
               <Play size={15} /> {runMutation.isPending ? "Running…" : "Run reconciliation"}
             </button>
-          </div>
-        )}
+          </>}
+        </div>
       </div>
       {isEmptyWorkspace && !readOnly && demo && (
         <div className="card row-between">
@@ -164,10 +168,10 @@ export default function DashboardView({
 
       <section className="statement" aria-label="Financial balances">
         {([
-          ["Bank balance",bankBalance,"ledger"],
+          ["Bank ledger",bankBalance,"ledger"],
           ["Receivables",receivablesOpen,"subledger"],
           ["Gateway clearing",gatewayClearing,"ledger"],
-          ["Revenue",revenueCredit,"ledger"],
+          ["Net revenue",revenueCredit,"ledger"],
         ] as const).map(([label,value,view]) => {
           const [units, fraction] = formatInr(value).split(".");
           return (
@@ -178,10 +182,18 @@ export default function DashboardView({
           );
         })}
       </section>
+      <div className={`ledger-check ${data.integrity.healthy ? "" : "check-alert"}`}>
+        <button onClick={() => onNavigate("integrity")}>
+          {data.integrity.healthy ? <CheckCircle2 size={15}/> : <CircleAlert size={15}/>}
+          {data.integrity.healthy ? "Ledger checks passed" : "Review failed ledger checks"}
+          <ArrowUpRight size={13}/>
+        </button>
+        <time dateTime={data.integrity.checkedAt}>Checked {checkedAt} IST</time>
+      </div>
       <div className="operations">
         <Credits readOnly={readOnly} />
         <aside className="review-links" aria-label="Review and activity">
-          <h3>Review desk</h3>
+          <h3>Review queue</h3>
           <button onClick={() => onNavigate("reconciliation")}>
             <ListChecks size={18}/> Pending matches <strong>{data.stats.pending_proposals}</strong><ArrowUpRight size={15}/>
           </button>
@@ -210,38 +222,6 @@ export default function DashboardView({
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="card row-between">
-            <div>
-              <div
-                style={{
-                  fontSize: 11,
-                  fontWeight: 650,
-                  color: "var(--text-subtle)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                }}
-              >
-                Ledger integrity
-              </div>
-              <div style={{ marginTop: 4, fontWeight: 600 }}>
-                {data.integrity.healthy
-                  ? `All ${data.integrity.checks.length} checks passing`
-                  : "Invariant alert"}
-              </div>
-            </div>
-            <div className="row-gap">
-              <span
-                className={`badge ${data.integrity.healthy ? "badge-success" : "badge-danger"}`}
-              >
-                {data.integrity.healthy && <CheckCircle2 size={12} />}{" "}
-                {data.integrity.healthy ? "Verified" : "Failed"}
-              </span>
-              <button className="btn btn-sm" onClick={() => onNavigate("integrity")}>
-                <ShieldCheck size={13} /> Details
-              </button>
-            </div>
-          </div>
-
           <div className="card">
             <div className="row-between" style={{ marginBottom: 10 }}>
               <strong style={{ fontSize: 15 }}>Recent reconciliations</strong>
@@ -262,10 +242,12 @@ export default function DashboardView({
                         {run.proposalsCreated} proposals · {run.exceptionsCreated} exceptions
                       </div>
                       <div style={{ fontSize: 12, color: "var(--text-subtle)" }}>
-                        {new Date(run.createdAt).toLocaleString()}
+                        {new Date(run.createdAt).toLocaleString("en-GB", {
+                          dateStyle:"medium", timeStyle:"short", timeZone:"Asia/Kolkata",
+                        })} IST
                       </div>
                     </div>
-                    <span className="badge badge-neutral mono">{run.durationMs} ms</span>
+                    {run.ambiguousCount > 0 && <span className="badge badge-warn">{run.ambiguousCount} ambiguous</span>}
                   </div>
                 ))}
               </div>

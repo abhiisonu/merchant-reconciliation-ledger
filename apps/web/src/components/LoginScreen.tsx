@@ -2,7 +2,6 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
 import { ResetPassword } from "./AccountRecovery.js";
-import { Arcade } from "./Arcade.js";
 import { BrandMark } from "./BrandMark.js";
 import { JoinWorkspace } from "./Invitations.js";
 
@@ -40,12 +39,23 @@ export function LoginScreen({
   return (
     <main className="login-shell">
       <div className="login-split">
-        <div className="login-brief"><Arcade /></div>
+        <div className="login-brief" aria-hidden="true">
+          <div className="folio">
+            <div className="folio-cover">
+              <div className="folio-stamp">
+                <BrandMark />
+                <span>ReconcileX</span>
+                <hr />
+                <small>Merchant ledger</small>
+              </div>
+            </div>
+          </div>
+        </div>
         <div className="login-card">
-          <div className="brand"><BrandMark /><span className="brand-title">ReconcileX</span></div>
+          <div className="brand"><BrandMark/><span className="brand-title">ReconcileX</span></div>
           <div>
-            <h1 className="page-title">Sign in</h1>
-            <p>Access your reconciliation workspace.</p>
+            <h1 className="page-title">Sign in to your ledger</h1>
+            <p>Review your receipts, settlements and bank entries.</p>
           </div>
           <form
             style={{ display: "flex", flexDirection: "column", gap: 12 }}
@@ -175,8 +185,8 @@ export function LoginScreen({
 
           {demo && (
             <div className="demo-roles">
-              <strong>Explore the demo</strong>
-              <span>Choose a role to fill in the sign-in form.</span>
+              <strong>Demo access</strong>
+              <span>Sample records only. Choose a role to fill in the form.</span>
               <div className="segmented-control" role="group" aria-label="Demo profiles">
                 {(["admin", "analyst", "auditor"] as const).map((roleName) => (
                   <button
@@ -196,7 +206,7 @@ export function LoginScreen({
                   </button>
                 ))}
               </div>
-              <span aria-live="polite">{roleHint ?? "Demo accounts use sample financial records."}</span>
+              <span aria-live="polite">{roleHint ?? "Select a role to see what you can access."}</span>
             </div>
           )}
         </div>
