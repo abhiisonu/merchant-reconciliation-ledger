@@ -2,7 +2,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
 import { ResetPassword } from "./AccountRecovery.js";
-import { Contours } from "./Contours.js";
+import { Arcade } from "./Arcade.js";
 import { BrandMark } from "./BrandMark.js";
 import { JoinWorkspace } from "./Invitations.js";
 
@@ -40,18 +40,12 @@ export function LoginScreen({
   return (
     <main className="login-shell">
       <div className="login-split">
-        <section className="login-brief">
-          <div className="brand"><BrandMark /><span className="brand-title">ReconcileX</span></div>
-          <div className="login-message">
-            <h1>From invoice to<br/><em>bank deposit.</em></h1>
-            <p>Match payments, investigate differences and trace every posting in one workspace.</p>
-          </div>
-          <Contours />
-        </section>
+        <div className="login-brief"><Arcade /></div>
         <div className="login-card">
+          <div className="brand"><BrandMark /><span className="brand-title">ReconcileX</span></div>
           <div>
-            <h2 className="page-title">Sign in</h2>
-            <p>Enter your workspace credentials to continue.</p>
+            <h1 className="page-title">Sign in</h1>
+            <p>Access your reconciliation workspace.</p>
           </div>
           <form
             style={{ display: "flex", flexDirection: "column", gap: 12 }}

@@ -1,10 +1,8 @@
 export function BrandMark() {
   return (
-    <span className="brand-mark" aria-hidden="true">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M2 13 9 3h6L8 13H2Zm7 8 7-10h6l-7 10H9Z"/>
-        <path opacity=".55" d="M2 15h6l2 3-2 3H6zm20-6h-6l-2-3 2-3h2z"/>
-      </svg>
-    </span>
+    <svg className="monogram" width="33" height="36" viewBox="0 0 33 36" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2">
+      {[2,6,10].map((x,i) => <path key={x} d={`M${x} 34V${16+i*2} a${14-i*4} ${14-i*4} 0 0 1 ${28-i*8} 0V34`}/>)}
+      <path d="M13 34h7m-6-4h5m-4-4h3" strokeWidth="1.6"/>
+    </svg>
   );
 }

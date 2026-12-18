@@ -25,19 +25,8 @@ html, body {
 button { cursor: pointer; font-family: inherit; }
 :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
 
-/* Architectural Left-Sidebar + Translucent Frosted Shell */
-.app-shell {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: 228px minmax(0, 1fr);
-  min-height: 100vh;
-  transition: grid-template-columns var(--dur-ui) var(--ease-out-expo);
-}
-.app-shell.sidebar-collapsed {
-  grid-template-columns: 62px minmax(0, 1fr);
-}
-
+/* Navigation */
+.app-shell { position: relative; min-height: 100vh; }
 .sidebar {
   position: sticky;
   top: 0;
@@ -62,24 +51,6 @@ button { cursor: pointer; font-family: inherit; }
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(145deg, var(--brand-accent), color-mix(in srgb, var(--brand-accent) 78%, var(--primary)));
-  color: var(--brand-accent-text);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 12px -4px color-mix(in srgb, var(--brand-accent) 45%, transparent);
-}
-.brand-title {
-  font-weight: 680;
-  font-size: var(--text-md);
-  letter-spacing: -0.025em;
-  line-height: 1.15;
-  white-space: nowrap;
-}
 .brand-sub {
   display: inline-flex;
   align-items: center;
@@ -252,7 +223,7 @@ button { cursor: pointer; font-family: inherit; }
   font-weight: 550;
 }
 
-/* Menus & Frosted Popovers */
+/* Menus */
 .user-menu-wrap { position: relative; }
 .spotlight-trigger {
   display: inline-flex;

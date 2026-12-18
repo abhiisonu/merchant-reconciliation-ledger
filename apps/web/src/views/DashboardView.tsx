@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
-  Landmark,
   ListChecks,
   CircleAlert,
   Layers,
@@ -11,7 +10,6 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { CashflowChart } from "../components/CashflowChart.js";
-import { Contours } from "../components/Contours.js";
 import { Credits } from "../components/Credits.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -130,8 +128,8 @@ export default function DashboardView({
     <>
       <div className="page-header overview-heading">
         <div>
+          <span className="edition">{demo ? "Demo ledger" : "Ledger"} &nbsp; / &nbsp; INR &nbsp; / &nbsp; {new Date(data.integrity.checkedAt).toLocaleDateString("en-GB",{day:"2-digit",month:"long",year:"numeric"})}</span>
           <h2 className="page-title">Financial overview</h2>
-          <span className="page-sub">{demo ? "Sample workspace · " : ""}All posted balances in INR</span>
         </div>
         {!readOnly && (
           <div className="row-gap">
@@ -164,21 +162,26 @@ export default function DashboardView({
         </div>
       )}
 
-      <div className="overview-grid">
-        <section className="position" aria-label="Financial balances">
-          <Contours />
-          <button className="bank-link" onClick={() => onNavigate("ledger")}>
-            <span><Landmark size={17} /> Bank balance <ArrowUpRight size={16}/></span>
-            <strong>{formatInr(bankBalance)}</strong>
-          </button>
-          <dl>
-            <div><dt>Revenue</dt><dd>{formatInr(revenueCredit)}</dd></div>
-            <div><dt>Receivables</dt><dd>{formatInr(receivablesOpen)}</dd></div>
-            <div><dt>Gateway clearing</dt><dd>{formatInr(gatewayClearing)}</dd></div>
-          </dl>
-        </section>
-        <section className="card review-links" aria-label="Review and activity">
-          <h3>Workspace activity</h3>
+      <section className="statement" aria-label="Financial balances">
+        {([
+          ["Bank balance",bankBalance,"ledger"],
+          ["Receivables",receivablesOpen,"subledger"],
+          ["Gateway clearing",gatewayClearing,"ledger"],
+          ["Revenue",revenueCredit,"ledger"],
+        ] as const).map(([label,value,view]) => {
+          const [units, fraction] = formatInr(value).split(".");
+          return (
+            <button key={label} onClick={() => onNavigate(view)}>
+              <span>{label}<ArrowUpRight size={15}/></span>
+              <strong>{units}<small>.{fraction}</small></strong>
+            </button>
+          );
+        })}
+      </section>
+      <div className="operations">
+        <Credits readOnly={readOnly} />
+        <aside className="review-links" aria-label="Review and activity">
+          <h3>Review desk</h3>
           <button onClick={() => onNavigate("reconciliation")}>
             <ListChecks size={18}/> Pending matches <strong>{data.stats.pending_proposals}</strong><ArrowUpRight size={15}/>
           </button>
@@ -188,10 +191,8 @@ export default function DashboardView({
           <button onClick={() => onNavigate("subledger", {subtab:"settlements"})}>
             <Layers size={17}/> Bank settlements <strong>{data.stats.settlement_count}</strong><ArrowUpRight size={15}/>
           </button>
-        </section>
+        </aside>
       </div>
-      <Credits readOnly={readOnly} />
-
       <div className="bento-grid">
         <div className="card">
           <div className="row-between" style={{ marginBottom: 14 }}>

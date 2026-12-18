@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Search,
   X,
-  Landmark,
   ArrowRight,
 } from "lucide-react";
 import { apiFetch, formatInr as money } from "../lib/api.js";
@@ -367,13 +366,12 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
     <section className="card credit-panel" aria-label="Bank reconciliation">
       <div className="credit-summary">
         <div className="row-gap">
-          <Landmark size={18} />
-          <h3>Bank reconciliation</h3>
+          <h3>Statement coverage</h3>
         </div>
         {summary && (
           <>
-            <div className="credit-total mono">{money(summary.received)}</div>
-            <span>Across {summary.total} statement credits</span>
+            <div className="credit-total">{money(summary.received)}</div>
+            <span>{summary.total} statement credits</span>
             <div className="credit-meter">
               <div
                 style={{ width: Math.max(0, Math.min(100, percent)) + "%" }}
@@ -399,8 +397,9 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
         )}
       </div>
       <div className="credit-list">
+        <h3>Bank reconciliation</h3>
         <div className="credit-controls">
-          <div className="row-gap">
+          <div className="row-gap credit-tabs">
             {["all", "open", "settled"].map((v, i) => (
               <button
                 key={v}
@@ -444,10 +443,9 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
             >
               <span>
                 <b>{r.id}</b>
-                <small>
-                  {date(r.date)} · {r.reference}
-                </small>
+                <small>{r.reference}</small>
               </span>
+              <time dateTime={r.date}>{date(r.date)}</time>
               <State credit={r} />
               <b className="mono">{money(r.amount)}</b>
               <ChevronRight size={16} />

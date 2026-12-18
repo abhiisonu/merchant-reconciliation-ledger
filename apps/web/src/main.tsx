@@ -16,8 +16,8 @@ import {
   Menu,
   Monitor,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelTopClose,
+  PanelTopOpen,
   Search,
   Settings,
   ShieldCheck,
@@ -45,6 +45,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
 import "./styles/workspace.css";
+import "./styles/press.css";
 
 const DashboardView = lazy(() => import("./views/DashboardView.js"));
 const ReconciliationView = lazy(() => import("./views/ReconciliationView.js"));
@@ -324,16 +325,21 @@ function AppShell() {
   const exceptionCount = Number(dashCounts?.stats.open_exceptions ?? 0);
   const queuedCount = Number(dashCounts?.stats.queued_jobs ?? 0);
 
-  let activeGroup = "Operations";
+
   let activeTitle = "Overview";
   for (const g of NAV_GROUPS) {
     const match = g.items.find((i) => i.id === route.view);
     if (match) {
-      activeGroup = g.label;
+
       activeTitle = match.label;
       break;
     }
   }
+
+  const shortLabels: Record<string,string> = {
+    ledger: "Ledger", accounts: "Accounts", subledger: "Subledger",
+    audit: "Audit", jobs: "Jobs", integrity: "Integrity", import: "Import"
+  };
 
   const navigation = (
       <nav className="sidebar" aria-label="Workspace navigation">
@@ -369,14 +375,14 @@ function AppShell() {
                   <button
                     key={item.id}
                     aria-current={route.view === item.id ? "page" : undefined}
-                    title={prefs.sidebarCollapsed ? item.label : undefined}
+                    title={item.label}
                     className={`nav-btn ${route.view === item.id ? "active" : ""}`}
                     aria-label={item.label}
                     onClick={() => { drawer.current?.close(); navigate(item.id); }}
                   >
                     <span className="nav-btn-inner">
                       <Icon size={17} strokeWidth={1.9} aria-hidden="true" style={{ flexShrink: 0 }} />
-                      <span className="nav-btn-text">{item.label}</span>
+                      <span className="nav-btn-text">{mobile ? item.label : shortLabels[item.id] ?? item.label}</span>
                     </span>
                     {badge !== null && <span className="nav-count">{badge}</span>}
                   </button>
@@ -403,7 +409,7 @@ function AppShell() {
         <dialog ref={drawer} className="nav-drawer" aria-label="Navigation" onClick={e => {
           if (e.target === e.currentTarget) drawer.current?.close();
         }}>{navigation}</dialog>
-      ) : navigation}
+      ) : null}
 
 
       <div className="main-col">
@@ -414,14 +420,14 @@ function AppShell() {
               type="button"
               className="btn-ghost-icon sidebar-toggle-desktop"
               onClick={() => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })}
-              aria-label={prefs.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={prefs.sidebarCollapsed ? "Expand sidebar (Ctrl+\\)" : "Collapse sidebar (Ctrl+\\)"}
+              aria-label={prefs.sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+              title={prefs.sidebarCollapsed ? "Expand navigation (Ctrl+\\)" : "Collapse navigation (Ctrl+\\)"}
             >
-              {prefs.sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              {prefs.sidebarCollapsed ? <PanelTopOpen size={15} /> : <PanelTopClose size={15} />}
             </button>
-            <span className="topbar-crumb">{activeGroup}</span>
-            <span className="topbar-sep" aria-hidden="true">/</span>
-            <h1 className="topbar-title">{activeTitle}</h1>
+            <div className="brand"><BrandMark/><span className="brand-title">ReconcileX</span></div>
+            <span className="workspace-id">{user.tenant} ledger</span>
+            <h1 className="sr-only">{activeTitle}</h1>
             {readOnly && <span className="badge badge-warn">Read-only</span>}
           </div>
 
@@ -430,7 +436,7 @@ function AppShell() {
               <span className="row-gap" style={{ minWidth: 0 }}>
                 <Search size={14} style={{ flexShrink: 0 }} />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  Search records or jump to a page
+                  Search records and pages
                 </span>
               </span>
               <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
@@ -579,6 +585,7 @@ function AppShell() {
             </div>
           </div>
         </header>
+        {!mobile && navigation}
 
         {!online && (
           <div className="offline-banner" role="alert">

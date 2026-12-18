@@ -326,7 +326,7 @@ export default function SettingsView({
             <kbd>Ctrl+K</kbd> / <kbd>Cmd+K</kbd> — Open Command Palette &amp; live financial search
           </div>
           <div>
-            <kbd>Ctrl+\</kbd> / <kbd>Cmd+\</kbd> — Collapse or expand navigation sidebar
+            <kbd>Ctrl+\</kbd> / <kbd>Cmd+\</kbd> — Switch between navigation icons and labels
           </div>
           <div>
             <kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>J</kbd> / <kbd>K</kbd> — Step through Reconciliation proposals
