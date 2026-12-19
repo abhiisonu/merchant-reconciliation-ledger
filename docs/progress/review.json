@@ -1,5 +1,5 @@
 {
-  "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+  "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
   "requirements": {
     "FR-01": [
       "apps/api/src/access.ts",
@@ -61,87 +61,99 @@
   "reviews": {
     "apps/api/src/static.ts": {
       "hash": "76abb757b310c68430c110f3305ff4ff8c5397468606e01fa0a3e7dd89abe73f",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Static root and font routes checked against publicOrigin and deployment tests. Canonical origins are operator supplied."
     },
     "apps/api/src/publicOrigin.test.ts": {
       "hash": "00b1e2fac78f02c85674875b8f07d47fb471f0a56d2e246a380169794c593f3c",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Both publication modes and host substitution checked with Fastify injection. No live indexing implied."
     },
     "apps/api/src/routes/webhooks.ts": {
       "hash": "4c0d8c6d3cc6aaeae9416d60ead9add793e06c5286a8a89fab13bad3e9d76465",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Verified gateway tests for tenant binding, signature rejection, timestamp, replay and conflicts."
     },
     "apps/api/src/operations.ts": {
       "hash": "ce3309fba458a5dee454213ad55c2a034ba74512efdd78fec284d18ab739ad6f",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Registered paths and auth declarations sampled by live E2E, no request schema completeness claim."
     },
     "apps/api/src/csvPagination.integration.test.ts": {
       "hash": "86c04447627db08cf0a5d49045409a82e8f61341fb0c50d3f74e5dc7d2899667",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Real PostgreSQL temporary tables cover width changes, signed values and formula-neutral text."
     },
     "apps/api/migrations/018a_workspace_role.sql": {
       "hash": "aa40d4d43eeb096986cf8daf76455155bbe542bff64fddabd14eeb1b4a8f636b",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Verified fresh and legacy dedicated clusters. Concurrent service use during rename unsupported."
     },
     "scripts/verify-restore.mjs": {
       "hash": "1f1c02277ef6632afde6aee10161287c29d4c9f5ce0873e9ef84386f34bb9cc0",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Custom archive restored with tenant isolation, posting fingerprint, audit and document checks."
     },
     "deploy/nginx.conf": {
       "hash": "6aeebbe6ad52c5fb9499ace9cb3455fd53c66709a3f3ae8909a17da86fa6f85b",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Reviewed upstream header replacement, access log minimization and HTTPS proxy limits with restricted runtime smoke."
     },
     "apps/api/migrations/029_ocr_retention.sql": {
       "hash": "1e3478fcea46e372bcceb9cd37d9648a77ab9ef19474387663080020f1642426",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Removed original and reupload lifecycle covered by targeted drill."
     },
     "apps/api/migrations/030_totp_replay.sql": {
       "hash": "5127c118176b099b31ad15eddf51e67f908827f19bcacdb5c513ddb676e941ec",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Column checked with existing enrollment semantics and concurrent verification tests."
     },
     "compose.ocr.yaml": {
       "hash": "c67549993d77b7bb9a0fbd4481a47956fe6aee1d7a42d546843447a7ad9e66de",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Merged configuration on Docker Desktop has one inherited no-new-privileges entry, read-only filesystem, dropped capabilities and both service consumers on document network."
     },
     "scripts/access-proof.mjs": {
       "hash": "fbf19304a1b57f201fe1d589cfe554590f2b43b9b6e035f4549ab15b8b2554e2",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Live auditor denial, dependent reversal, duplicate reversal, tenant and sign-out assertions."
     },
     "scripts/demo-proof.mjs": {
       "hash": "7d83b00db190e1fe054be9ffd41e9b4825307703760208e286c37d9d0e7fa074",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Six rows, five concurrent approval pairs and balance checks against a new tenant."
     },
     "scripts/verify-lease.mjs": {
       "hash": "b384c39d711b83e64c8dc63e5167701add10489a100b22c9e3eb94888d8c8040",
-      "revision": "a019dbef13ba68c23e7fd0d77190f6b3e3d2b973f3e6b8a76f361965c837c4ce",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "VERIFIED",
       "evidence": "Observed displacement before commit, zero original runs, one after retry on the isolated worker."
+    },
+    "apps/api/src/server.ts": {
+      "hash": "04d484b622782f435c77a69fe7d7c2c428e920220cb78a8c313ad2edfda34f2a",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
+      "status": "REMEDIATED_AND_VERIFIED",
+      "evidence": "Idle client error handling verified by the live database outage and recovery exercise."
+    },
+    "scripts/verify-outage.mjs": {
+      "hash": "31086c8248034c61dd031daccf7f1247aa1453ea8236cca86a0423f811bc2b9b",
+      "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
+      "status": "REMEDIATED_AND_VERIFIED",
+      "evidence": "Isolated loopback Compose exercise passed on rtverify, including process continuity and readiness assertions."
     }
   },
   "findings": [
@@ -323,6 +335,22 @@
       "change": "Exercise current endpoints with an explicit six-row fixture and assert cross-tenant absence against a positive control",
       "evidence": "VERIFICATION_LOG.md standalone proofs",
       "risk": "Requires a disposable empty tenant and seeded comparison accounts",
+      "status": "REMEDIATED_AND_VERIFIED"
+    },
+    {
+      "id": "OPS-05",
+      "owner": "operations",
+      "paths": [
+        "apps/api/src/server.ts",
+        "apps/worker/src/worker.ts",
+        "scripts/verify-outage.mjs",
+        "compose.yaml",
+        "compose.runtime.yaml"
+      ],
+      "cause": "An idle pool client emitted an unhandled error on database shutdown and terminated the API. Worker timeout handles could outlive completed jobs.",
+      "change": "Handle idle pool errors with code-only logging. Release worker timers after draining and allow a 60-second stop window.",
+      "evidence": "verify-outage.mjs checked readiness and unchanged process start times. Lease and HTTP lifecycle checks passed after recovery.",
+      "risk": "Recovery of an already running service does not prove cold startup with an unavailable database.",
       "status": "REMEDIATED_AND_VERIFIED"
     }
   ],

@@ -16,6 +16,11 @@ const pool = new Pool({
   statement_timeout: 5000,
 });
 const app = buildApp(pool);
+// pg removes failed idle clients before emitting this event. An unhandled
+// event terminates Node and can print connection details to the process log.
+pool.on("error", (error: Error & { code?: string }) => {
+  app.log.warn({ code: error.code }, "Idle PostgreSQL connection lost");
+});
 const disabledMembers = await configureDemo(pool, process.env.DEMO_MODE === "true");
 registerAccess(app, pool, disabledMembers);
 registerApiRoutes(app, pool);

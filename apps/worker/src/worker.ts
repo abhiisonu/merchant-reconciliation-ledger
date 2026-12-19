@@ -287,12 +287,12 @@ async function shutdown() {
   running = false;
   wakeSleep?.();
   if (mainPromise) {
-    await Promise.race([mainPromise, new Promise((r) => setTimeout(r, 15_000))]);
+    await Promise.race([mainPromise, new Promise((r) => setTimeout(r, 15_000).unref())]);
   }
   if (activeJobs.size > 0) {
     await Promise.race([
       Promise.allSettled(activeJobs),
-      new Promise((r) => setTimeout(r, 38_000)),
+      new Promise((r) => setTimeout(r, 38_000).unref()),
     ]);
   }
   await upsertHeartbeat().catch(() => {});

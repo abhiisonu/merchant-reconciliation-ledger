@@ -76,6 +76,7 @@ services:
         condition: service_healthy
 
   worker:
+    stop_grace_period: 60s
     profiles: [demo]
     build: .
     environment:

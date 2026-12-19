@@ -12,6 +12,8 @@ Compose runs PostgreSQL 17, a one-shot migration service, the API serving the co
 
 ## Failure drills
 
+For database interruption testing, create a separate disposable demo with a Compose project name beginning with rtverify. Set COMPOSE_PROJECT_NAME to that project and run `node scripts/verify-outage.mjs`. This deliberately stops the database and restarts it in cleanup. The test checks liveness, readiness, circuit recovery and process continuity. If interrupted during shutdown, start the database with `docker compose start db` in that verification project. Never point the exercise at a shared service.
+
 For a disposable local demo only, set DATABASE_URL to its loopback owner connection and run `node scripts/verify-lease.mjs` after building. This queues work for a unique synthetic tenant and verifies that an obsolete worker cannot commit. Use `node scripts/verify-restore.mjs` to restore a custom dump into a new database and verify accounting, audit and archive fingerprints. Set COMPOSE_PROJECT_NAME if using a nondefault project. The automated restore drill removes its own scratch database and temporary dump after checking them.
 
 ## Recovery drill
