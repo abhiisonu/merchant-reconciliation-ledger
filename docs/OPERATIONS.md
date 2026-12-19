@@ -10,6 +10,10 @@ Compose runs PostgreSQL 17, a one-shot migration service, the API serving the co
 - CSV imports accept up to 5,000 rows per file and 50,000 evidence rows per tenant. Amounts are integer paise. Order references are case-insensitive. Payment and payout ID links preserve case.
 - Signed ledger legs use debit-positive and credit-negative values. A bank credit serves as settlement evidence. Importing it alone creates no journal.
 
+## Failure drills
+
+For a disposable local demo only, set DATABASE_URL to its loopback owner connection and run `node scripts/verify-lease.mjs` after building. This queues work for a unique synthetic tenant and verifies that an obsolete worker cannot commit. Use `node scripts/verify-restore.mjs` to restore a custom dump into a new database and verify accounting, audit and archive fingerprints. Set COMPOSE_PROJECT_NAME if using a nondefault project. The automated restore drill removes its own scratch database and temporary dump after checking them.
+
 ## Recovery drill
 
 Run from the repository root in PowerShell. Use a new target database for every restore. Only use trusted PostgreSQL custom archives. A full backup contains session and account data and must stay private.

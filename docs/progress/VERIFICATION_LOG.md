@@ -22,3 +22,11 @@ For default ports use the README commands. For isolated ports set RX_PORT, RX_DB
 Previous development measurements in the historical reports apply to different revisions. The strict release gate remains incomplete as listed in [BLOCKERS.md](BLOCKERS.md).
 
 The first GitHub run rejected a duplicate no-new-privileges entry when merging Compose files. The overlay now inherits this setting from the base service. Inspect the merged configuration with `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo config`. Confirm one such option, read-only OCR, dropped capabilities and both API and worker membership in the isolated document network.
+
+The corrected Compose configuration passed [GitHub Actions on Linux](https://github.com/abhiisonu/merchant-reconciliation-ledger/actions/runs/50475848736). Separate Playwright checks in Firefox and WebKit visited all eleven views and opened bank details at mobile width. The full nine-test browser run used Chromium.
+
+### Interrupted worker and standalone proofs
+
+With a running worker and DATABASE_URL pointing to the disposable loopback database, `node scripts/verify-lease.mjs` held a synthetic merchant lock and observed a blocked worker transaction through PostgreSQL. The drill replaced the claim before releasing the lock. The displaced transaction left zero runs. Retrying the job recorded one completed run on the second attempt. This exercises lease displacement without killing the database.
+
+The earlier standalone proof scripts referenced retired import and review routes. Provision a new synthetic analyst in a unique empty tenant in a disposable demo with the API member CLI, then set PROOF_LOGIN and PROOF_PASSWORD to that account. PROOF_URL defaults to http://127.0.0.1:8080/api/v1/. Run `node scripts/demo-proof.mjs` followed by `node scripts/access-proof.mjs`. The demo must also have its seeded auditor and other-analyst. Observed six source rows, six duplicate retries, five pairs of competing approvals with one success each, one unmatched bank credit and the expected balances. The second script verified auditor denial, foreign tenant exclusion, a dependent reversal conflict, one successful settlement compensation, rejection of a repeat, and session invalidation.
