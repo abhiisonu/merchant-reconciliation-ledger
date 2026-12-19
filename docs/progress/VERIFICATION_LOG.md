@@ -20,3 +20,5 @@ The local baseline included upgrades beyond a106207. Baseline pnpm verify passed
 For default ports use the README commands. For isolated ports set RX_PORT, RX_DB_PORT, E2E_URL, BENCH_URL, DATABASE_URL and COMPOSE_PROJECT_NAME consistently. Set CHROMIUM_PATH for a system browser. Run load tests only on a disposable demo. The soak writes journals and restarts the worker. Quiesce writes before verifying the restore.
 
 Previous development measurements in the historical reports apply to different revisions. The strict release gate remains incomplete as listed in [BLOCKERS.md](BLOCKERS.md).
+
+The first GitHub run rejected a duplicate no-new-privileges entry when merging Compose files. The overlay now inherits this setting from the base service. Inspect the merged configuration with `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo config`. Confirm one such option, read-only OCR, dropped capabilities and both API and worker membership in the isolated document network.

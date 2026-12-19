@@ -9,8 +9,6 @@ services:
     tmpfs:
       - /tmp:size=32m,noexec,nosuid
     cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     networks: [document]
   app:
     environment:
