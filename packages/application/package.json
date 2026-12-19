@@ -1,5 +1,5 @@
 {
-  "name": "@reconcilex/application",
+  "name": "@rupeetrace/application",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -15,9 +15,9 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@reconcilex/contracts": "workspace:*",
-    "@reconcilex/database": "workspace:*",
-    "@reconcilex/domain": "workspace:*",
+    "@rupeetrace/contracts": "workspace:*",
+    "@rupeetrace/database": "workspace:*",
+    "@rupeetrace/domain": "workspace:*",
     "pg": "8.23.1"
   },
   "devDependencies": {

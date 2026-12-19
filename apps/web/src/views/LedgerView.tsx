@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateKeys } from "../lib/queryKeys";
 import { Download, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
 
 interface JournalDetail {
   id: string;
@@ -63,6 +64,20 @@ export default function LedgerView({
     queryFn: ({ signal }) => apiFetch<{ code: string; name: string }[]>("accounts", { signal }),
   });
 
+  useEffect(() => {
+    const list = accountsQuery.data;
+    if (!list?.length) return;
+    const names = new Set(list.map((a) => a.name));
+    setAdj((cur) => {
+      const nextAccount = names.has(cur.account) ? cur.account : list[0]!.name;
+      const nextCounter = names.has(cur.counterAccount)
+        ? cur.counterAccount
+        : (list.find((a) => a.name !== nextAccount)?.name ?? list[0]!.name);
+      if (nextAccount === cur.account && nextCounter === cur.counterAccount) return cur;
+      return { ...cur, account: nextAccount, counterAccount: nextCounter };
+    });
+  }, [accountsQuery.data]);
+
   const journals = useQuery({
     queryKey: ["journals", search, currentCursor],
     queryFn: ({ signal }) => {
@@ -87,10 +102,17 @@ export default function LedgerView({
     mutationFn: () =>
       apiFetch("adjustments", {
         body: adj,
-        idempotencyKey: `adj-${Date.now()}`,
+        idempotencyKey: makeIdempotencyKey(
+          "adj",
+          adj.bookedOn,
+          adj.account,
+          adj.counterAccount,
+          adj.amountPaise,
+          adj.reason,
+        ),
       }),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void invalidateKeys(qc, ["trial-balance", "journals", "ledger", "accounts", "dashboard", "integrity"]);
       setShowAdj(false);
       onNotify("Adjustment journal posted");
     },
@@ -101,13 +123,13 @@ export default function LedgerView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Ledger Explorer &amp; Trial Balance</h2>
+          <h2 className="page-title">Ledger and trial balance</h2>
           <span className="page-sub">
             Immutable double-entry postings in exact INR paise
           </span>
         </div>
         <div className="row-gap">
-          <a className="btn" href="/api/v1/exports/ledger.csv" download="reconcilex-ledger.csv">
+          <a className="btn" href="/api/v1/exports/ledger.csv" download="rupeetrace-ledger.csv">
             <Download size={14} /> Export CSV
           </a>
           {!readOnly && (
@@ -124,13 +146,17 @@ export default function LedgerView({
         </strong>
         <VirtualTable
           data={tb.data ?? []}
+          loading={tb.isLoading}
+          errorMessage={tb.isError ? "Could not load trial balance." : undefined}
+          onRetry={() => void tb.refetch()}
+          getRowKey={(r) => r.code}
           maxHeight={260}
           columns={[
-            { key: "code", header: "Code", width: "90px", render: (r) => <span className="mono">{r.code}</span> },
-            { key: "account", header: "Account", width: "minmax(160px, 1fr)", render: (r) => r.account },
-            { key: "type", header: "Type", width: "100px", render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
-            { key: "dr", header: "Debit", width: "140px", align: "right", render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
-            { key: "cr", header: "Credit", width: "140px", align: "right", render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
+            { key: "code", header: "Code", width: "90px", sortValue: (r) => r.code, render: (r) => <span className="mono">{r.code}</span> },
+            { key: "account", header: "Account", width: "minmax(160px, 1fr)", sortValue: (r) => r.account, render: (r) => r.account },
+            { key: "type", header: "Type", width: "100px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+            { key: "dr", header: "Debit", width: "140px", align: "right", sortValue: (r) => BigInt(r.debitPaise), render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
+            { key: "cr", header: "Credit", width: "140px", align: "right", sortValue: (r) => BigInt(r.creditPaise), render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
           ]}
         />
       </div>
@@ -142,6 +168,7 @@ export default function LedgerView({
             <input
               className="input"
               style={{ width: 240 }}
+              aria-label="Filter journals by source or account"
               placeholder="Filter by source or account…"
               value={search}
               onChange={(e) => {
@@ -170,12 +197,17 @@ export default function LedgerView({
         </div>
         <VirtualTable
           data={journals.data?.items ?? []}
+          loading={journals.isLoading}
+          errorMessage={journals.isError ? "Could not load journal entries." : undefined}
+          onRetry={() => void journals.refetch()}
+          getRowKey={(r, i) => `${r.journalId}-${r.account}-${i}`}
           maxHeight={380}
           columns={[
             {
               key: "id",
               header: "Journal",
               width: "90px",
+              sortValue: (r) => Number(r.journalId),
               render: (r) => (
                 <button
                   className="btn btn-sm mono"
@@ -185,14 +217,15 @@ export default function LedgerView({
                 </button>
               ),
             },
-            { key: "date", header: "Booked On", width: "110px", render: (r) => <span className="mono">{r.bookedOn}</span> },
-            { key: "source", header: "Source", width: "minmax(160px, 1fr)", render: (r) => <span className="mono">{r.source}</span> },
-            { key: "account", header: "Account", width: "170px", render: (r) => r.account },
+            { key: "date", header: "Booked On", width: "110px", sortValue: (r) => r.bookedOn, render: (r) => <span className="mono">{r.bookedOn}</span> },
+            { key: "source", header: "Source", width: "minmax(160px, 1fr)", sortValue: (r) => r.source, render: (r) => <span className="mono">{r.source}</span> },
+            { key: "account", header: "Account", width: "170px", sortValue: (r) => r.account, render: (r) => r.account },
             {
               key: "amount",
               header: "Signed Movement",
               width: "150px",
               align: "right",
+              sortValue: (r) => BigInt(r.amountPaise),
               render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span>,
             },
           ]}
@@ -208,7 +241,12 @@ export default function LedgerView({
           <h3 style={{ margin: 0 }}>Journal #{detailId}</h3>
           <button className="btn btn-sm" onClick={() => setDetailId(null)}>Close</button>
         </div>
-        {journalDetail.isLoading || !journalDetail.data ? (
+        {journalDetail.isError ? (
+          <div className="row-between" role="alert">
+            <span style={{ color: "var(--danger)" }}>Could not load journal legs.</span>
+            <button className="btn btn-sm" onClick={() => void journalDetail.refetch()}>Retry</button>
+          </div>
+        ) : journalDetail.isLoading || !journalDetail.data ? (
           <div>Loading journal legs…</div>
         ) : (
           <>

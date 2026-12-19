@@ -1,5 +1,5 @@
 {
-  "name": "@reconcilex/api",
+  "name": "@rupeetrace/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,10 +11,10 @@
     "db:migrate": "node --env-file-if-exists=../../.env --import tsx src/migrate.ts"
   },
   "dependencies": {
-    "@reconcilex/application": "workspace:*",
-    "@reconcilex/contracts": "workspace:*",
-    "@reconcilex/database": "workspace:*",
-    "@reconcilex/domain": "workspace:*",
+    "@rupeetrace/application": "workspace:*",
+    "@rupeetrace/contracts": "workspace:*",
+    "@rupeetrace/database": "workspace:*",
+    "@rupeetrace/domain": "workspace:*",
     "fastify": "5.12.9",
     "pg": "8.23.1",
     "zod": "4.6.7"

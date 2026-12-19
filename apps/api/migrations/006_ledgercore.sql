@@ -17,7 +17,7 @@ ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON accounts
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT ON accounts TO reconcilex_workspace;
+GRANT SELECT, INSERT ON accounts TO rupeetrace_workspace;
 
 CREATE TABLE idempotency_keys (
   tenant text NOT NULL DEFAULT current_setting('app.tenant'),
@@ -37,7 +37,7 @@ ALTER TABLE idempotency_keys ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON idempotency_keys
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON idempotency_keys TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON idempotency_keys TO rupeetrace_workspace;
 
 CREATE FUNCTION ensure_default_accounts() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -117,7 +117,7 @@ ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON invoices
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON invoices TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON invoices TO rupeetrace_workspace;
 CREATE INDEX invoices_tenant_ref_idx ON invoices (tenant, reference, business_date);
 
 CREATE TABLE payments (
@@ -138,7 +138,7 @@ ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON payments
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON payments TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON payments TO rupeetrace_workspace;
 CREATE INDEX payments_tenant_ref_idx ON payments (tenant, reference, business_date);
 
 CREATE TABLE allocations (
@@ -156,7 +156,7 @@ ALTER TABLE allocations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON allocations
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON allocations TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON allocations TO rupeetrace_workspace;
 CREATE INDEX allocations_payment_idx ON allocations (tenant, payment_id);
 CREATE INDEX allocations_invoice_idx ON allocations (tenant, invoice_id);
 
@@ -180,4 +180,4 @@ ALTER TABLE settlements ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON settlements
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON settlements TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON settlements TO rupeetrace_workspace;

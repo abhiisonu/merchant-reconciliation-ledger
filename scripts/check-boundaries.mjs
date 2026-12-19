@@ -7,13 +7,13 @@ const LAYER_RULES = {
   "packages/contracts/src": [],
   "packages/domain/src": [],
   "packages/database/src": [],
-  "packages/application/src": ["@reconcilex/contracts", "@reconcilex/domain", "@reconcilex/database"],
-  "apps/worker/src": ["@reconcilex/application", "@reconcilex/database", "@reconcilex/contracts", "@reconcilex/domain"],
-  "apps/api/src": ["@reconcilex/application", "@reconcilex/database", "@reconcilex/contracts", "@reconcilex/domain"],
+  "packages/application/src": ["@rupeetrace/contracts", "@rupeetrace/domain", "@rupeetrace/database"],
+  "apps/worker/src": ["@rupeetrace/application", "@rupeetrace/database", "@rupeetrace/contracts", "@rupeetrace/domain"],
+  "apps/api/src": ["@rupeetrace/application", "@rupeetrace/database", "@rupeetrace/contracts", "@rupeetrace/domain"],
   "apps/web/src": [],
 };
 
-const IMPORT_RE = /(?:import|export)\s+(?:[^'"]*from\s+)?["'](@reconcilex\/[^"']+)["']/g;
+const IMPORT_RE = /(?:import|export)\s+(?:[^'"]*from\s+)?["'](@rupeetrace\/[^"']+)["']/g;
 
 async function collectTsFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });

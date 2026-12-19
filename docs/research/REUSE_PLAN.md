@@ -1,0 +1,3 @@
+# Reuse plan
+
+No runtime code is copied from reviewed repositories. All sources are architectural study only. Runtime packages were installed from the npm registry at pinned versions; their transitive license inventory is still pending. Root license files read at inspected revisions: kori, ledgerd, ledgce, lefra, invoice-payment-matcher, pg-boss, OpenRec, PayCore and settleiq MIT; hyperswitch-reconciliation, blnk Apache-2.0; formance ledger MIT. No root license was found in Konto, AML_ledgercore, doubleEntryLedgerAPI or payments-ledger-engine; treat as no-copy. Other inventory licenses are unverified. GPL/AGPL references remain study only pending explicit licensing review. The dependency inventory and notices belong in THIRD_PARTY_NOTICES.md.

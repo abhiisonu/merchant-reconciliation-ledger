@@ -53,40 +53,37 @@ export async function withTransaction<T>(
     while (true) {
       attempt++;
       const client = await pool.connect();
-      let committed = false;
+      let discard = false;
       try {
         const mode = options.write ? "" : " READ ONLY";
         await client.query(`BEGIN ISOLATION LEVEL ${isolation}${mode}`);
         await client.query(`SET LOCAL statement_timeout = ${Math.max(100, Math.floor(timeoutMs))}`);
-        await client.query("SET LOCAL ROLE reconcilex_workspace");
+        await client.query("SET LOCAL ROLE rupeetrace_workspace");
         await client.query(
           "SELECT set_config('app.tenant', $1, true), set_config('app.actor', $2, true), set_config('app.trace_id', $3, true)",
           [ctx.tenant, ctx.actor, ctx.traceId ?? ""],
         );
         const result = await fn(client);
         await client.query("COMMIT");
-        committed = true;
         return result;
       } catch (err) {
-        if (!committed) {
-          try {
-            await client.query("ROLLBACK");
-          } catch {
-            // Ignore rollback failure on broken connection
-          }
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          discard = true;
         }
         if (attempt < maxRetries && isRetryableError(err)) {
           const pgCode = (err as { code?: string }).code ?? "unknown";
           txRetriesTotal[pgCode] = (txRetriesTotal[pgCode] ?? 0) + 1;
-          const jitterMs = 15 + Math.floor(Math.random() * 35 * attempt);
-          await sleep(jitterMs);
-          continue;
+        } else {
+          txFailuresTotal += 1;
+          throw err;
         }
-        txFailuresTotal += 1;
-        throw err;
       } finally {
-        client.release();
+        client.release(discard);
       }
+      // Backoff must not occupy a pool slot needed by the competing transaction.
+      await sleep(15 + Math.floor(Math.random() * 35 * attempt));
     }
   });
 }

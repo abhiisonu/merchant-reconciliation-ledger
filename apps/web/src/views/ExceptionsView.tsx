@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateKeys } from "../lib/queryKeys";
 import { useState } from "react";
+import { CopyValue } from "../components/CopyButton.js";
 import { CreditTrace } from "../components/Credits.js";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
@@ -53,7 +55,7 @@ export default function ExceptionsView({
         body: { status: vars.status, note: vars.note },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void invalidateKeys(qc, ["exceptions", "dashboard"]);
       setSelected(null);
       setNote("");
       onNotify("Exception updated");
@@ -65,7 +67,7 @@ export default function ExceptionsView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Exception Management Queue</h2>
+          <h2 className="page-title">Exceptions</h2>
           <span className="page-sub">
             Unmatched, ambiguous, or conflicting financial evidence
           </span>
@@ -89,67 +91,66 @@ export default function ExceptionsView({
         </div>
       </div>
 
-      {isError ? (
-        <button className="btn" onClick={() => void refetch()}>
-          Could not load exceptions. Retry
-        </button>
-      ) : isLoading ? (
-        <div className="card">Loading exceptions…</div>
-      ) : (
-        <VirtualTable
-          data={data}
-          emptyMessage={`No ${statusFilter} exceptions.`}
-          columns={[
-            {
-              key: "record",
-              header: "Record",
-              width: "130px",
-              render: (r) => <span className="mono">{r.record}</span>,
-            },
-            {
-              key: "kind",
-              header: "Kind",
-              width: "90px",
-              render: (r) => (
-                <span className="badge badge-neutral">{r.kind}</span>
+      <VirtualTable
+        data={data}
+        loading={isLoading}
+        errorMessage={isError ? "Could not load exceptions." : undefined}
+        onRetry={() => void refetch()}
+        getRowKey={(r) => r.id}
+        emptyMessage={`No ${statusFilter} exceptions.`}
+        columns={[
+          {
+            key: "record",
+            header: "Record",
+            width: "225px",
+            sortValue: (r) => r.record,
+            render: (r) => <CopyValue value={r.record} label="Copy record ID" />,
+          },
+          {
+            key: "kind",
+            header: "Kind",
+            width: "95px",
+            sortValue: (r) => r.kind,
+            render: (r) => (
+              <span className="badge badge-neutral">{r.kind}</span>
+            ),
+          },
+          {
+            key: "category",
+            header: "Category",
+            width: "175px",
+            sortValue: (r) => r.category,
+            render: (r) => <span>{r.category.replaceAll("_", " ")}</span>,
+          },
+          {
+            key: "reason",
+            header: "Reason",
+            width: "minmax(220px, 1fr)",
+            render: (r) => <span title={r.reason}>{r.reason}</span>,
+          },
+          {
+            key: "action",
+            header: "Action",
+            width: "120px",
+            align: "right",
+            render: (r) =>
+              r.kind === "bank" ? (
+                <button
+                  className="btn btn-sm"
+                  onClick={() => openCredit(r.record)}
+                >
+                  Investigate
+                </button>
+              ) : r.status === "open" && !readOnly ? (
+                <button className="btn btn-sm" onClick={() => setSelected(r)}>
+                  Resolve
+                </button>
+              ) : (
+                <span className="badge badge-success">{r.status}</span>
               ),
-            },
-            {
-              key: "category",
-              header: "Category",
-              width: "170px",
-              render: (r) => <span className="mono">{r.category}</span>,
-            },
-            {
-              key: "reason",
-              header: "Reason",
-              width: "minmax(220px, 1fr)",
-              render: (r) => r.reason,
-            },
-            {
-              key: "action",
-              header: "Action",
-              width: "120px",
-              align: "right",
-              render: (r) =>
-                r.kind === "bank" ? (
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => openCredit(r.record)}
-                  >
-                    Investigate
-                  </button>
-                ) : r.status === "open" && !readOnly ? (
-                  <button className="btn btn-sm" onClick={() => setSelected(r)}>
-                    Resolve
-                  </button>
-                ) : (
-                  <span className="badge badge-success">{r.status}</span>
-                ),
-            },
-          ]}
-        />
-      )}
+          },
+        ]}
+      />
 
       {credit && (
         <CreditTrace

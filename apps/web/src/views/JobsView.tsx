@@ -3,6 +3,11 @@ import { RefreshCw } from "lucide-react";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
 
+const jobTime = new Intl.DateTimeFormat("en-IN", {
+  day: "2-digit", month: "short", year: "numeric",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Kolkata",
+});
+
 interface JobRow {
   id: string;
   jobType: string;
@@ -14,6 +19,10 @@ interface JobRow {
   updatedAt: string;
 }
 
+function removedDocument(job: JobRow) {
+  return job.jobType === "document.ocr" && job.status === "dead_letter" && job.lastError === "Document removed";
+}
+
 export default function JobsView({
   onNotify,
   readOnly,
@@ -22,7 +31,7 @@ export default function JobsView({
   readOnly: boolean;
 }) {
   const qc = useQueryClient();
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["jobs"],
     queryFn: ({ signal }) => apiFetch<JobRow[]>("jobs", { signal }),
     refetchInterval: 5000,
@@ -32,7 +41,7 @@ export default function JobsView({
     mutationFn: (id: string) => apiFetch(`jobs/${id}/retry`, { method: "POST" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["jobs"] });
-      onNotify("Dead-letter job requeued");
+      onNotify("Job queued for another attempt.");
     },
     onError: (e: Error) => onNotify(e.message, true),
   });
@@ -41,9 +50,9 @@ export default function JobsView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Background Job Monitor</h2>
+          <h2 className="page-title">Background jobs</h2>
           <span className="page-sub">
-            PostgreSQL-backed queue (FOR UPDATE SKIP LOCKED) with dead-letter recovery
+            Latest 50 jobs, updated every five seconds.
           </span>
         </div>
         <button className="btn" onClick={() => void qc.invalidateQueries({ queryKey: ["jobs"] })}>
@@ -51,53 +60,60 @@ export default function JobsView({
         </button>
       </div>
 
-      {isLoading ? (
-        <div className="card">Loading jobs…</div>
-      ) : (
-        <VirtualTable
-          data={data}
-          emptyMessage="No background jobs queued yet."
-          columns={[
-            { key: "type", header: "Job Type", width: "170px", render: (r) => <span className="mono">{r.jobType}</span> },
-            {
-              key: "status",
-              header: "Status",
-              width: "120px",
-              render: (r) => (
-                <span
-                  className={`badge ${
-                    r.status === "completed"
-                      ? "badge-success"
-                      : r.status === "dead_letter"
-                        ? "badge-danger"
-                        : "badge-warn"
-                  }`}
-                >
-                  {r.status}
-                </span>
-              ),
-            },
-            { key: "att", header: "Attempts", width: "100px", render: (r) => `${r.attempts}/${r.maxAttempts}` },
-            { key: "err", header: "Last Error", width: "minmax(180px, 1fr)", render: (r) => r.lastError ?? "—" },
-            {
-              key: "act",
-              header: "Action",
-              width: "110px",
-              align: "right",
-              render: (r) =>
-                r.status === "dead_letter" && !readOnly ? (
-                  <button className="btn btn-sm" onClick={() => retryMut.mutate(r.id)}>
-                    Retry
-                  </button>
-                ) : (
-                  <span className="mono" style={{ fontSize: 11.5, color: "var(--text-subtle)" }}>
-                    {new Date(r.updatedAt).toLocaleTimeString()}
-                  </span>
-                ),
-            },
-          ]}
-        />
-      )}
+      <VirtualTable
+        ariaLabel="Background jobs"
+        data={data}
+        loading={isLoading}
+        errorMessage={isError ? "Could not load background jobs." : undefined}
+        onRetry={() => void refetch()}
+        getRowKey={(r) => r.id}
+        emptyMessage="No background jobs queued yet."
+        columns={[
+          {
+            key: "type", header: "Job type", width: "155px",
+            sortValue: (r) => r.jobType,
+            render: (r) => <span title={r.jobType}>{r.jobType === "reconciliation.run" ? "Reconciliation" : r.jobType === "document.ocr" ? "Text extraction" : r.jobType}</span>,
+          },
+          {
+            key: "status",
+            header: "Status",
+            width: "120px",
+            sortValue: (r) => r.status,
+            render: (r) => (
+              <span
+                className={`badge ${
+                  removedDocument(r) ? "badge-neutral" : r.status === "completed"
+                    ? "badge-success"
+                    : r.status === "dead_letter"
+                      ? "badge-danger"
+                      : "badge-warn"
+                }`}
+              >
+                {removedDocument(r) ? "Removed" : r.status === "dead_letter" ? "Failed" : r.status[0]?.toUpperCase() + r.status.slice(1)}
+              </span>
+            ),
+          },
+          { key: "att", header: "Attempts", width: "100px", render: (r) => `${r.attempts}/${r.maxAttempts}` },
+          {
+            key: "updated", header: "Updated (IST)", width: "190px",
+            sortValue: (r) => r.updatedAt,
+            render: (r) => <time dateTime={r.updatedAt}>{jobTime.format(new Date(r.updatedAt))}</time>,
+          },
+          { key: "err", header: "Last error", width: "minmax(180px, 1fr)", render: (r) => r.lastError ?? "—" },
+          {
+            key: "act",
+            header: "Action",
+            width: "110px",
+            align: "right",
+            render: (r) =>
+              r.status === "dead_letter" && !removedDocument(r) && !readOnly ? (
+                <button className="btn btn-sm" disabled={retryMut.isPending} onClick={() => retryMut.mutate(r.id)}>
+                  Retry
+                </button>
+              ) : "—",
+          },
+        ]}
+      />
     </>
   );
 }

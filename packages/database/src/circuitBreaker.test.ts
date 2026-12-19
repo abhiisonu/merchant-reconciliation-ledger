@@ -61,4 +61,61 @@ describe("CircuitBreaker", () => {
     expect(ok).toBe("recovered");
     expect(breaker.getState()).toBe("CLOSED");
   });
+
+  it("coordinates OPEN/CLOSED state across instances via CircuitBreakerCoordinator", async () => {
+    let remoteOpen = false;
+    const coordinator = {
+      isRemoteOpen: async () => remoteOpen,
+      notifyOpen: async () => {
+        remoteOpen = true;
+      },
+      notifyClosed: async () => {
+        remoteOpen = false;
+      },
+    };
+    const podA = new CircuitBreaker(2, 100, coordinator);
+    const podB = new CircuitBreaker(2, 100, coordinator);
+
+    for (let i = 0; i < 2; i++) {
+      await expect(
+        podA.execute(async () => {
+          const err = new Error("connect ECONNREFUSED") as Error & { code?: string };
+          err.code = "ECONNREFUSED";
+          throw err;
+        }),
+      ).rejects.toThrow("ECONNREFUSED");
+    }
+    expect(podA.getState()).toBe("OPEN");
+    await expect(podB.execute(async () => "blocked")).rejects.toBeInstanceOf(CircuitOpenError);
+    expect(podB.getState()).toBe("OPEN");
+  });
+
+  it("permits only one concurrent probe in HALF_OPEN state", async () => {
+    const breaker = new CircuitBreaker(1, 30);
+    await expect(
+      breaker.execute(async () => {
+        const err = new Error("connection reset") as Error & { code?: string };
+        err.code = "ECONNRESET";
+        throw err;
+      }),
+    ).rejects.toThrow("connection reset");
+    expect(breaker.getState()).toBe("OPEN");
+
+    await new Promise((r) => setTimeout(r, 40));
+    expect(breaker.getState()).toBe("HALF_OPEN");
+
+    let releaseProbe!: () => void;
+    const probeGate = new Promise<void>((r) => {
+      releaseProbe = r;
+    });
+    const probe = breaker.execute(async () => {
+      await probeGate;
+      return "ok";
+    });
+
+    await expect(breaker.execute(async () => "stampede")).rejects.toBeInstanceOf(CircuitOpenError);
+    releaseProbe();
+    expect(await probe).toBe("ok");
+    expect(breaker.getState()).toBe("CLOSED");
+  });
 });

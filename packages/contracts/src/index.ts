@@ -180,7 +180,7 @@ export interface ImportBatchDto {
   insertedRows: number;
   duplicateRows: number;
   errorRows: number;
-  status: "completed" | "completed_with_errors" | "failed";
+  status: "completed" | "completed_with_errors" | "failed" | "rolled_back";
   actor: string;
   createdAt: string;
 }

@@ -16,7 +16,7 @@ ALTER TABLE account_balances ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON account_balances
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON account_balances TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON account_balances TO rupeetrace_workspace;
 
 -- Backfill existing postings accurately into account_balances
 INSERT INTO account_balances (tenant, account, debit_total_paise, credit_total_paise, net_balance_paise, tx_count)

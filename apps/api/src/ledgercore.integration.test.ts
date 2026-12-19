@@ -15,11 +15,12 @@ import {
   listSettlements,
   postJournal,
   reviewProposal,
+  rollbackImportBatch,
   runReconciliation,
   setAccountingPeriodStatus,
   unallocatePayment,
   verifyIntegrity,
-} from "@reconcilex/application";
+} from "@rupeetrace/application";
 import {
   IdempotencyConflictError,
   canonicalRequestHash,
@@ -27,12 +28,12 @@ import {
   completeIdempotency,
   createPgPool,
   withTransaction,
-} from "@reconcilex/database";
+} from "@rupeetrace/database";
 import { afterAll, describe, expect, it } from "vitest";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
-  "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex";
+  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace";
 
 const pool = createPgPool(DATABASE_URL, 8);
 const runId = randomUUID().slice(0, 8);
@@ -61,7 +62,7 @@ describe("LedgerCore PostgreSQL invariants, RLS & concurrency", () => {
     expect(await pending()).toHaveLength(2);
   });
 
-  it("enforces immutability, sealed journals, and balanced postings under reconcilex_workspace", async () => {
+  it("enforces immutability, sealed journals, and balanced postings under rupeetrace_workspace", async () => {
     const tenant = `tamper-${runId}`;
     const ctx = { tenant, actor: "qa-tester" };
 
@@ -613,5 +614,65 @@ describe("LedgerCore PostgreSQL invariants, RLS & concurrency", () => {
     expect([s1, s2].some((x) => x.startsWith("inserted"))).toBe(true);
     expect([s1, s2].some((x) => x.startsWith("skipped"))).toBe(true);
     expect(finalSum).toBe(25000);
+  });
+
+  it("supports safe unposted batch rollback while blocking rollback once downstream proposals are approved", async () => {
+    const rbCtx = { tenant: `rb-${runId}`, actor: "rb-tester" };
+    // 1) Import unposted batch -> run reconciliation -> roll back cleanly -> proposals become stale
+    const unpostedCsv = [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      `invoice,INV-RB-${runId},ORD-RB,2026-12-03,25000,0`,
+      `payment,PAY-RB-${runId},ORD-RB,2026-12-03,25000,0`,
+    ].join("\n");
+
+    const { batchId } = await withTransaction(pool, rbCtx, { write: true }, (c) =>
+      importCsv(c, { csv: unpostedCsv, filename: "rb.csv", autoReconcile: false }),
+    );
+
+    await withTransaction(pool, rbCtx, { write: true }, (c) => runReconciliation(c, 0n));
+    const beforeRb = await withTransaction(pool, rbCtx, { write: false }, (c) =>
+      listProposals(c, "pending"),
+    );
+    expect(beforeRb.length).toBeGreaterThanOrEqual(1);
+
+    const rbRes = await withTransaction(pool, rbCtx, { write: true }, (c) =>
+      rollbackImportBatch(c, batchId),
+    );
+    expect(rbRes.rolledBack).toBe(true);
+    expect(rbRes.compensatedCount).toBe(2);
+
+    const afterRbPending = await withTransaction(pool, rbCtx, { write: false }, (c) =>
+      listProposals(c, "pending"),
+    );
+    expect(afterRbPending).toHaveLength(0);
+
+    // Repeating rollback fails with ConflictError
+    await expect(
+      withTransaction(pool, rbCtx, { write: true }, (c) => rollbackImportBatch(c, batchId)),
+    ).rejects.toThrow(ConflictError);
+
+    // 2) Posted/approved batch cannot be rolled back
+    const postedCsv = [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      `invoice,INV-RBP-${runId},ORD-RBP,2026-12-04,30000,0`,
+      `payment,PAY-RBP-${runId},ORD-RBP,2026-12-04,30000,0`,
+    ].join("\n");
+
+    const { batchId: postedBatchId } = await withTransaction(pool, rbCtx, { write: true }, (c) =>
+      importCsv(c, { csv: postedCsv, filename: "rb-posted.csv", autoReconcile: false }),
+    );
+    await withTransaction(pool, rbCtx, { write: true }, (c) => runReconciliation(c, 0n));
+    const pend = await withTransaction(pool, rbCtx, { write: false }, (c) =>
+      listProposals(c, "pending"),
+    );
+    for (const p of pend) {
+      await withTransaction(pool, rbCtx, { write: true }, (c) =>
+        reviewProposal(c, p.key, "approved", p.evidence),
+      );
+    }
+
+    await expect(
+      withTransaction(pool, rbCtx, { write: true }, (c) => rollbackImportBatch(c, postedBatchId)),
+    ).rejects.toThrow(ConflictError);
   });
 });

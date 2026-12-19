@@ -1,15 +1,18 @@
 import {
   listCredits,
+  listPaymentReturns,
+  recordPaymentReturn,
+  reversePaymentReturn,
   traceCredit,
   settleCredit,
   NotFoundError,
-} from "@reconcilex/application";
+} from "@rupeetrace/application";
 import {
   ConflictError,
   lockReconciliation,
   postJournal,
-} from "@reconcilex/application";
-import { withTransaction } from "@reconcilex/database";
+} from "@rupeetrace/application";
+import { withTransaction } from "@rupeetrace/database";
 
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Pool, PoolClient } from "pg";
@@ -44,6 +47,12 @@ function handleErr(err: unknown, reply: FastifyReply) {
   }
   if (err instanceof z.ZodError) {
     return reply.code(400).send({ message: "Invalid request" });
+  }
+  if ((err as { name?: string })?.name === "ValidationError") {
+    return reply.code(400).send({ message: (err as Error).message });
+  }
+  if ((err as { name?: string })?.name === "CircuitOpenError") {
+    return reply.code(503).send({ message: (err as Error).message });
   }
   reply.log.error(
     { code: (err as { code?: string })?.code },
@@ -103,6 +112,70 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         { tenant: m.tenant, actor: m.login },
         { write: true },
         (c) => settleCredit(c, id, payout, reason),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+
+  const idParam = z.object({ id: z.uuid() });
+  const returnFields = z.object({
+    reference: z
+      .string()
+      .trim()
+      .regex(/^[\w-]{1,64}$/),
+    date: z.iso.date(),
+    reason: z.string().trim().min(3).max(300),
+  });
+  app.get("/api/v1/payments/:id/returns", async (req, reply) => {
+    try {
+      const { id } = idParam.parse(req.params);
+      const m = member(req);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: false },
+        (c) => listPaymentReturns(c, id),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+  app.post("/api/v1/payments/:id/returns", async (req, reply) => {
+    try {
+      const { id } = idParam.parse(req.params);
+      const m = member(req);
+      const body = returnFields
+        .extend({
+          kind: z.enum(["refund", "chargeback"]),
+          amountPaise: z.string().regex(/^[1-9]\d{0,13}$/),
+          feePaise: z
+            .string()
+            .regex(/^(0|[1-9]\d{0,13})$/)
+            .default("0"),
+        })
+        .refine((v) => v.kind === "chargeback" || v.feePaise === "0")
+        .parse(req.body);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: true },
+        (c) => recordPaymentReturn(c, { ...body, paymentId: id }),
+      );
+    } catch (err) {
+      return handleErr(err, reply);
+    }
+  });
+  app.post("/api/v1/payment-returns/:id/reverse", async (req, reply) => {
+    try {
+      const { id } = idParam.parse(req.params);
+      const { reference, date, reason } = returnFields.parse(req.body);
+      const m = member(req);
+      return await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: m.login },
+        { write: true },
+        (c) => reversePaymentReturn(c, id, reference, date, reason),
       );
     } catch (err) {
       return handleErr(err, reply);
@@ -180,7 +253,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
             const payment = await c.query(
               `UPDATE payments SET status = 'reversed'
                WHERE journal_id = (SELECT id FROM journals WHERE source = $1)
-               AND allocated_paise = 0 AND status <> 'reversed' RETURNING external_id`,
+               AND allocated_paise = 0 AND returned_paise = 0 AND status <> 'reversed' RETURNING external_id`,
               [key],
             );
             const invoice = await c.query(
@@ -204,6 +277,15 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
               throw new ConflictError("Reverse dependent settlements first");
             }
           } else if (key.startsWith("settle")) {
+            const dependent = await c.query(
+              `SELECT FROM settlements s JOIN payments p ON p.external_id=s.payment_external_id
+               JOIN journals j ON j.id=s.journal_id WHERE j.source=$1 AND p.returned_paise>0`,
+              [key],
+            );
+            if (dependent.rowCount)
+              throw new ConflictError(
+                "Reverse linked refunds and chargebacks first",
+              );
             const changed = await c.query(
               `UPDATE settlements SET status = 'reversed'
                WHERE journal_id = (SELECT id FROM journals WHERE source = $1) AND status = 'settled'`,

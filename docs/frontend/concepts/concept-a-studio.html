@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Concept A · Financial Investigation Studio</title>
+<style>
+  :root { --bg:#0d0e11; --panel:#13151a; --well:#191c23; --line:rgba(255,255,255,0.08); --ink:#eef0f4; --muted:#8e95a5; --cyan:#38bdf8; --ok:#34d399; --warn:#fbbf24; font-family:system-ui,-apple-system,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--ink); display:grid; grid-template-rows:44px 1fr; height:100vh; }
+  header { display:flex; align-items:center; justify-content:space-between; padding:0 16px; border-bottom:1px solid var(--line); background:var(--panel); font-size:13px; }
+  .pill { font-family:ui-monospace,monospace; font-size:11px; padding:2px 8px; border:1px solid var(--line); border-radius:4px; color:var(--cyan); }
+  .studio { display:grid; grid-template-columns:280px 1fr 340px; height:calc(100vh - 44px); }
+  .col { border-right:1px solid var(--line); overflow:auto; display:flex; flex-direction:column; }
+  .col:last-child { border-right:none; }
+  .col-head { padding:12px 14px; font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); border-bottom:1px solid var(--line); background:var(--panel); }
+  .q-item { padding:12px 14px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .q-item.active { background:var(--well); border-left:2px solid var(--cyan); }
+  .row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .mono { font-family:ui-monospace,monospace; font-variant-numeric:tabular-nums; }
+  .canvas { padding:20px; background:radial-gradient(circle at 20% 0%,rgba(56,189,248,0.06),transparent 45%), var(--bg); display:flex; flex-direction:column; gap:18px; }
+  .chain { display:grid; grid-template-columns:1fr auto 1fr auto 1fr; align-items:center; gap:10px; padding:16px; border:1px solid var(--line); background:var(--panel); }
+  .node { padding:12px; border:1px solid var(--line); background:var(--well); }
+  .connector { color:var(--muted); font-size:12px; font-family:ui-monospace,monospace; }
+  .inspector { padding:16px; background:var(--panel); display:flex; flex-direction:column; gap:14px; }
+  .doc-thumb { background:#090a0c; border:1px solid var(--line); padding:18px; font-size:12px; color:#cbd5e1; line-height:1.6; }
+  .mark { background:rgba(56,189,248,0.22); border-bottom:1px solid var(--cyan); padding:0 2px; }
+</style>
+</head>
+<body>
+<header>
+  <div><strong>RUPEETRACE // STUDIO</strong> &nbsp;<span class="pill">CLOSE: DEC-2026</span></div>
+  <div class="row"><span style="color:var(--muted)">Bank Cleared:</span> <strong class="mono">₹10,398.00</strong> &nbsp;&nbsp;<span class="pill">J/K Navigate · A Approve</span></div>
+</header>
+<div class="studio">
+  <aside class="col">
+    <div class="col-head">Investigation Queue (4)</div>
+    <div class="q-item active"><div class="row"><strong>PAY-UPI-003</strong><span class="mono">₹1,000.00</span></div><div style="font-size:12px;color:var(--muted);margin-top:4px">Partial allocation · Exact ref ORD-404</div></div>
+    <div class="q-item"><div class="row"><strong>NEFT-HDFC-UNMATCHED</strong><span class="mono" style="color:var(--warn)">₹450.00</span></div><div style="font-size:12px;color:var(--muted);margin-top:4px">Missing payout link · Bank credit</div></div>
+    <div class="q-item"><div class="row"><strong>INV-2026-009 (OCR)</strong><span class="mono">₹1,250.00</span></div><div style="font-size:12px;color:var(--muted);margin-top:4px">91% confidence · Verify date</div></div>
+  </aside>
+  <main class="col canvas">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">Causal Financial Evidence Graph</div>
+    <div class="chain">
+      <div class="node"><div style="font-size:11px;color:var(--muted)">INVOICE</div><strong class="mono">INV-2026-004</strong><div class="mono" style="margin-top:6px">₹2,500.00 billed</div></div>
+      <div class="connector">── 40% ──▶</div>
+      <div class="node" style="border-color:var(--cyan)"><div style="font-size:11px;color:var(--cyan)">PAYMENT RECEIPT</div><strong class="mono">PAY-UPI-003</strong><div class="mono" style="margin-top:6px">₹1,000.00 cleared</div></div>
+      <div class="connector">── DR/CR ──▶</div>
+      <div class="node"><div style="font-size:11px;color:var(--muted)">POSTING</div><strong class="mono">Unapplied → AR</strong><div class="mono" style="margin-top:6px;color:var(--ok)">Balanced Σ=0</div></div>
+    </div>
+    <div style="border:1px solid var(--line);padding:14px;background:var(--panel);font-size:13px;">
+      <strong>Forensic Trace</strong>
+      <p style="color:var(--muted);margin:6px 0 0">Rule <span class="mono">RX-ALLOC-PARTIAL v2</span> matched exact reference with ₹1,500.00 receivable remaining open.</p>
+    </div>
+  </main>
+  <aside class="col inspector">
+    <div class="col-head" style="margin:-16px -16px 0">Source Document &amp; Audit Inspector</div>
+    <div class="doc-thumb">
+      <div>NORTH STAR SUPPLIES GSTIN 29ABCDE1234F1Z5</div>
+      <div>Invoice <span class="mark">INV-2026-004</span> · Ref <span class="mark">ORD-404</span></div>
+      <div>Amount: <span class="mark">INR 2500.00</span> (98% OCR conf)</div>
+    </div>
+    <div style="font-size:12px;color:var(--muted)">Merkle leaf verified · Append-only trigger armed</div>
+  </aside>
+</div>
+</body>
+</html>

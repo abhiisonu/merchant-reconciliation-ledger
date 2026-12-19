@@ -49,17 +49,17 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
     await credit.getByRole("button", { name: "Close bank details" }).click();
   }
   const headings = [
-    "Financial Operations",
-    "Reconciliation Workbench",
-    "Exception Management",
-    "Data Import",
-    "Ledger Explorer",
-    "Chart of Accounts",
-    "Invoices, Payments",
-    "Audit History",
-    "Background Job",
-    "Financial Integrity",
-    "Workspace Settings",
+    "Financial overview",
+    "Reconciliation",
+    "Exceptions",
+    "Import data",
+    "Ledger and trial balance",
+    "Chart of accounts",
+    "Invoices and payments",
+    "Audit history",
+    "Background jobs",
+    "Integrity checks",
+    "Workspace settings",
   ];
   for (const [i, nav] of (await page.locator(".nav-btn").all()).entries()) {
     await nav.click();
@@ -77,6 +77,7 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
       await page.screenshot({ path: "docs/images/review.png" });
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
   await page.locator(".nav-btn").first().click();
   await expect(page.locator(".page-title")).toContainText(headings[0]);
   await page.waitForLoadState("networkidle");
@@ -93,12 +94,13 @@ test("merchant can sign in, navigate and review evidence on desktop and mobile",
   await page.getByRole("button", { name: /sign in to workspace/i }).click();
   await expect(page.locator(".page-title")).toContainText(headings[0]);
   await expect(
-    page.getByRole("button", { name: "Run Reconciliation" }),
+    page.getByRole("button", { name: "Run reconciliation" }),
   ).toHaveCount(0);
+  await page.getByRole("button", { name: "Open navigation" }).click();
   await page.locator(".nav-btn").nth(1).click();
   await expect(page.locator(".page-title")).toContainText(headings[1]);
   await expect(
-    page.getByRole("button", { name: /approve|reject proposal|run engine/i }),
+    page.getByRole("button", { name: /approve|reject proposal|run engine|run now|run in background/i }),
   ).toHaveCount(0);
   expect(errors).toEqual([]);
   await page.getByRole("button", { name: "Dry run", exact: true }).click();
@@ -143,6 +145,103 @@ test("administrator invites an auditor and the invitee joins and signs in", asyn
     page.getByRole("button", { name: "Account options for " + login }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Run Reconciliation", exact: true }),
+    page.getByRole("button", { name: "Run reconciliation", exact: true }),
   ).toHaveCount(0);
+});
+
+test("mobile navigation, settlement shortcut and safe proposal review", async ({page}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await page.goto("/");
+  await page.getByRole("button", { name: /^analyst$/i }).click();
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await page.getByRole("button", { name: /Bank settlements/ }).click();
+  await expect(page.getByRole("tab", { name: "Bank Settlements" })).toHaveAttribute("aria-selected", "true");
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  await menu.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole("button", {name: "Reconciliation", exact: true}).click();
+  await expect(page.locator(".split-list, .empty-state").first()).toBeVisible();
+  if (await page.locator(".split-item-select").count()) {
+    const posts = [];
+    page.on("request", r => {
+      if (r.url().endsWith("/proposals/review")) posts.push(r.url());
+    });
+    await page.locator(".split-item-select").first().click();
+    await page.getByRole("button", {name:"Approve & Post",exact:true}).click();
+    const confirm = page.getByRole("dialog", {name:"Confirm proposal decision"});
+    await expect(confirm.getByRole("button", {name:"Confirm posting"})).toBeVisible();
+    await confirm.getByRole("button", {name:"Cancel"}).click();
+    await expect(confirm).toHaveCount(0);
+    expect(posts).toEqual([]);
+  }
+});
+
+test("a one-paise journal difference blocks approval even for an exact match", async ({ page }) => {
+  await page.route("**/reconciliation/proposals?status=pending", route =>
+    route.fulfill({ json: [{
+      id: "fixture", runId: "run", key: "fixture-credit", ruleId: "SETTLE",
+      ruleVersion: "1", title: "Check settlement", explanation: "Synthetic preview",
+      status: "pending", date: "2026-12-02", confidence: "exact",
+      discrepancyPaise: "0", evidence: ["payment/P-1", "bank/B-1"],
+      legs: [["Bank", "10000"], ["Clearing", "-9999"]],
+    }] })
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: /^analyst$/i }).click();
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await page.getByRole("navigation").getByRole("button", {name:"Reconciliation",exact:true}).click();
+  await expect(page.getByRole("alert")).toContainText("Approval unavailable");
+  await expect(page.getByRole("button",{name:"Approve fixture-credit"})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Approve & Post"})).toBeDisabled();
+  await expect(page.locator("tfoot td")).toHaveText(["₹100.00", "₹99.99"]);
+});
+
+test("appearance persists across reloads and only System follows the device", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?view=settings");
+  await page.getByLabel("Username").fill("auditor");
+  await page.getByLabel("Password", { exact: true }).fill("synthetic-demo");
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  const picker = page.getByRole("group", { name: "Theme preference" });
+  const choose = (name) => picker.getByRole("button", { name, exact: true });
+  const root = page.locator("html");
+  await choose("OLED").click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await expect(page.locator("#sec-workspace")).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await page.reload();
+  await expect(choose("OLED")).toHaveAttribute("aria-pressed", "true");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveAttribute("data-theme", "oled");
+  await choose("System").click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await choose("Petrol").click();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveAttribute("data-theme", "petrol");
+  await choose("Light").click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByRole("region", { name: "Change password" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set up authenticator" })).toBeVisible();
+  expect(await root.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
+test("signing out clears the other open workspace tab", async ({ page, context }) => {
+  await page.goto("/");
+  await page.getByLabel("Username").fill("analyst");
+  await page.getByLabel("Password", { exact: true }).fill("synthetic-demo");
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await expect(page.locator(".statement")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/?view=settings");
+  await expect(other.locator("#sec-workspace")).toBeVisible();
+  await page.getByRole("button", { name: "Account options for analyst" }).click();
+  await page.getByText("Sign out", { exact: true }).click();
+  await expect(page.getByLabel("Username")).toBeVisible();
+  await expect(other.getByLabel("Username")).toBeVisible();
+  await expect(other.locator("#sec-workspace")).toHaveCount(0);
+  await other.close();
 });

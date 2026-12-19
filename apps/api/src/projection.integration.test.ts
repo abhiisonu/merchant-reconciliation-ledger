@@ -8,14 +8,14 @@ import {
   settleCredit,
   unallocatePayment,
   verifyIntegrity,
-} from "@reconcilex/application";
-import { createPgPool, withTransaction } from "@reconcilex/database";
+} from "@rupeetrace/application";
+import { createPgPool, withTransaction } from "@rupeetrace/database";
 import type { PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 const pool = createPgPool(
   process.env.DATABASE_URL ??
-    "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex",
+    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
   2,
 );
 afterAll(async () => {
@@ -235,7 +235,7 @@ it("rejects cross-tenant parent IDs at every subledger, import and review bounda
     ]);
     expect(
       (await client.query("SELECT current_user")).rows[0].current_user,
-    ).toBe("reconcilex_workspace");
+    ).toBe("rupeetrace_workspace");
     expect((await client.query("SELECT id FROM invoices")).rowCount).toBe(0);
 
     const localInvoice = randomUUID();
@@ -268,7 +268,7 @@ it("rejects cross-tenant parent IDs at every subledger, import and review bounda
     );
     await reject(
       "payments_tenant_journal_fk",
-      "UPDATE payments SET journal_id = $1",
+      "INSERT INTO payments(id,external_id,reference,business_date,amount_paise,journal_id) VALUES (gen_random_uuid(),'P-CROSS','REF','2026-12-01',100,$1)",
       [foreign.journal],
     );
     const allocation =

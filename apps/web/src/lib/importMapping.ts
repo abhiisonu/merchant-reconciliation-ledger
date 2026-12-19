@@ -2,7 +2,10 @@ export const header = "kind,id,reference,date,amount_paise,fee_paise";
 export const maxBytes = 2_000_000;
 export const fields = ["kind", "id", "reference", "date", "amount", "fee"] as const;
 type Field = (typeof fields)[number];
-export type Mapping = Record<Field, string> & { amountUnit: string; feeUnit: string };
+export type Mapping = Record<Field, string> & {
+  amountUnit: string;
+  feeUnit: string;
+};
 
 const aliases: Record<Field, string[]> = {
   kind: ["kind", "type", "evidence_kind", "source_kind"],
@@ -61,21 +64,19 @@ function cells(line: string, delimiter: string, row: number) {
   return values;
 }
 
-export function layout(source: string) {
-  if (source.length > maxBytes) throw new Error("Input exceeds the 2 MB limit.");
-  const line = source.split(/\r?\n/, 1)[0]!.replace(/^\uFEFF/, "");
-  // The API owns canonical validation, including malformed-row quarantine.
-  if (line.trim() === header && !source.includes('"')) return null;
-  if (line.length > 8192) throw new Error("The header exceeds 8,192 characters.");
-  const delimiter = line.includes("\t") ? "\t" : ",";
-  const columns = cells(line, delimiter, 1);
-  if (columns.length < 4)
-    throw new Error("Supply a CSV or TSV header with ID, reference, date and amount columns.");
+function columnMapping(columns: string[]) {
+  if (columns.length < 4) throw new Error("Supply columns for ID, reference, date and amount.");
   const names = columns.map(normalize);
-  if (columns.some((c) => c.length > 120) || names.includes("") || new Set(names).size !== names.length)
+  if (
+    columns.some((c) => c.length > 120) ||
+    names.includes("") ||
+    new Set(names).size !== names.length
+  )
     throw new Error("Use distinct, nonblank column names up to 120 characters.");
   if (names.some((n) => /(^|[^a-z])(debit|withdrawal|dr|drcr|crdr|direction)([^a-z]|$)/.test(n)))
-    throw new Error("Separate credits from debits and remove debit or direction columns before import.");
+    throw new Error(
+      "Separate credits from debits and remove debit or direction columns before import.",
+    );
   const mapping: Mapping = {
     kind: "",
     id: "",
@@ -98,10 +99,71 @@ export function layout(source: string) {
   mapping.feeUnit = unitFor(mapping.fee ? columns[Number(mapping.fee)]! : "");
   return {
     columns,
-    delimiter,
     mapping,
     currencies: names.flatMap((name, i) => (/(^|_)currency(_code)?$/.test(name) ? [i] : [])),
   };
+}
+
+function jsonLayout(source: string) {
+  const exactNumber = Symbol("exact JSON number");
+  const unsafeNumber = Symbol("missing JSON number source");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source, (_key: string, value: unknown, context?: { source?: string }) => {
+      if (typeof value !== "number") return value;
+      return context?.source === undefined ? unsafeNumber : { [exactNumber]: context.source };
+    });
+  } catch {
+    throw new Error("Use valid JSON containing an array of flat records.");
+  }
+  if (!Array.isArray(parsed) || parsed.length < 1 || parsed.length > 5000)
+    throw new Error("Use a JSON array with 1 to 5,000 records.");
+  const names = new Set<string>();
+  const records = parsed.map((value: unknown, index) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value) || exactNumber in value)
+      throw new Error(`JSON record ${index + 1} must be an object.`);
+    const record = new Map<string, string>();
+    for (const [key, cell] of Object.entries(value) as [string, unknown][]) {
+      names.add(key);
+      if (names.size > 64) throw new Error("JSON input exceeds 64 columns.");
+      const text =
+        typeof cell === "object" && cell !== null && exactNumber in cell
+          ? String(cell[exactNumber])
+          : cell;
+      if (text === unsafeNumber)
+        throw new Error(
+          `JSON record ${index + 1} · Quote numeric values to preserve precision in this browser.`,
+        );
+      if (text !== null && typeof text !== "string" && typeof text !== "boolean")
+        throw new Error(
+          `JSON record ${index + 1} · Use flat values with no nested objects or arrays.`,
+        );
+      if (typeof text === "string" && /[\r\n\0]/.test(text))
+        throw new Error(`JSON record ${index + 1} · Remove line breaks and null characters.`);
+      record.set(key, String(text ?? "").trim());
+    }
+    return record;
+  });
+  const columns = [...names];
+  return { ...columnMapping(columns), records };
+}
+
+export function looksLikeJson(source: string) {
+  const first = source.trimStart()[0];
+  return first === "[" || first === "{";
+}
+
+export function layout(source: string) {
+  if (new TextEncoder().encode(source).length > maxBytes)
+    throw new Error("Input exceeds the 2 MB limit.");
+  if (source.includes("\0")) throw new Error("Remove null characters and save as UTF-8.");
+  if (looksLikeJson(source)) return jsonLayout(source.trimStart());
+  const line = source.split(/\r?\n/, 1)[0]!.replace(/^\uFEFF/, "");
+  // The API owns canonical validation, including malformed-row quarantine.
+  if (line.trim() === header && !source.includes('"')) return null;
+  if (line.length > 8192) throw new Error("The header exceeds 8,192 characters.");
+  const delimiter = line.includes("\t") ? "\t" : ",";
+  return { ...columnMapping(cells(line, delimiter, 1)), delimiter };
 }
 
 function money(text: string, unit: string, row: number, field: string) {
@@ -119,18 +181,17 @@ function money(text: string, unit: string, row: number, field: string) {
 }
 
 export function canonicalCsv(source: string, requested?: Mapping) {
-  if (new TextEncoder().encode(source).length > maxBytes)
-    throw new Error("Input exceeds the 2 MB limit.");
-  if (source.includes("\0")) throw new Error("Remove null characters and save as UTF-8.");
   const schema = layout(source);
   if (!schema) return source;
-  const { columns, delimiter, currencies } = schema;
+  const { columns, currencies } = schema;
   const map = requested ?? schema.mapping;
   const constants = ["=invoice", "=payment", "=payout", "=bank"];
   for (const field of fields) {
     const key = map[field];
-    if ((field === "kind" && constants.includes(key)) || (field === "fee" && key === "=0")) continue;
-    if (!/^\d+$/.test(key) || !columns[Number(key)]) throw new Error(`Select a source for ${field}.`);
+    if ((field === "kind" && constants.includes(key)) || (field === "fee" && key === "=0"))
+      continue;
+    if (!/^\d+$/.test(key) || !columns[Number(key)])
+      throw new Error(`Select a source for ${field}.`);
     if (field === "amount" || field === "fee") {
       const label = columns[Number(key)]!;
       const tokens = normalize(label).split(/[^a-z]+/);
@@ -146,13 +207,18 @@ export function canonicalCsv(source: string, requested?: Mapping) {
   }
   if (new Set(fields.map((field) => map[field])).size !== fields.length)
     throw new Error("Choose a different source column for each field.");
-  const lines = source.replace(/(?:\r?\n)$/, "").split(/\r?\n/, 5002);
-  if (lines.length < 2 || lines.length > 5001) throw new Error("Use 1 to 5,000 data rows.");
+  const lines = "records" in schema ? [] : source.replace(/(?:\r?\n)$/, "").split(/\r?\n/, 5002);
+  const rowCount = "records" in schema ? schema.records.length : lines.length - 1;
+  if (rowCount < 1 || rowCount > 5000) throw new Error("Use 1 to 5,000 data rows.");
   const output = [header];
-  for (let i = 1; i < lines.length; i++) {
-    const row = i + 1;
-    if (lines[i]!.includes("\r")) throw new Error(`Row ${row} contains an unexpected carriage return.`);
-    const data = cells(lines[i]!, delimiter, row);
+  for (let i = 0; i < rowCount; i++) {
+    const row = i + 2;
+    const line = lines[i + 1] ?? "";
+    if (line.includes("\r")) throw new Error(`Row ${row} contains an unexpected carriage return.`);
+    const data =
+      "records" in schema
+        ? columns.map((column) => schema.records[i]!.get(column) ?? "")
+        : cells(line, schema.delimiter, row);
     if (data.length !== columns.length)
       throw new Error(`Row ${row} · Expected ${columns.length} columns, found ${data.length}.`);
     if (currencies.some((index) => data[index]!.toUpperCase() !== "INR"))
@@ -162,7 +228,8 @@ export function canonicalCsv(source: string, requested?: Mapping) {
       if (key.startsWith("=")) return key.slice(1);
       const text = data[Number(key)]!;
       if (text.includes(",")) throw new Error(`Row ${row} · Remove commas from ${field}.`);
-      if (field === "amount" || field === "fee") return money(text, map[`${field}Unit`], row, field);
+      if (field === "amount" || field === "fee")
+        return money(text, map[`${field}Unit`], row, field);
       return field === "kind" ? text.toLowerCase() : text;
     });
     output.push(values.join(","));

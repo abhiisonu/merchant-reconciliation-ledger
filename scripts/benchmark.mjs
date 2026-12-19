@@ -4,7 +4,7 @@ import { getTrialBalance, listJournalsCursor, runReconciliation } from "../packa
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
-  "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex";
+  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace";
 const BASE_URL = process.env.BENCH_URL ?? "http://127.0.0.1:8080";
 
 function percentile(sorted, p) {
@@ -27,6 +27,7 @@ async function benchHttp(name, concurrency, totalRequests, fn) {
       const t0 = performance.now();
       try {
         const r = await fn();
+        await r.arrayBuffer();
         if (r.ok) ok++;
         else err++;
       } catch {
@@ -64,12 +65,13 @@ async function main() {
   // Authenticate once for authenticated read benchmark
   const loginRes = await fetch(`${BASE_URL}/api/v1/login`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-ReconcileX-Client": "local" },
+    headers: { "Content-Type": "application/json", "X-RupeeTrace-Client": "local" },
     body: JSON.stringify({ login: "analyst", password: "synthetic-demo" }),
   });
   const cookie = loginRes.headers.get("set-cookie")?.split(";")[0] ?? "";
 
-  if (cookie) {
+  if (!loginRes.ok || !cookie) throw new Error("Benchmark login failed");
+  {
     results.push(
       await benchHttp("GET /api/v1/dashboard", 8, 120, () =>
         fetch(`${BASE_URL}/api/v1/dashboard`, { headers: { Cookie: cookie } }),
@@ -84,6 +86,7 @@ async function main() {
     );
   }
 
+  if (results.some(r => r.err > 0)) throw new Error(JSON.stringify(results));
   const pool = createPgPool(DATABASE_URL, 8);
   const t0 = performance.now();
   await withTransaction(pool, { tenant: "demo", actor: "bench" }, { write: true }, runReconciliation);

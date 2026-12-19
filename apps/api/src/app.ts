@@ -2,9 +2,10 @@ import {
   CircuitOpenError,
   getOrCreatePoolBreaker,
   getTxMetricsSnapshot,
-} from "@reconcilex/database";
+} from "@rupeetrace/database";
 import Fastify from "fastify";
 import type { Pool } from "pg";
+import { captureOperations } from "./operations.js";
 import { registerRateLimiter } from "./rateLimit.js";
 
 const LATENCY_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000] as const;
@@ -14,11 +15,22 @@ export function buildApp(
 ) {
   const dbBreaker = getOrCreatePoolBreaker(pool, 5, 15_000);
   const app = Fastify({
+    trustProxy: process.env.TRUST_PROXY === "true",
     logger: {
+      serializers: {
+        req(request) {
+          return { method: request.method, route: request.routeOptions?.url ?? "unmatched" };
+        },
+      },
       redact: [
         "req.headers.cookie",
         "req.headers.authorization",
         "body.password",
+        "body.currentPassword",
+        "body.newPassword",
+        "body.mfaCode",
+        "body.code",
+        "body.secret",
         "body.token",
       ],
     },
@@ -26,12 +38,33 @@ export function buildApp(
     bodyLimit: 2_500_000,
   });
 
+  captureOperations(app);
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof CircuitOpenError) {
+      return reply.code(503).send({ message: err.message });
+    }
+    const status = (err as { statusCode?: number })?.statusCode;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      return reply.code(status).send({ message: (err as Error).message });
+    }
+    reply.log.error({ err }, "Unhandled request error");
+    return reply.code(500).send({ message: "Internal server error" });
+  });
+
   registerRateLimiter(app, [
-    { prefix: "/api/v1/documents/recognize", capacity: 4, refillPerSec: 0.25 },
+    { prefix: "/api/v1/webhooks/gateway", capacity: 120, refillPerSec: 10 },
+    { prefix: "/api/v1/documents/recognize", capacity: 8, refillPerSec: 0.25 },
+    { prefix: "/api/v1/documents/recognize-async", capacity: 12, refillPerSec: 0.5 },
     { prefix: "/api/v1/invitations/redeem", capacity: 20, refillPerSec: 0.5 },
+    { prefix: "/api/v1/account-recovery", capacity: 20, refillPerSec: 0.5 },
+    { prefix: "/api/v1/identity/mfa", capacity: 12, refillPerSec: 0.25 },
+    { prefix: "/api/v1/identity/password", capacity: 8, refillPerSec: 0.25 },
+    { prefix: "/api/v1/identity/ownership", capacity: 8, refillPerSec: 0.25 },
+    { prefix: "/api/v1/identity/account", capacity: 8, refillPerSec: 0.25 },
     { prefix: "/api/v1/login", capacity: 30, refillPerSec: 0.5 },
-    { prefix: "/api/v1/import", capacity: 30, refillPerSec: 2 },
+    { prefix: "/api/v1/imports", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
+    { prefix: "/api/v1/reconciliation/run-async", capacity: 30, refillPerSec: 2 },
   ]);
 
   let requestsTotal = 0;
@@ -69,9 +102,17 @@ export function buildApp(
     reply.header("permissions-policy", "camera=(), microphone=(), geolocation=()");
     reply.header("cross-origin-opener-policy", "same-origin");
     reply.header("cross-origin-resource-policy", "same-origin");
+    if (
+      req.url.startsWith("/api/") ||
+      req.url.startsWith("/health/") ||
+      req.url.startsWith("/metrics") ||
+      req.url.startsWith("/?")
+    ) {
+      reply.header("x-robots-tag", "noindex, nofollow");
+    }
     reply.header(
       "content-security-policy",
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     );
     return payload;
   });
@@ -97,37 +138,37 @@ export function buildApp(
       dbBreaker.getState() === "CLOSED" ? 0 : dbBreaker.getState() === "HALF_OPEN" ? 1 : 2;
     const txSnap = getTxMetricsSnapshot();
     const lines = [
-      "# HELP reconcilex_http_requests_total Total HTTP requests handled",
-      "# TYPE reconcilex_http_requests_total counter",
-      `reconcilex_http_requests_total ${requestsTotal}`,
-      "# HELP reconcilex_http_errors_total Total HTTP 5xx responses",
-      "# TYPE reconcilex_http_errors_total counter",
-      `reconcilex_http_errors_total ${errorsTotal}`,
-      "# HELP reconcilex_http_request_duration_ms HTTP request latency distribution",
-      "# TYPE reconcilex_http_request_duration_ms histogram",
+      "# HELP rupeetrace_http_requests_total Total HTTP requests handled",
+      "# TYPE rupeetrace_http_requests_total counter",
+      `rupeetrace_http_requests_total ${requestsTotal}`,
+      "# HELP rupeetrace_http_errors_total Total HTTP 5xx responses",
+      "# TYPE rupeetrace_http_errors_total counter",
+      `rupeetrace_http_errors_total ${errorsTotal}`,
+      "# HELP rupeetrace_http_request_duration_ms HTTP request latency distribution",
+      "# TYPE rupeetrace_http_request_duration_ms histogram",
       ...LATENCY_BUCKETS_MS.map(
         (bound, idx) =>
-          `reconcilex_http_request_duration_ms_bucket{le="${bound}"} ${bucketCounts[idx]}`,
+          `rupeetrace_http_request_duration_ms_bucket{le="${bound}"} ${bucketCounts[idx]}`,
       ),
-      `reconcilex_http_request_duration_ms_bucket{le="+Inf"} ${bucketCounts[LATENCY_BUCKETS_MS.length]}`,
-      `reconcilex_http_request_duration_ms_sum ${durationSumMs.toFixed(3)}`,
-      `reconcilex_http_request_duration_ms_count ${durationCount}`,
-      "# HELP reconcilex_pg_pool_total PostgreSQL pool total connections",
-      "# TYPE reconcilex_pg_pool_total gauge",
-      `reconcilex_pg_pool_total ${pool.totalCount ?? 0}`,
-      "# HELP reconcilex_pg_pool_idle PostgreSQL pool idle connections",
-      "# TYPE reconcilex_pg_pool_idle gauge",
-      `reconcilex_pg_pool_idle ${pool.idleCount ?? 0}`,
-      "# HELP reconcilex_db_circuit_state Circuit breaker state (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
-      "# TYPE reconcilex_db_circuit_state gauge",
-      `reconcilex_db_circuit_state ${circuitNumeric}`,
-      "# HELP reconcilex_db_tx_retries_total Database transaction retries by SQLSTATE",
-      "# TYPE reconcilex_db_tx_retries_total counter",
-      `reconcilex_db_tx_retries_total{code="40P01"} ${txSnap.txRetriesTotal["40P01"] ?? 0}`,
-      `reconcilex_db_tx_retries_total{code="40001"} ${txSnap.txRetriesTotal["40001"] ?? 0}`,
-      "# HELP reconcilex_db_tx_failures_total Database transaction terminal failures",
-      "# TYPE reconcilex_db_tx_failures_total counter",
-      `reconcilex_db_tx_failures_total ${txSnap.txFailuresTotal}`,
+      `rupeetrace_http_request_duration_ms_bucket{le="+Inf"} ${bucketCounts[LATENCY_BUCKETS_MS.length]}`,
+      `rupeetrace_http_request_duration_ms_sum ${durationSumMs.toFixed(3)}`,
+      `rupeetrace_http_request_duration_ms_count ${durationCount}`,
+      "# HELP rupeetrace_pg_pool_total PostgreSQL pool total connections",
+      "# TYPE rupeetrace_pg_pool_total gauge",
+      `rupeetrace_pg_pool_total ${pool.totalCount ?? 0}`,
+      "# HELP rupeetrace_pg_pool_idle PostgreSQL pool idle connections",
+      "# TYPE rupeetrace_pg_pool_idle gauge",
+      `rupeetrace_pg_pool_idle ${pool.idleCount ?? 0}`,
+      "# HELP rupeetrace_db_circuit_state Circuit breaker state (0=CLOSED, 1=HALF_OPEN, 2=OPEN)",
+      "# TYPE rupeetrace_db_circuit_state gauge",
+      `rupeetrace_db_circuit_state ${circuitNumeric}`,
+      "# HELP rupeetrace_db_tx_retries_total Database transaction retries by SQLSTATE",
+      "# TYPE rupeetrace_db_tx_retries_total counter",
+      `rupeetrace_db_tx_retries_total{code="40P01"} ${txSnap.txRetriesTotal["40P01"] ?? 0}`,
+      `rupeetrace_db_tx_retries_total{code="40001"} ${txSnap.txRetriesTotal["40001"] ?? 0}`,
+      "# HELP rupeetrace_db_tx_failures_total Database transaction terminal failures",
+      "# TYPE rupeetrace_db_tx_failures_total counter",
+      `rupeetrace_db_tx_failures_total ${txSnap.txFailuresTotal}`,
     ];
     return lines.join("\n") + "\n";
   });

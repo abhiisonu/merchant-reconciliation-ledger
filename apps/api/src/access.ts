@@ -1,7 +1,6 @@
-import { ensureAccounts } from "@reconcilex/application";
-import { withTransaction } from "@reconcilex/database";
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
-import { promisify } from "node:util";
+import { ensureAccounts } from "@rupeetrace/application";
+import { withTransaction } from "@rupeetrace/database";
+import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -9,13 +8,17 @@ import {
   invitationRedemptionPath,
   registerInvitations,
 } from "./invitations.js";
-
-const derive = promisify(scrypt);
-async function passwordCredentials(password: string) {
-  const salt = randomBytes(24).toString("hex");
-  const digest = (await derive(password, salt, 64)) as Buffer;
-  return { salt, digest: digest.toString("hex") };
-}
+import { recoveryRedemptionPath, registerRecovery } from "./recovery.js";
+import {
+  registerIdentityLifecycle,
+  verifyAndConsumeMfa,
+} from "./identityLifecycle.js";
+import {
+  demoMembers,
+  demoPassword,
+  matchesPassword,
+  passwordCredentials,
+} from "./credentials.js";
 
 export type Member = { login: string; tenant: string; role: string };
 const context = new WeakMap<FastifyRequest, Member>();
@@ -56,14 +59,6 @@ export async function provision(
   );
 }
 
-const demoPassword = "synthetic-demo";
-const demoMembers = [
-  ["admin", "demo", "admin"],
-  ["analyst", "demo", "analyst"],
-  ["auditor", "demo", "auditor"],
-  ["other-analyst", "other-merchant", "analyst"],
-] as const;
-
 export async function configureDemo(pool: Pool, enabled: boolean) {
   const disabled = new Set<string>();
   if (enabled) {
@@ -82,9 +77,7 @@ export async function configureDemo(pool: Pool, enabled: boolean) {
     demoMembers.map(([login]) => login),
   ]);
   for (const row of rows) {
-    const hash = (await derive(demoPassword, row.salt, 64)) as Buffer;
-    if (timingSafeEqual(Buffer.from(row.digest, "hex"), hash))
-      disabled.add(row.login);
+    if (await matchesPassword(demoPassword, row)) disabled.add(row.login);
   }
   return disabled;
 }
@@ -105,7 +98,8 @@ export function registerAccess(
     if (
       req.method !== "GET" &&
       req.method !== "HEAD" &&
-      (req.headers["x-reconcilex-client"] !== "local" ||
+      pathname !== "/api/v1/webhooks/gateway" &&
+      (req.headers["x-rupeetrace-client"] !== "local" ||
         req.headers["sec-fetch-site"] === "cross-site")
     ) {
       return reply.code(403).send({ message: "Invalid origin" });
@@ -114,13 +108,16 @@ export function registerAccess(
     if (
       (req.method === "GET" && pathname === "/api/v1/login-options") ||
       pathname === "/api/v1/login" ||
-      (req.method === "POST" && pathname === invitationRedemptionPath)
+      pathname === "/api/v1/webhooks/gateway" ||
+      (req.method === "POST" &&
+        (pathname === invitationRedemptionPath ||
+          pathname === recoveryRedemptionPath))
     )
       return;
 
     const m = (
       await pool.query<Member>(
-        "SELECT m.login, m.tenant, m.role FROM sessions s JOIN members m USING(login) WHERE token = $1 AND expires_at > now()",
+        "SELECT m.login, m.tenant, m.role FROM sessions s JOIN members m USING(login) WHERE token = $1 AND expires_at > now() AND m.disabled_at IS NULL",
         [tokenHash(req)],
       )
     ).rows[0];
@@ -138,13 +135,19 @@ export function registerAccess(
       req.method !== "GET" &&
       req.method !== "HEAD" &&
       pathname !== "/api/v1/logout" &&
-      pathname !== "/api/v1/sessions/:id/revoke"
+      pathname !== "/api/v1/sessions/:id/revoke" &&
+      pathname !== "/api/v1/identity/password/change" &&
+      pathname !== "/api/v1/identity/mfa/setup" &&
+      pathname !== "/api/v1/identity/mfa/enable" &&
+      pathname !== "/api/v1/identity/mfa/disable"
     ) {
       return reply.code(403).send({ message: "Read-only account" });
     }
   });
 
   registerInvitations(app, pool, member, passwordCredentials);
+  registerRecovery(app, pool, member, disabled);
+  registerIdentityLifecycle(app, pool, member, tokenHash);
 
   app.get("/api/v1/login-options", async () => ({
     demo: process.env.DEMO_MODE === "true",
@@ -155,12 +158,13 @@ export function registerAccess(
       .object({
         login: z.string().regex(/^[\w-]{1,50}$/),
         password: z.string().min(1).max(200),
+        mfaCode: z.string().max(32).optional(),
       })
       .safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ message: "Invalid login payload" });
     }
-    const { login, password } = parsed.data;
+    const { login, password, mfaCode } = parsed.data;
 
     // Brute-force lockout gate (5 failures within window -> 10 min lockout)
     const lockout = (
@@ -186,25 +190,39 @@ export function registerAccess(
         tenant: string;
         salt: string;
         digest: string;
-      }>("SELECT login, tenant, salt, digest FROM members WHERE login = $1", [
+      }>("SELECT login, tenant, salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL", [
         login,
       ])
     ).rows[0];
 
-    const hash = (await derive(
-      password,
-      m?.salt || "missing-member",
-      64,
-    )) as Buffer;
+    const matched = await matchesPassword(password, m);
+    if (disabled.has(login))
+      return reply.code(401).send({ message: "Invalid login" });
 
-    if (
-      !m ||
-      disabled.has(login) ||
-      !timingSafeEqual(Buffer.from(m.digest, "hex"), hash)
-    ) {
-      // Count against the locked row so concurrent failures cannot overwrite one another.
-      const failure = await pool.query<{ locked_until: Date | null }>(
-        `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
+    const client = await pool.connect();
+    const secret = randomBytes(32).toString("hex");
+    try {
+      await client.query("BEGIN");
+      // Hold the same per-login lock as password reset until the session is committed.
+      await client.query(
+        "SELECT pg_advisory_xact_lock(9281734, hashtext($1))",
+        [login],
+      );
+      const current = (
+        await client.query<{ salt: string; digest: string }>(
+          "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
+          [login],
+        )
+      ).rows[0];
+      if (current?.salt !== m?.salt || current?.digest !== m?.digest) {
+        await client.query("ROLLBACK");
+        return reply.code(401).send({ message: "Invalid login" });
+      }
+
+      if (!matched) {
+        // Count against the locked row so concurrent failures cannot overwrite one another.
+        const failure = await client.query<{ locked_until: Date | null }>(
+          `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
          VALUES ($1, 1, now(), NULL)
          ON CONFLICT (login) DO UPDATE
          SET failed_attempts = CASE
@@ -218,31 +236,92 @@ export function registerAccess(
                THEN now() + interval '10 minutes' END
          WHERE auth_lockouts.locked_until IS NULL OR auth_lockouts.locked_until <= now()
          RETURNING locked_until`,
-        [login],
-      );
-      if (!failure.rows[0] || failure.rows[0].locked_until) {
-        reply.header("retry-after", "600");
-        return reply.code(423).send({
-          message:
-            "Too many failed login attempts; account locked for 10 minutes",
+          [login],
+        );
+        await client.query("COMMIT");
+        if (!failure.rows[0] || failure.rows[0].locked_until) {
+          reply.header("retry-after", "600");
+          return reply.code(423).send({
+            message:
+              "Too many failed login attempts; account locked for 10 minutes",
+          });
+        }
+        return reply.code(401).send({ message: "Invalid login" });
+      }
+      const lock = (
+        await client.query<{ retrySec: number }>(
+          `SELECT ceil(extract(epoch FROM locked_until - now()))::int AS "retrySec"
+         FROM auth_lockouts WHERE login = $1 AND locked_until > now()`,
+          [login],
+        )
+      ).rows[0];
+      if (lock) {
+        await client.query("ROLLBACK");
+        return reply
+          .header("retry-after", String(lock.retrySec))
+          .code(423)
+          .send({
+            message: `Account temporarily locked; retry in ${lock.retrySec}s`,
+          });
+      }
+      const mfa = await verifyAndConsumeMfa(client, login, mfaCode);
+      if (mfa.required && !mfa.verified) {
+        if (mfaCode) {
+          const failure = await client.query<{ locked_until: Date | null }>(
+            `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
+             VALUES ($1, 1, now(), NULL)
+             ON CONFLICT (login) DO UPDATE
+             SET failed_attempts = CASE
+                   WHEN auth_lockouts.locked_until IS NOT NULL
+                     OR auth_lockouts.last_failed_at <= now() - interval '10 minutes' THEN 1
+                   ELSE auth_lockouts.failed_attempts + 1 END,
+                 last_failed_at = now(),
+                 locked_until = CASE
+                   WHEN auth_lockouts.locked_until IS NULL AND auth_lockouts.failed_attempts >= 4
+                     AND auth_lockouts.last_failed_at > now() - interval '10 minutes'
+                   THEN now() + interval '10 minutes' END
+             WHERE auth_lockouts.locked_until IS NULL OR auth_lockouts.locked_until <= now()
+             RETURNING locked_until`,
+            [login],
+          );
+          await client.query("COMMIT");
+          if (!failure.rows[0] || failure.rows[0].locked_until) {
+            reply.header("retry-after", "600");
+            return reply.code(423).send({
+              message: "Too many failed login attempts; account locked for 10 minutes",
+            });
+          }
+        } else {
+          await client.query("ROLLBACK");
+        }
+        return reply.code(401).send({
+          message: mfaCode
+            ? "Invalid MFA or recovery code"
+            : "MFA verification code required",
+          mfaRequired: true,
         });
       }
-      return reply.code(401).send({ message: "Invalid login" });
+      await client.query("DELETE FROM auth_lockouts WHERE login = $1", [login]);
+      await client.query(
+        "INSERT INTO sessions (token,login,expires_at) VALUES($1, $2, now() + interval '8 hours')",
+        [createHash("sha256").update(secret).digest("hex"), login],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release();
     }
 
-    await pool.query("DELETE FROM auth_lockouts WHERE login = $1", [login]);
-    await withTransaction(
-      pool,
-      { tenant: m.tenant, actor: login, traceId: req.id },
-      { write: true },
-      ensureAccounts,
-    );
-
-    const secret = randomBytes(32).toString("hex");
-    await pool.query(
-      "INSERT INTO sessions (token,login,expires_at) VALUES($1, $2, now() + interval '8 hours')",
-      [createHash("sha256").update(secret).digest("hex"), login],
-    );
+    if (m) {
+      await withTransaction(
+        pool,
+        { tenant: m.tenant, actor: login, traceId: req.id },
+        { write: true },
+        ensureAccounts,
+      );
+    }
 
     reply.header(
       "set-cookie",

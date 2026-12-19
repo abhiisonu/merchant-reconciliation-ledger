@@ -6,7 +6,7 @@ GRANT USAGE ON SCHEMA public TO merchant_api, merchant_worker;
 
 -- withTransaction switches into this role after BEGIN. Do not inherit
 -- workspace privileges in the connection's default, tenant-less context.
-GRANT reconcilex_workspace TO merchant_api, merchant_worker
+GRANT rupeetrace_workspace TO merchant_api, merchant_worker
   WITH INHERIT FALSE, SET TRUE;
 
 GRANT SELECT, INSERT ON members TO merchant_api;
@@ -17,8 +17,8 @@ GRANT SELECT ON worker_heartbeats TO merchant_api;
 
 -- Polling runs outside a tenant transaction. The worker can claim jobs
 -- and mark delivery, but cannot change the merchant, payload or topic.
-ALTER POLICY tenant_scope ON background_jobs TO reconcilex_workspace;
-ALTER POLICY tenant_scope ON outbox_events TO reconcilex_workspace;
+ALTER POLICY tenant_scope ON background_jobs TO rupeetrace_workspace;
+ALTER POLICY tenant_scope ON outbox_events TO rupeetrace_workspace;
 CREATE POLICY worker_jobs ON background_jobs TO merchant_worker
   USING (true) WITH CHECK (true);
 CREATE POLICY worker_outbox ON outbox_events TO merchant_worker
@@ -32,7 +32,7 @@ GRANT SELECT, INSERT, UPDATE ON worker_heartbeats TO merchant_worker;
 
 -- Even an unqualified cleanup DELETE is restricted to expired records.
 -- The worker only needs each timestamp for its WHERE expression.
-ALTER POLICY tenant_scope ON idempotency_keys TO reconcilex_workspace;
+ALTER POLICY tenant_scope ON idempotency_keys TO rupeetrace_workspace;
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth_lockouts ENABLE ROW LEVEL SECURITY;
 CREATE POLICY api_sessions ON sessions TO merchant_api USING (true) WITH CHECK (true);

@@ -2,15 +2,15 @@ services:
   db:
     image: postgres:17.9
     environment:
-      POSTGRES_USER: reconcilex
+      POSTGRES_USER: rupeetrace
       POSTGRES_PASSWORD: local-synthetic-only
-      POSTGRES_DB: reconcilex
+      POSTGRES_DB: rupeetrace
     ports:
       - "127.0.0.1:${RX_DB_PORT:-55432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U reconcilex -d reconcilex"]
+      test: ["CMD-SHELL", "pg_isready -U rupeetrace -d rupeetrace"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -19,7 +19,7 @@ services:
     profiles: [demo]
     build: .
     environment:
-      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+      DATABASE_URL: postgres://rupeetrace:local-synthetic-only@db/rupeetrace
     command: ["node", "apps/api/dist/migrate.js"]
     security_opt:
       - no-new-privileges:true
@@ -27,12 +27,37 @@ services:
       db:
         condition: service_healthy
 
+  redis:
+    profiles: [demo]
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  ocr:
+    profiles: [demo]
+    build: ./services/ocr
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7070/recognize').then(r=>process.exit(r.status===404?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   app:
     profiles: [demo]
     build: .
     environment:
-      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+      DATABASE_URL: postgres://rupeetrace:local-synthetic-only@db/rupeetrace
+      REDIS_URL: redis://redis:6379
       DEMO_MODE: "true"
+      DOCUMENT_OCR_URL: http://ocr:7070/recognize
     ports:
       - "127.0.0.1:${RX_PORT:-8080}:3001"
     security_opt:
@@ -45,12 +70,17 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      ocr:
+        condition: service_healthy
 
   worker:
     profiles: [demo]
     build: .
     environment:
-      DATABASE_URL: postgres://reconcilex:local-synthetic-only@db/reconcilex
+      DATABASE_URL: postgres://rupeetrace:local-synthetic-only@db/rupeetrace
+      DOCUMENT_OCR_URL: http://ocr:7070/recognize
       WORKER_CONCURRENCY: "4"
     command: ["node", "apps/worker/dist/worker.js"]
     security_opt:

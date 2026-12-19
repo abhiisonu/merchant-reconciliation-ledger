@@ -39,15 +39,12 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="balance-chart" role="group" aria-label="Net balances by account"
         style={{
-          border: "1px solid var(--border)",
-          borderRadius: 10,
-          padding: "12px 14px",
           display: "flex",
           flexDirection: "column",
-          gap: 6,
+          gap: 4,
         }}
       >
         <div
@@ -55,11 +52,11 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
             display: "grid",
             gridTemplateColumns: "var(--balance-columns)",
             gap: 12,
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: 600,
             color: "var(--text-subtle)",
-            textTransform: "uppercase",
-            letterSpacing: "0.04em",
+
+
             paddingBottom: 6,
             borderBottom: "1px solid var(--border)",
           }}
@@ -79,7 +76,9 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
           return (
             <div
               key={r.code}
+              role="group"
               tabIndex={0}
+              aria-label={`${r.code} ${r.account}: ${formatInr(String(abs))} ${r.net === 0n ? "" : r.debit > 0n ? "DR" : "CR"}`}
               title={r.account}
               onFocus={() => setHoveredCode(r.code)}
               onBlur={() => setHoveredCode(null)}
@@ -107,9 +106,9 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
                       style={{
                         height: 8,
                         width: `${widthPct}%`,
-                        borderRadius: "999px 0 0 999px",
-                        background: "var(--text)",
-                        opacity: active ? 1 : 0.82,
+                        borderRadius: "4px 0 0 4px",
+                        background: "var(--bar-debit)",
+                        opacity: active ? 1 : 0.85,
                       }}
                     />
                   )}
@@ -121,18 +120,18 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
                       style={{
                         height: 8,
                         width: `${widthPct}%`,
-                        borderRadius: "0 999px 999px 0",
-                        background: "var(--info)",
-                        opacity: active ? 1 : 0.85,
+                        borderRadius: "0 4px 4px 0",
+                        background: "var(--bar-credit)",
+                        opacity: active ? 1 : 0.88,
                       }}
                     />
                   )}
                 </div>
               </div>
 
-              <div style={{ textAlign: "right", fontSize: 13 }} className="mono">
+              <div style={{ textAlign: "right", fontSize: 14 }} className="mono">
                 {formatInr(String(abs))}{" "}
-                <span style={{ color: "var(--text-subtle)", fontSize: 11.5 }}>
+                <span style={{ color: "var(--text-muted)", fontSize: 12.5 }}>
                   {r.net === 0n ? "" : r.debit > 0n ? "DR" : "CR"}
                 </span>
               </div>
@@ -160,7 +159,7 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
             <span className={totalDebit === totalCredit ? "badge badge-success" : "badge badge-danger"}>
               {totalDebit === totalCredit ? "Balanced" : "Out of balance"}
             </span>
-            <span className="mono">Σ DR {formatInr(String(totalDebit))} {totalDebit === totalCredit ? "=" : "≠"} Σ CR {formatInr(String(totalCredit))}</span>
+            <span className="mono">Debits {formatInr(String(totalDebit))} {totalDebit === totalCredit ? "=" : "≠"} Credits {formatInr(String(totalCredit))}</span>
           </>
         )}
       </div>

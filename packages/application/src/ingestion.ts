@@ -1,9 +1,9 @@
 import { lockReconciliation } from "./reconcile.js";
 import { createHash } from "node:crypto";
-import type { ImportBatchDto, ImportCsvRequest } from "@reconcilex/contracts";
-import { parseCsvDocument } from "@reconcilex/domain";
+import type { ImportBatchDto, ImportCsvRequest } from "@rupeetrace/contracts";
+import { parseCsvDocument } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
-import { ConflictError, ValidationError } from "./errors.js";
+import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
 import { emitOutboxEvent } from "./jobs.js";
 
 export function previewCsv(csv: string) {
@@ -262,10 +262,99 @@ export async function listImportBatches(
     insertedRows: r.inserted_rows,
     duplicateRows: r.duplicate_rows,
     errorRows: r.error_rows,
-    status: r.error_rows > 0 ? "completed_with_errors" : r.status,
+    status: r.status === "rolled_back" ? "rolled_back" : r.error_rows > 0 ? "completed_with_errors" : r.status,
     actor: r.actor,
     createdAt: r.created_at.toISOString(),
   }));
+}
+
+export async function rollbackImportBatch(
+  client: PoolClient,
+  batchId: string,
+): Promise<{ rolledBack: true; batchId: string; compensatedCount: number }> {
+  await lockReconciliation(client);
+  const batchRes = await client.query<{ file_hash: string; status: string; inserted_rows: number }>(
+    `SELECT file_hash, status, inserted_rows FROM import_batches WHERE id = $1::uuid FOR UPDATE`,
+    [batchId],
+  );
+  const batch = batchRes.rows[0];
+  if (!batch) throw new NotFoundError("Import batch not found");
+  if (batch.status === "rolled_back") {
+    throw new ConflictError("Import batch has already been rolled back");
+  }
+  if (batch.status === "failed") {
+    throw new ConflictError("Failed batches have no committed evidence to roll back");
+  }
+
+  const candidates =
+    Number(batch.inserted_rows ?? 0) <= 0
+      ? { rows: [] as Array<{ kind: string; external_id: string }> }
+      : await client.query<{ kind: string; external_id: string }>(
+          `SELECT e.kind, e.external_id
+           FROM evidence e
+           WHERE e.file_hash = $1
+             AND NOT EXISTS (
+               SELECT 1 FROM rolled_back_evidence r
+               WHERE r.kind = e.kind AND r.external_id = e.external_id
+             )`,
+          [batch.file_hash],
+        );
+
+  const keys = candidates.rows.map((r) => `${r.kind}/${r.external_id}`);
+  if (keys.length > 0) {
+    const extIds = candidates.rows.map((r) => r.external_id);
+    const postedCheck = await client.query<{ conflict: string }>(
+      `SELECT key AS conflict FROM match_proposals
+       WHERE status = 'approved' AND evidence ?| $1::text[]
+       UNION ALL
+       SELECT external_id FROM invoices WHERE external_id = ANY($2::text[]) AND (allocated_paise > 0 OR journal_id IS NOT NULL)
+       UNION ALL
+       SELECT external_id FROM payments WHERE external_id = ANY($2::text[]) AND (allocated_paise > 0 OR returned_paise > 0 OR journal_id IS NOT NULL)
+       UNION ALL
+       SELECT payout_external_id FROM settlements WHERE payout_external_id = ANY($2::text[]) OR bank_external_id = ANY($2::text[])
+       LIMIT 1`,
+      [keys, extIds],
+    );
+    if (postedCheck.rowCount && postedCheck.rowCount > 0) {
+      throw new ConflictError(
+        `Cannot roll back batch: record '${postedCheck.rows[0]!.conflict}' already has posted ledger or subledger activity`,
+      );
+    }
+
+    await client.query(
+      `INSERT INTO rolled_back_evidence (kind, external_id, batch_id)
+       SELECT k, eid, $3::uuid
+       FROM UNNEST($1::text[], $2::text[]) AS u(k, eid)
+       ON CONFLICT (tenant, kind, external_id) DO NOTHING`,
+      [
+        candidates.rows.map((r) => r.kind),
+        candidates.rows.map((r) => r.external_id),
+        batchId,
+      ],
+    );
+
+    await client.query(
+      `UPDATE match_proposals
+       SET status = 'stale', updated_at = now()
+       WHERE status = 'pending' AND evidence ?| $1::text[]`,
+      [keys],
+    );
+  }
+
+  await client.query(
+    `UPDATE import_batches SET status = 'rolled_back' WHERE id = $1::uuid`,
+    [batchId],
+  );
+  await client.query(
+    `INSERT INTO audit_events (action, entity_type, entity_id, detail)
+     VALUES ('import.rolled_back', 'import_batch', $1, $2)`,
+    [batchId, JSON.stringify({ compensatedCount: keys.length, keys: keys.slice(0, 50) })],
+  );
+  await emitOutboxEvent(client, "ingestion.batch.rolled_back", "import_batch", batchId, {
+    compensatedCount: keys.length,
+  });
+
+  return { rolledBack: true, batchId, compensatedCount: keys.length };
 }
 
 export async function listImportErrors(client: PoolClient, batchId: string) {
@@ -298,7 +387,34 @@ function escapeCsvTextCell(raw: string): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-export async function exportLedgerCsv(client: PoolClient): Promise<string> {
+export interface LedgerCsvBatch {
+  chunk: string;
+  lastJournalId: string | null;
+  hasMore: boolean;
+}
+
+/**
+ * Keyset-paginated CSV batch builder: fetches at most `limit` journals per round-trip
+ * so multi-million-row ledger exports stream in O(limit) memory without hitting statement timeouts.
+ */
+export async function fetchLedgerCsvBatch(
+  client: PoolClient,
+  beforeJournalId: string | null,
+  limit = 1000,
+): Promise<LedgerCsvBatch> {
+  const safeLimit = Math.max(1, Math.min(5000, Math.trunc(limit)));
+  const journalIdsRes = await client.query<{ id: string }>(
+    beforeJournalId === null
+      ? `SELECT id::text FROM journals ORDER BY journals.id DESC LIMIT $1`
+      : `SELECT id::text FROM journals WHERE id < $1::bigint ORDER BY journals.id DESC LIMIT $2`,
+    beforeJournalId === null ? [safeLimit + 1] : [beforeJournalId, safeLimit + 1],
+  );
+  const hasMore = journalIdsRes.rows.length > safeLimit;
+  const pageIds = journalIdsRes.rows.slice(0, safeLimit).map((r) => r.id);
+  if (pageIds.length === 0) {
+    return { chunk: "", lastJournalId: null, hasMore: false };
+  }
+
   const res = await client.query<{
     journal_id: string;
     source: string;
@@ -311,13 +427,31 @@ export async function exportLedgerCsv(client: PoolClient): Promise<string> {
             j.booked_on::text, p.account, p.amount::text
      FROM journals j
      JOIN postings p ON p.journal_id = j.id
+     WHERE j.id = ANY($1::bigint[])
      ORDER BY j.id DESC, p.account ASC`,
+    [pageIds],
   );
-  const lines = ["journal_id,source,event_type,booked_on,account,amount_paise"];
+  const lines: string[] = [];
   for (const r of res.rows) {
     lines.push(
       `${r.journal_id},${escapeCsvTextCell(r.source)},${escapeCsvTextCell(r.event_type)},${r.booked_on},${escapeCsvTextCell(r.account)},${r.amount}`,
     );
   }
-  return lines.join("\n");
+  return {
+    chunk: lines.join("\n") + (lines.length > 0 ? "\n" : ""),
+    lastJournalId: pageIds[pageIds.length - 1]!,
+    hasMore,
+  };
+}
+
+export async function exportLedgerCsv(client: PoolClient): Promise<string> {
+  const parts = ["journal_id,source,event_type,booked_on,account,amount_paise\n"];
+  let cursor: string | null = null;
+  while (true) {
+    const batch = await fetchLedgerCsvBatch(client, cursor, 1000);
+    if (batch.chunk) parts.push(batch.chunk);
+    if (!batch.hasMore || !batch.lastJournalId) break;
+    cursor = batch.lastJournalId;
+  }
+  return parts.join("").trimEnd();
 }

@@ -27,7 +27,10 @@ export function Modal({
     <dialog
       ref={dialogRef}
       className="modal-backdrop"
-      onCancel={onClose}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
       aria-modal="true"
       aria-label={label}
       onClick={onClose}

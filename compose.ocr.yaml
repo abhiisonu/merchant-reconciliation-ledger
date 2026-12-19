@@ -6,6 +6,8 @@ services:
     cpus: 1
     pids_limit: 32
     read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -13,6 +15,8 @@ services:
   app:
     environment:
       DOCUMENT_OCR_URL: http://ocr:7070/recognize
+    networks: [default, document]
+  worker:
     networks: [default, document]
 networks:
   document:

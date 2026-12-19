@@ -115,7 +115,7 @@ BEGIN
       WITH CHECK (tenant = current_setting('app.tenant'));
   END IF;
 END $$;
-GRANT SELECT, INSERT, UPDATE ON outbox_events TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON outbox_events TO rupeetrace_workspace;
 CREATE INDEX IF NOT EXISTS outbox_events_pending_idx
   ON outbox_events (next_attempt_at, created_at)
   WHERE status = 'pending';
@@ -141,7 +141,7 @@ BEGIN
       WITH CHECK (tenant = current_setting('app.tenant'));
   END IF;
 END $$;
-GRANT SELECT, INSERT ON merkle_checkpoints TO reconcilex_workspace;
+GRANT SELECT, INSERT ON merkle_checkpoints TO rupeetrace_workspace;
 CREATE INDEX IF NOT EXISTS merkle_checkpoints_tenant_idx
   ON merkle_checkpoints (tenant, created_at DESC);
 

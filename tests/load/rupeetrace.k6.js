@@ -25,7 +25,7 @@ export function setup() {
     {
       headers: {
         "Content-Type": "application/json",
-        "X-ReconcileX-Client": "local",
+        "X-RupeeTrace-Client": "local",
       },
     },
   );

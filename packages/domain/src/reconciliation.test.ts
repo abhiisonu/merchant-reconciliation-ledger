@@ -111,6 +111,32 @@ describe("runDeterministicReconciliation", () => {
     const batchProp = batchRes.proposals.find((p) => p.ruleId === "RX-SETTLE-BATCH-SUBSET");
     expect(batchProp).toBeDefined();
     expect(batchProp?.evidence).toEqual(["bank/NEFT-BATCH-1", "payout/SET-A", "payout/SET-B"]);
+
+    const alternate = [
+      ...rows,
+      { ...rows[1]!, id: "p3", externalId: "PAY-C", amountPaise: "150000" },
+      { ...rows[3]!, id: "s3", externalId: "SET-C", reference: "PAY-C", amountPaise: "150000", feePaise: "3000" },
+      { ...rows[4]!, id: "b2", externalId: "NEFT-BATCH-2", amountPaise: "245000" },
+    ];
+    // 147000 can be either A+B or C, so A+C for 245000 cannot safely use A.
+    const conflict = runDeterministicReconciliation(alternate, new Map([...decided, ["book/p3", "approved"]]));
+    expect(conflict.exceptions.filter((e) => e.category === "ambiguous_bank_settlement")).toHaveLength(2);
+
+    const singletons = [rows[0]!, rows[2]!,
+      ...["b1", "b2"].map((id) => ({ ...rows[4]!, id, externalId: id, amountPaise: "98000" })),
+    ];
+    const manual = runDeterministicReconciliation(singletons, decided);
+    expect(manual.proposals).toEqual([]);
+    expect(manual.exceptions.filter((e) => e.category === "unmatched_bank")).toHaveLength(2);
+
+    // Each credit in isolation is a unique match, but both claim the same receipts.
+    const competing = [...rows, { ...rows[4]!, id: "b2", externalId: "NEFT-BATCH-2" }];
+    for (const sequence of [competing, [...competing].reverse()]) {
+      const result = runDeterministicReconciliation(sequence, decided);
+      expect(result.proposals.filter((p) => p.key.startsWith("settle-batch/"))).toEqual([]);
+      expect(result.exceptions.filter((e) => e.category === "ambiguous_bank_settlement")
+        .map((e) => e.record).sort()).toEqual(["NEFT-BATCH-1", "NEFT-BATCH-2"]);
+    }
   });
 });
 
@@ -122,4 +148,34 @@ it("preserves mixed-case payment and payout IDs across settlement links", () => 
     "bank,Credit-z,Set-y,2026-12-03,880,0",
   ].join("\n"));
   expect(validRows.map(row=>row.reference)).toEqual(["ORDER-B","Pay-x","Set-y"]);
+});
+
+it("settles payouts for already-allocated payments using grossAmountPaise", () => {
+  const rows: EvidenceRecord[] = [
+    { id: "p1", kind: "payment", externalId: "PAY-1", reference: "ORD-1", businessDate: "2026-12-01", amountPaise: "0", grossAmountPaise: "10000", feePaise: "0" },
+    { id: "po1", kind: "payout", externalId: "PO-1", reference: "PAY-1", businessDate: "2026-12-02", amountPaise: "10000", feePaise: "200" },
+    { id: "b1", kind: "bank", externalId: "BNK-1", reference: "PO-1", businessDate: "2026-12-03", amountPaise: "9800", feePaise: "0" },
+  ];
+  const decided = new Map([["book/p1", "approved"]]);
+  const res = runDeterministicReconciliation(rows, decided);
+  expect(res.exceptions).toHaveLength(0);
+  expect(res.proposals.map((p) => p.key)).toEqual(["settle/po1"]);
+});
+
+it("excludes date-inverted payments from M:N Edmonds-Karp allocation", () => {
+  const rows: EvidenceRecord[] = [
+    { id: "i1", kind: "invoice", externalId: "INV-1", reference: "REF-1", businessDate: "2026-12-01", amountPaise: "1000", feePaise: "0" },
+    { id: "p1", kind: "payment", externalId: "PAY-1", reference: "REF-1", businessDate: "2026-12-02", amountPaise: "1000", feePaise: "0" },
+    { id: "i2", kind: "invoice", externalId: "INV-2", reference: "REF-1", businessDate: "2026-12-10", amountPaise: "2000", feePaise: "0" },
+    { id: "p2", kind: "payment", externalId: "PAY-2", reference: "REF-1", businessDate: "2026-12-11", amountPaise: "2000", feePaise: "0" },
+  ];
+  const decided = new Map([
+    ["book/i1", "approved"],
+    ["book/p1", "approved"],
+    ["book/i2", "approved"],
+    ["book/p2", "approved"],
+  ]);
+  const res = runDeterministicReconciliation(rows, decided);
+  expect(res.exceptions.some((e) => e.record === "PAY-1" && e.category === "date_inversion")).toBe(true);
+  expect(res.proposals.some((p) => p.key.startsWith("allocate-flow/p1/"))).toBe(false);
 });

@@ -1,19 +1,39 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../lib/api.js";
 import { Modal } from "./Modal.js";
 
 type Role = "analyst" | "auditor";
+interface InviteRow {
+  id: string;
+  role: Role;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  redeemedBy: string | null;
+  redeemedAt: string | null;
+}
 
 export function InvitePanel() {
+  const qc = useQueryClient();
   const [role, setRole] = useState<Role>("analyst");
   const [copied, setCopied] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const list = useQuery({
+    queryKey: ["invitations"],
+    queryFn: ({ signal }) => apiFetch<InviteRow[]>("invitations", { signal }),
+  });
   const invite = useMutation({
     mutationFn: () =>
       apiFetch<{ token: string; role: Role; expiresAt: string }>(
         "invitations",
         { body: { role } },
       ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["invitations"] }),
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => apiFetch(`invitations/${id}/revoke`, { method: "POST" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["invitations"] }),
   });
   return (
     <section className="card" aria-label="Team invitations">
@@ -80,6 +100,40 @@ export function InvitePanel() {
         </>
       )}
       {invite.isError && <p role="alert">{invite.error.message}</p>}
+      {list.isLoading && <p style={{ fontSize: 13, color: "var(--text-subtle)", marginTop: 10 }}>Loading workspace invitations…</p>}
+      {list.isError && <p role="alert">{list.error.message}</p>}
+      {!!list.data?.length && (
+        <div style={{ marginTop: 12 }}>
+          {(showAll ? list.data : list.data.slice(0, 8)).map((inv) => (
+            <div key={inv.id} className="hairline-row">
+              <div>
+                <span className="mono">{inv.id}</span> · <strong>{inv.role}</strong>{" "}
+                <span style={{ fontSize: 12.5, color: "var(--text-subtle)" }}>
+                  {inv.redeemedBy
+                    ? `Redeemed by ${inv.redeemedBy}`
+                    : `Expires ${new Date(inv.expiresAt).toLocaleString()}`}
+                </span>
+              </div>
+              {!inv.redeemedAt && (
+                <button
+                  className="btn btn-sm"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(inv.id)}
+                >
+                  Revoke
+                </button>
+              )}
+            </div>
+          ))}
+          {list.data.length > 8 && (
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={() => setShowAll((s) => !s)}>
+                {showAll ? "Show recent 8" : `Show all (${list.data.length})`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -102,7 +156,7 @@ export function JoinWorkspace({
     onSuccess: (data) => done(data.login),
   });
   return (
-    <Modal open label="Join a workspace" onClose={close}>
+    <Modal open label="Join a workspace" onClose={() => { if (!join.isPending) close(); }}>
       <form
         onSubmit={(e) => {
           e.preventDefault();

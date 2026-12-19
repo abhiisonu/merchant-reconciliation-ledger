@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateKeys } from "../lib/queryKeys";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
 
 interface Account {
   id: string;
@@ -31,7 +32,7 @@ export default function AccountsView({
     normalBalance: "debit",
   });
 
-  const { data = [], isLoading } = useQuery({
+  const { data = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["accounts"],
     queryFn: ({ signal }) => apiFetch<Account[]>("accounts", { signal }),
   });
@@ -40,10 +41,10 @@ export default function AccountsView({
     mutationFn: () =>
       apiFetch("accounts", {
         body: form,
-        idempotencyKey: `acc-${form.code}-${form.name}`,
+        idempotencyKey: makeIdempotencyKey("acc", form.code, form.name),
       }),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void invalidateKeys(qc, ["accounts", "dashboard"]);
       setShowCreate(false);
       setForm({ code: "", name: "", accountType: "expense", normalBalance: "debit" });
       onNotify("Account added to Chart of Accounts");
@@ -55,9 +56,9 @@ export default function AccountsView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Chart of Accounts</h2>
+          <h2 className="page-title">Chart of accounts</h2>
           <span className="page-sub">
-            Organization-owned ledger accounts enforced by PostgreSQL
+            Review account types, normal balances and current positions.
           </span>
         </div>
         {!readOnly && (
@@ -67,21 +68,21 @@ export default function AccountsView({
         )}
       </div>
 
-      {isLoading ? (
-        <div className="card">Loading accounts…</div>
-      ) : (
-        <VirtualTable
-          data={data}
-          columns={[
-            { key: "code", header: "Code", width: "100px", render: (r) => <span className="mono">{r.code}</span> },
-            { key: "name", header: "Account Name", width: "minmax(180px, 1fr)", render: (r) => r.name },
-            { key: "type", header: "Type", width: "110px", render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
-            { key: "norm", header: "Normal", width: "90px", render: (r) => r.normalBalance },
-            { key: "sys", header: "Scope", width: "90px", render: (r) => (r.isSystem ? "System" : "Custom") },
-            { key: "bal", header: "Net Balance", width: "150px", align: "right", render: (r) => <span className="mono">{formatInr(r.balancePaise)}</span> },
-          ]}
-        />
-      )}
+      <VirtualTable
+        data={data}
+        loading={isLoading}
+        errorMessage={isError ? "Could not load accounts." : undefined}
+        onRetry={() => void refetch()}
+        getRowKey={(r) => r.id}
+        columns={[
+          { key: "code", header: "Code", width: "100px", sortValue: (r) => r.code, render: (r) => <span className="mono">{r.code}</span> },
+          { key: "name", header: "Account Name", width: "minmax(180px, 1fr)", sortValue: (r) => r.name, render: (r) => r.name },
+          { key: "type", header: "Type", width: "110px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+          { key: "norm", header: "Normal", width: "90px", render: (r) => r.normalBalance },
+          { key: "sys", header: "Scope", width: "90px", render: (r) => (r.isSystem ? "System" : "Custom") },
+          { key: "bal", header: "Net Balance", width: "150px", align: "right", sortValue: (r) => BigInt(r.balancePaise), render: (r) => <span className="mono">{formatInr(r.balancePaise)}</span> },
+        ]}
+      />
 
       <Modal
         open={showCreate}
@@ -118,10 +119,14 @@ export default function AccountsView({
           </label>
         </div>
         <div className="row-gap">
-          <button className="btn btn-primary" disabled={createMut.isPending} onClick={() => createMut.mutate()}>
+          <button
+            className="btn btn-primary"
+            disabled={createMut.isPending || !form.code.trim() || !form.name.trim()}
+            onClick={() => createMut.mutate()}
+          >
             Create Account
           </button>
-          <button className="btn" onClick={() => setShowCreate(false)}>Cancel</button>
+          <button className="btn" disabled={createMut.isPending} onClick={() => setShowCreate(false)}>Cancel</button>
         </div>
       </Modal>
     </>

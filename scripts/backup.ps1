@@ -1,5 +1,5 @@
 param(
-  [string]$OutFile = ".\backups\reconcilex-$(Get-Date -Format 'yyyyMMdd-HHmmss').dump"
+  [string]$OutFile = ".\backups\rupeetrace-$(Get-Date -Format 'yyyyMMdd-HHmmss').dump"
 )
 $ErrorActionPreference = 'Stop'
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
@@ -10,7 +10,7 @@ $partial = "$destination.$([guid]::NewGuid()).tmp"
 $dump = New-Object System.Diagnostics.Process
 $dump.StartInfo.FileName = 'docker'
 $dump.StartInfo.WorkingDirectory = Split-Path $PSScriptRoot
-$dump.StartInfo.Arguments = 'compose exec -T db pg_dump -U reconcilex -d reconcilex --format=custom'
+$dump.StartInfo.Arguments = 'compose exec -T db pg_dump -U rupeetrace -d rupeetrace --format=custom'
 $dump.StartInfo.UseShellExecute = $false
 $dump.StartInfo.RedirectStandardOutput = $true
 try {

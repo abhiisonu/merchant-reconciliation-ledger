@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
-import { runReconciliation, verifyIntegrity } from "@reconcilex/application";
-import { createPgPool, withTransaction } from "@reconcilex/database";
+import { runReconciliation, verifyIntegrity } from "@rupeetrace/application";
+import { createPgPool, withTransaction } from "@rupeetrace/database";
 import { z } from "zod";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
+  DOCUMENT_OCR_URL: z.string().url().optional(),
   WORKER_POLL_MS: z.coerce.number().int().min(200).max(30000).default(1000),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
 });
@@ -32,6 +33,7 @@ async function pruneExpiredState(): Promise<void> {
 }
 
 interface ClaimedJob {
+  locked_by: string;
   id: string;
   tenant: string;
   job_type: string;
@@ -41,12 +43,21 @@ interface ClaimedJob {
 }
 
 async function recoverStaleLocks(): Promise<number> {
+  const dead = await pool.query(
+    `UPDATE background_jobs
+     SET status = 'dead_letter',
+         last_error = COALESCE(last_error, 'Stale worker lock expired after max attempts'),
+         locked_at = NULL,
+         locked_by = NULL,
+         updated_at = now()
+     WHERE status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts >= max_attempts`,
+  );
   const res = await pool.query(
     `UPDATE background_jobs
      SET status = 'queued', locked_at = NULL, locked_by = NULL, updated_at = now()
-     WHERE status = 'running' AND locked_at < now() - interval '2 minutes'`,
+     WHERE status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts < max_attempts`,
   );
-  return res.rowCount ?? 0;
+  return (dead.rowCount ?? 0) + (res.rowCount ?? 0);
 }
 
 async function upsertHeartbeat(): Promise<void> {
@@ -149,8 +160,8 @@ async function claimNextJob(): Promise<ClaimedJob | null> {
            updated_at = now()
        FROM next_job
        WHERE j.id = next_job.id
-       RETURNING j.id::text, j.tenant, j.job_type, j.payload, j.attempts, j.max_attempts`,
-      [workerId],
+       RETURNING j.id::text, j.tenant, j.job_type, j.payload, j.attempts, j.max_attempts, j.locked_by`,
+      [workerId + ":" + randomUUID()],
     );
     await client.query("COMMIT");
     return res.rows[0] ?? null;
@@ -166,38 +177,78 @@ async function processJob(job: ClaimedJob): Promise<void> {
   const leaseExtender = setInterval(() => {
     void pool
       .query(
-        `UPDATE background_jobs SET locked_at = now() WHERE id = $1::uuid AND status = 'running'`,
-        [job.id],
+        `UPDATE background_jobs SET locked_at = now() WHERE id = $1::uuid AND status = 'running' AND locked_by = $2`,
+        [job.id, job.locked_by],
       )
       .catch(() => {});
   }, 20_000);
 
   try {
-    const result = await withTransaction(
-      pool,
-      {
-        tenant: job.tenant,
-        actor: `worker:${workerId}`,
-        traceId: typeof job.payload?.traceId === "string" ? job.payload.traceId : "",
-      },
-      { write: true, maxRetries: 3 },
-      async (client) => {
-        if (job.job_type === "reconciliation.run") {
-          return await runReconciliation(client);
-        }
-        if (job.job_type === "integrity.verify") {
-          return await verifyIntegrity(client);
-        }
-        throw new Error(`Unknown job type: ${job.job_type}`);
-      },
-    );
+    const complete = async (db: Pick<typeof pool, "query">, result: unknown) => {
+      const updated = await db.query(
+        `UPDATE background_jobs
+         SET status = 'completed', result = $2::jsonb, last_error = NULL,
+             locked_at = NULL, locked_by = NULL, updated_at = now()
+         WHERE id = $1::uuid AND status = 'running' AND locked_by = $3`,
+        [job.id, JSON.stringify(result), job.locked_by],
+      );
+      if (updated.rowCount !== 1) throw new Error("Job lease lost");
+    };
+    if (job.job_type === "document.ocr") {
+      if (!env.DOCUMENT_OCR_URL) throw new Error("DOCUMENT_OCR_URL is not configured on worker");
+      const digest = String(job.payload?.digest ?? "");
+      if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Invalid document digest");
+      const row = await withTransaction(
+        pool,
+        {
+          tenant: job.tenant,
+          actor: `worker:${workerId}`,
+          traceId: typeof job.payload?.traceId === "string" ? job.payload.traceId : "",
+        },
+        { write: false, maxRetries: 2 },
+        async (client) => {
+          const doc = await client.query<{ media_type: string; content: Buffer }>(
+            `SELECT media_type, content FROM preserved_documents WHERE digest = $1 LIMIT 1`,
+            [digest],
+          );
+          return doc.rows[0] ?? null;
+        },
+      );
+      if (!row) throw new Error(`Archived document ${digest} not found`);
+      const lang = job.payload?.lang === "eng+hin" ? "eng+hin" : "eng";
+      const res = await fetch(env.DOCUMENT_OCR_URL, {
+        method: "POST",
+        headers: { "Content-Type": row.media_type, "x-ocr-lang": lang },
+        body: Uint8Array.from(row.content),
+        signal: AbortSignal.timeout(row.media_type === "application/pdf" ? 36_000 : 35_000),
+        redirect: "error",
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error(`OCR service responded ${res.status}`);
+      }
+      await complete(pool, await res.json());
+    } else {
+      await withTransaction(
+        pool,
+        {
+          tenant: job.tenant,
+          actor: `worker:${workerId}`,
+          traceId: typeof job.payload?.traceId === "string" ? job.payload.traceId : "",
+        },
+        { write: true, maxRetries: 3 },
+        async (client) => {
+          if (job.job_type === "reconciliation.run") {
+            return complete(client, await runReconciliation(client));
+          }
+          if (job.job_type === "integrity.verify") {
+            return complete(client, await verifyIntegrity(client));
+          }
+          throw new Error(`Unknown job type: ${job.job_type}`);
+        },
+      );
+    }
 
-    await pool.query(
-      `UPDATE background_jobs
-       SET status = 'completed', result = $2::jsonb, locked_at = NULL, locked_by = NULL, updated_at = now()
-       WHERE id = $1::uuid`,
-      [job.id, JSON.stringify(result)],
-    );
     processedTotal += 1n;
   } catch (err) {
     failedTotal += 1n;
@@ -212,12 +263,13 @@ async function processJob(job: ClaimedJob): Promise<void> {
            locked_at = NULL,
            locked_by = NULL,
            updated_at = now()
-       WHERE id = $1::uuid`,
+       WHERE id = $1::uuid AND locked_by = $5`,
       [
         job.id,
         deadLetter ? "dead_letter" : "queued",
         message.slice(0, 1000),
         String(backoffSeconds),
+        job.locked_by,
       ],
     );
   } finally {
@@ -227,21 +279,37 @@ async function processJob(job: ClaimedJob): Promise<void> {
 
 let running = true;
 const activeJobs = new Set<Promise<void>>();
+let wakeSleep: (() => void) | null = null;
+let mainPromise: Promise<void> | null = null;
 
 async function shutdown() {
   if (!running) return;
   running = false;
+  wakeSleep?.();
+  if (mainPromise) {
+    await Promise.race([mainPromise, new Promise((r) => setTimeout(r, 15_000))]);
+  }
   if (activeJobs.size > 0) {
     await Promise.race([
       Promise.allSettled(activeJobs),
-      new Promise((r) => setTimeout(r, 10_000)),
+      new Promise((r) => setTimeout(r, 38_000)),
     ]);
   }
   await upsertHeartbeat().catch(() => {});
   await pool.end();
 }
-process.on("SIGINT", () => void shutdown());
-process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => {
+  shutdown().catch((err) => {
+    console.error(JSON.stringify({ msg: "Worker shutdown error", err: String(err) }));
+    process.exitCode = 1;
+  });
+});
+process.on("SIGTERM", () => {
+  shutdown().catch((err) => {
+    console.error(JSON.stringify({ msg: "Worker shutdown error", err: String(err) }));
+    process.exitCode = 1;
+  });
+});
 
 async function main() {
   const recovered = await recoverStaleLocks();
@@ -252,6 +320,9 @@ async function main() {
   while (running) {
     try {
       cycles++;
+      if (cycles % 30 === 0) {
+        await recoverStaleLocks();
+      }
       if (cycles % 120 === 0) {
         await pruneExpiredState();
       }
@@ -261,7 +332,10 @@ async function main() {
       while (running && activeJobs.size < env.WORKER_CONCURRENCY) {
         const job = await claimNextJob();
         if (!job) break;
-        const p = processJob(job).finally(() => {
+        const p = processJob(job).catch(() => {
+          // A failed status write leaves a recoverable lease. Keep polling other work.
+          console.error(JSON.stringify({ msg: "Job status write failed", id: job.id }));
+        }).finally(() => {
           activeJobs.delete(p);
         });
         activeJobs.add(p);
@@ -274,8 +348,18 @@ async function main() {
     } catch (err) {
       console.error(JSON.stringify({ msg: "Worker poll error", err: String(err) }));
     }
-    await new Promise((r) => setTimeout(r, env.WORKER_POLL_MS));
+    if (!running) break;
+    await new Promise<void>((r) => {
+      wakeSleep = r;
+      setTimeout(() => {
+        wakeSleep = null;
+        r();
+      }, env.WORKER_POLL_MS);
+    });
   }
 }
 
-void main();
+mainPromise = main().catch((err) => {
+  console.error(JSON.stringify({ msg: "Worker fatal error", err: String(err) }));
+  process.exitCode = 1;
+});

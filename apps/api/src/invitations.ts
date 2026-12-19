@@ -25,6 +25,40 @@ export function registerInvitations(
     password: string,
   ) => Promise<{ salt: string; digest: string }>,
 ) {
+  app.get("/api/v1/invitations", async (req, reply) => {
+    const { tenant, role } = member(req);
+    if (role !== "admin") {
+      return reply.code(403).send({ message: "Administrator access required" });
+    }
+    const { rows } = await pool.query(
+      `SELECT left(token_hash, 12) AS id, role, created_by AS "createdBy",
+              created_at AS "createdAt", expires_at AS "expiresAt",
+              redeemed_by AS "redeemedBy", redeemed_at AS "redeemedAt"
+       FROM workspace_invitations
+       WHERE tenant = $1
+       ORDER BY created_at DESC LIMIT 50`,
+      [tenant],
+    );
+    return rows;
+  });
+
+  app.post("/api/v1/invitations/:id/revoke", async (req, reply) => {
+    const { tenant, role } = member(req);
+    if (role !== "admin") {
+      return reply.code(403).send({ message: "Administrator access required" });
+    }
+    const id = z.object({ id: z.string().regex(/^[a-f0-9]{12}$/) }).safeParse(req.params);
+    if (!id.success) return reply.code(400).send({ message: "Invalid invitation id" });
+    const res = await pool.query<{ revoked: boolean }>(
+      "SELECT public.revoke_invitation($1, $2, $3) AS revoked",
+      [member(req).login, tenant, id.data.id],
+    );
+    if (!res.rows[0]?.revoked) {
+      return reply.code(404).send({ message: "Pending invitation not found" });
+    }
+    return { revoked: true };
+  });
+
   app.post("/api/v1/invitations", async (req, reply) => {
     const { login, tenant, role } = member(req);
     if (role !== "admin") {
@@ -41,10 +75,12 @@ export function registerInvitations(
     const token = randomBytes(32).toString("hex");
     const { rows } = await pool.query<{ expiresAt: Date }>(
       `INSERT INTO workspace_invitations (token_hash, tenant, role, created_by, expires_at)
-       VALUES ($1, $2, $3, $4, now() + interval '24 hours')
+       SELECT $1, $2, $3, $4, now() + interval '24 hours' FROM members
+       WHERE login = $4 AND tenant = $2 AND role = 'admin' AND disabled_at IS NULL FOR SHARE
        RETURNING expires_at AS "expiresAt"`,
       [hashToken(token), tenant, parsed.data.role, login],
     );
+    if (!rows[0]) return reply.code(403).send({ message: 'Administrator access required' });
     return reply
       .code(201)
       .send({ token, role: parsed.data.role, expiresAt: rows[0]!.expiresAt });

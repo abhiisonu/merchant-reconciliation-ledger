@@ -6,7 +6,7 @@ import type {
   CursorQuery,
   InvoiceDto,
   PaymentDto,
-} from "@reconcilex/contracts";
+} from "@rupeetrace/contracts";
 import {
   INVOICE_TRANSITIONS,
   PAYMENT_TRANSITIONS,
@@ -17,9 +17,10 @@ import {
   solveBipartiteAllocationFlow,
   type InvoiceStatus,
   type PaymentStatus,
-} from "@reconcilex/domain";
+} from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
+import { lockReconciliation } from "./reconcile.js";
 import { postJournal } from "./ledger.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,6 +59,7 @@ export async function listInvoicesCursor(
     business_date: string;
     amount_paise: string;
     allocated_paise: string;
+    returned_paise: string;
     status: InvoiceDto["status"];
   }>(
     `SELECT id::text, external_id, reference, business_date::text,
@@ -117,10 +119,11 @@ export async function listPaymentsCursor(
     business_date: string;
     amount_paise: string;
     allocated_paise: string;
+    returned_paise: string;
     status: PaymentDto["status"];
   }>(
     `SELECT id::text, external_id, reference, business_date::text,
-            amount_paise::text, allocated_paise::text, status
+            amount_paise::text, allocated_paise::text, returned_paise::text, status
      FROM payments
      ${where}
      ORDER BY id DESC
@@ -140,7 +143,7 @@ export async function listPaymentsCursor(
       businessDate: r.business_date,
       amountPaise: r.amount_paise,
       allocatedPaise: r.allocated_paise,
-      unallocatedPaise: r.status === "reversed" ? "0" : (BigInt(r.amount_paise) - BigInt(r.allocated_paise)).toString(),
+      unallocatedPaise: r.status === "reversed" ? "0" : (BigInt(r.amount_paise) - BigInt(r.allocated_paise) - BigInt(r.returned_paise)).toString(),
       status: r.status,
     })),
     nextCursor: hasMore && last ? last.id : null,
@@ -180,6 +183,15 @@ export async function listSettlements(client: PoolClient, limit = 100) {
   }));
 }
 
+async function invalidateAllocationProposals(client: PoolClient, payment: string, invoices: string[]) {
+  await client.query(
+    `UPDATE match_proposals SET status='stale', updated_at=now()
+     WHERE status='pending' AND (key LIKE 'allocate/%' OR key LIKE 'allocate-flow/%')
+       AND evidence ?| $1::text[]`,
+    [[`payment/${payment}`, ...invoices.map((id) => `invoice/${id}`)]],
+  );
+}
+
 /**
  * Allocates a payment across one or more invoices using deterministic lock ordering
  * (payment first, then invoices sorted by UUID) to prevent deadlocks and enforce
@@ -201,15 +213,17 @@ export async function allocatePayment(
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([invoiceId, amount]) => ({ invoiceId, amountPaise: amount.toString(), amount }));
 
+  await lockReconciliation(client);
   const payRes = await client.query<{
     id: string;
     external_id: string;
     business_date: string;
     amount_paise: string;
     allocated_paise: string;
+    returned_paise: string;
     status: string;
   }>(
-    `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, status
+    `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, returned_paise::text, status
      FROM payments
      WHERE id = $1::uuid
      FOR UPDATE`,
@@ -227,6 +241,7 @@ export async function allocatePayment(
     external_id: string;
     amount_paise: string;
     allocated_paise: string;
+    returned_paise: string;
     status: string;
   }>(
     `SELECT id::text, external_id, amount_paise::text, allocated_paise::text, status
@@ -254,7 +269,7 @@ export async function allocatePayment(
     totalAlloc += item.amount;
   }
 
-  const payRemaining = BigInt(payment.amount_paise) - BigInt(payment.allocated_paise);
+  const payRemaining = BigInt(payment.amount_paise) - BigInt(payment.allocated_paise) - BigInt(payment.returned_paise);
   if (totalAlloc > payRemaining) {
     throw new ConflictError(
       `Total allocation ${totalAlloc}p exceeds unallocated payment balance ${payRemaining}p`,
@@ -307,6 +322,7 @@ export async function allocatePayment(
     [payment.id, JSON.stringify({ allocationIds, totalPaise: totalAlloc.toString() })],
   );
 
+  await invalidateAllocationProposals(client, payment.external_id, invRes.rows.map((r) => r.external_id));
   return { allocationIds, journalId };
 }
 
@@ -382,6 +398,8 @@ export async function unallocatePayment(
   allocationId: string,
   reason: string,
 ): Promise<{ journalId: string }> {
+  assertUuid(allocationId, "allocationId");
+  await lockReconciliation(client);
   const allocRes = await client.query<{
     id: string;
     payment_id: string;
@@ -414,10 +432,11 @@ export async function unallocatePayment(
   );
   const invRes = await client.query<{
     id: string;
+    external_id: string;
     amount_paise: string;
     allocated_paise: string;
   }>(
-    `SELECT id::text, amount_paise::text, allocated_paise::text
+    `SELECT id::text, external_id, amount_paise::text, allocated_paise::text
      FROM invoices WHERE id = $1::uuid FOR UPDATE`,
     [alloc.invoice_id],
   );
@@ -457,6 +476,7 @@ export async function unallocatePayment(
     [alloc.id, JSON.stringify({ reason, journalId, amountPaise: alloc.amount_paise })],
   );
 
+  await invalidateAllocationProposals(client, pay.external_id, [inv.external_id]);
   return { journalId };
 }
 
@@ -474,9 +494,9 @@ export async function computeOptimalAllocationFlow(client: PoolClient) {
       amount_paise: string;
       allocated_paise: string;
     }>(
-      `SELECT id::text, external_id, reference, amount_paise::text, allocated_paise::text
+      `SELECT id::text, external_id, reference, (amount_paise-returned_paise)::text AS amount_paise, allocated_paise::text
        FROM payments
-       WHERE status IN ('unallocated', 'partially_allocated')
+       WHERE status IN ('unallocated', 'partially_allocated') AND amount_paise > allocated_paise+returned_paise
        ORDER BY business_date ASC, id ASC
        LIMIT 200`,
     )

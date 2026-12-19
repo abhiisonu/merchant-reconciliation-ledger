@@ -11,7 +11,7 @@ async function req(path, cookie = "", body = undefined) {
     headers: {
       ...(cookie ? { Cookie: cookie } : {}),
       ...(body !== undefined
-        ? { "Content-Type": "application/json", "X-ReconcileX-Client": "local" }
+        ? { "Content-Type": "application/json", "X-RupeeTrace-Client": "local" }
         : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -182,6 +182,26 @@ async function verifyBooking(cookie) {
   assert.equal(BigInt(settled.feePaise), fee);
   assert.equal(BigInt(settled.netPaise), amount - fee);
 
+  const receipts = await readData("/api/v1/payments?limit=50", cookie);
+  const receipt = receipts.items.find((p) => p.externalId === `P-${id}`);
+  assert.ok(receipt);
+  const returnsPath = `/api/v1/payments/${receipt.id}/returns`;
+  const refund = {
+    kind: "refund",
+    amountPaise: "3000",
+    feePaise: "0",
+    reference: `REF-${id}`,
+    date: "2026-12-04",
+    reason: "Confirmed bank debit",
+  };
+  const chargeback = {
+    ...refund,
+    kind: "chargeback",
+    amountPaise: "4000",
+    feePaise: "125",
+    reference: `CB-${id}`,
+  };
+  assert.equal((await req(returnsPath, cookie, refund)).status, 409);
   await reverse(cookie, invoice, 409);
   const allocations = await readData("/api/v1/allocations", cookie);
   const allocation = allocations.find(
@@ -198,6 +218,71 @@ async function verifyBooking(cookie) {
   assert.equal(undone.status, 200);
   assert.ok(undone.data.journalId);
   await reverse(cookie, payment, 409);
+  const preReturn = await snapshot(cookie);
+  const [refunded, charged] = await Promise.all([
+    req(returnsPath, cookie, refund),
+    req(returnsPath, cookie, chargeback),
+  ]);
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.data));
+  assert.equal(charged.status, 200, JSON.stringify(charged.data));
+  assert.equal((await req(returnsPath, cookie, refund)).status, 409);
+  assert.equal(
+    (
+      await req(returnsPath, cookie, {
+        ...refund,
+        amountPaise: "6000",
+        reference: `EXCESS-${id}`,
+      })
+    ).status,
+    409,
+  );
+  checkBalances(preReturn, await snapshot(cookie), {
+    Bank: -7125n,
+    "Unapplied receipts": 7000n,
+    "Processing fees": 125n,
+  });
+  await reverse(cookie, settlement, 409);
+  for (const [result, tag] of [
+    [refunded, "REF"],
+    [charged, "CB"],
+  ]) {
+    const undo = await req(
+      `/api/v1/payment-returns/${result.data.id}/reverse`,
+      cookie,
+      {
+        reference: `REV-${tag}-${id}`,
+        date: "2026-12-05",
+        reason: "Confirmed bank credit",
+      },
+    );
+    assert.equal(undo.status, 200, JSON.stringify(undo.data));
+  }
+  assert.equal(
+    (await readData(returnsPath, cookie)).filter((row) => row.reversed).length,
+    2,
+  );
+  const contested = await Promise.all(
+    ["A", "B"].map((tag) =>
+      req(returnsPath, cookie, {
+        ...refund,
+        amountPaise: "8000",
+        reference: `RACE-${tag}-${id}`,
+      }),
+    ),
+  );
+  assert.deepEqual(contested.map((out) => out.status).sort(), [200, 409]);
+  const posted = contested.find((out) => out.status === 200);
+  assert.equal(
+    (
+      await req(`/api/v1/payment-returns/${posted.data.id}/reverse`, cookie, {
+        date: "2026-12-05",
+        reference: `RACE-UNDO-${id}`,
+        reason: "Compensate synthetic return",
+      })
+    ).status,
+    200,
+  );
+  checkBalances(preReturn, await snapshot(cookie));
   await reverse(cookie, settlement);
   checkBalances(booked, await snapshot(cookie));
   await reverse(cookie, payment);
@@ -223,7 +308,7 @@ async function main() {
   assert.equal((await req("/health/ready")).status, 200);
   const html = await req("/");
   assert.equal(html.status, 200);
-  assert.ok(String(html.data).includes("Merchant Reconciliation Ledger"));
+  assert.ok(String(html.data).includes("RupeeTrace"));
 
   // 2. Unauthenticated denial
   assert.equal((await req("/api/v1/me")).status, 401);
@@ -334,16 +419,22 @@ async function main() {
   const openapi = await req("/api/v1/openapi.json", analyst.cookie);
   assert.equal(openapi.status, 200);
   assert.equal(openapi.data.openapi, "3.1.0");
+  const paths = openapi.data.paths;
+  assert.equal(paths["/api/v1/payments/{id}/returns"].post.parameters[0].name, "id");
+  assert.deepEqual(paths["/api/v1/webhooks/gateway"].post.security, [{ signature: [] }]);
+  assert.deepEqual(paths["/api/v1/documents/recognize-async/{jobId}"].get.security, [{ session: [] }]);
+  assert.deepEqual(paths["/api/v1/account-recovery/redeem"].post.security, []);
+  assert.equal(paths["/assets/{file}"], undefined);
 
   const metrics = await req("/metrics");
   assert.equal(metrics.status, 200);
-  assert.ok(String(metrics.data).includes("reconcilex_db_circuit_state 0"));
+  assert.ok(String(metrics.data).includes("rupeetrace_db_circuit_state 0"));
   assert.ok(
-    String(metrics.data).includes("reconcilex_http_request_duration_ms_bucket"),
+    String(metrics.data).includes("rupeetrace_http_request_duration_ms_bucket"),
   );
 
   console.log(
-    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job + outbox relay, approval, allocation, settlement fees, ledger balances, unallocation, reversal, Merkle checkpoint, Edmonds-Karp flow, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
+    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job + outbox relay, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, Merkle checkpoint, Edmonds-Karp flow, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
   );
 }
 

@@ -1,33 +1,50 @@
-import { Search } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+import { Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { apiFetch, formatInr } from "../lib/api.js";
 
 export interface CommandItem {
   id: string;
   label: string;
   group: string;
+  meta?: string;
   action: () => void;
+}
+
+interface SearchHit {
+  id: string;
+  externalId: string;
+  reference: string;
+  amountPaise: string;
+  status: string;
 }
 
 export function CommandPalette({
   open,
   onClose,
   items,
+  onNavigateSearch,
 }: {
   open: boolean;
   onClose: () => void;
   items: CommandItem[];
+  onNavigateSearch?: (tab: "subledger", subtab: "invoices" | "payments", q: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
+  const [remoteHits, setRemoteHits] = useState<CommandItem[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
       setActiveIdx(0);
+      setRemoteHits([]);
+      setSearching(false);
     }
   }, [open]);
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog || !open) return;
@@ -35,15 +52,68 @@ export function CommandPalette({
     return () => dialog.close();
   }, [open]);
 
+  // Debounced live tenant-scoped financial search across invoices & payments
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || q.length < 2 || !onNavigateSearch) {
+      setRemoteHits([]);
+      setSearching(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const qs = encodeURIComponent(q);
+        const [invRes, payRes] = await Promise.all([
+          apiFetch<{ items: SearchHit[] }>(`invoices?limit=4&search=${qs}`, { signal: ctrl.signal }),
+          apiFetch<{ items: SearchHit[] }>(`payments?limit=4&search=${qs}`, { signal: ctrl.signal }),
+        ]);
+        if (ctrl.signal.aborted) return;
+        const hits: CommandItem[] = [
+          ...invRes.items.map((inv) => ({
+            id: `inv-${inv.id}`,
+            label: `${inv.externalId} · Ref ${inv.reference}`,
+            group: "Invoice",
+            meta: `${formatInr(inv.amountPaise)} · ${inv.status}`,
+            action: () => onNavigateSearch("subledger", "invoices", inv.externalId),
+          })),
+          ...payRes.items.map((pay) => ({
+            id: `pay-${pay.id}`,
+            label: `${pay.externalId} · Ref ${pay.reference}`,
+            group: "Payment",
+            meta: `${formatInr(pay.amountPaise)} · ${pay.status}`,
+            action: () => onNavigateSearch("subledger", "payments", pay.externalId),
+          })),
+        ];
+        setRemoteHits(hits);
+      } catch {
+        // Ignore aborted / offline search requests
+      } finally {
+        if (!ctrl.signal.aborted) setSearching(false);
+      }
+    }, 180);
+
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [query, open, onNavigateSearch]);
+
   useEffect(() => {
     dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [activeIdx, query, open]);
+  }, [activeIdx, query, open, remoteHits.length]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const localMatches = items.filter((item) =>
+      `${item.group} ${item.label}`.toLowerCase().includes(q),
+    );
+    return [...localMatches, ...remoteHits];
+  }, [items, remoteHits, query]);
 
   if (!open) return null;
 
-  const filtered = items.filter((item) =>
-    `${item.group} ${item.label}`.toLowerCase().includes(query.toLowerCase()),
-  );
   const clampedIdx = filtered.length === 0 ? 0 : Math.min(activeIdx, filtered.length - 1);
 
   return (
@@ -57,14 +127,14 @@ export function CommandPalette({
     >
       <div className="cmd-palette" onClick={(e) => e.stopPropagation()}>
         <div className="cmd-input-row">
-          <Search size={16} aria-hidden="true" />
+          <Search size={16} aria-hidden="true" style={{ color: "var(--text-subtle)" }} />
           <input
             aria-label="Search commands"
             role="combobox"
             aria-expanded="true"
             aria-controls="commands"
             aria-activedescendant={filtered.length ? `command-${clampedIdx}` : undefined}
-            placeholder="Jump to view or run action…"
+            placeholder="Search invoices, payments or pages…"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -85,11 +155,14 @@ export function CommandPalette({
               }
             }}
           />
-          <kbd>ESC</kbd>
+          {searching && <span style={{ fontSize: 11, color: "var(--text-subtle)" }}>Searching…</span>}
+          <button className="btn-ghost-icon" aria-label="Close search" onClick={onClose}><X size={18}/></button>
         </div>
         <div className="cmd-list" id="commands" role="listbox" aria-label="Commands">
           {filtered.length === 0 ? (
-            <div className="empty-state">No matching commands</div>
+            <div className="empty-state">
+              {searching ? "Searching workspace records…" : "No matching views, actions, or references."}
+            </div>
           ) : (
             filtered.map((item, idx) => (
               <button
@@ -105,8 +178,11 @@ export function CommandPalette({
                   onClose();
                 }}
               >
-                <span className="cmd-group">{item.group}</span>
-                <span>{item.label}</span>
+                <span className="cmd-item-left">
+                  <span className="cmd-group">{item.group}</span>
+                  <span>{item.label}</span>
+                </span>
+                {item.meta && <span className="cmd-meta">{item.meta}</span>}
               </button>
             ))
           )}

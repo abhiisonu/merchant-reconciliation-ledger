@@ -5,6 +5,7 @@ describe("health", () => {
   it("reports process status and real readiness", async () => {
     const app = buildApp({ query: async () => ({ rows: [] }) } as never);
     expect((await app.inject("/health/live")).statusCode).toBe(200);
+    expect((await app.inject("/health/live")).headers["x-robots-tag"]).toBe("noindex, nofollow");
     expect((await app.inject("/health/ready")).statusCode).toBe(200);
     await app.close();
     const failed = buildApp({
@@ -21,7 +22,7 @@ describe("health", () => {
     expect(openRes.statusCode).toBe(503);
     expect(openRes.json()).toEqual({ status: "unavailable", circuit: "OPEN" });
     const metricsRes = await failed.inject("/metrics");
-    expect(metricsRes.body).toContain("reconcilex_db_circuit_state 2");
+    expect(metricsRes.body).toContain("rupeetrace_db_circuit_state 2");
     await failed.close();
   });
 });

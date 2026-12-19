@@ -1,5 +1,5 @@
 FROM node:24.22.3-bookworm-slim AS builder
-WORKDIR /srv/reconcilex
+WORKDIR /srv/rupeetrace
 RUN npm install --global pnpm@11.25.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
@@ -14,10 +14,10 @@ COPY . .
 RUN pnpm build && CI=true pnpm prune --prod
 
 FROM node:24.22.3-bookworm-slim AS runtime
-WORKDIR /srv/reconcilex
+WORKDIR /srv/rupeetrace
 ENV NODE_ENV=production
-ENV WEB_DIST=/srv/reconcilex/apps/web/dist
+ENV WEB_DIST=/srv/rupeetrace/apps/web/dist
 ENV HOST=0.0.0.0
-COPY --from=builder --chown=node:node /srv/reconcilex /srv/reconcilex
+COPY --from=builder --chown=node:node /srv/rupeetrace /srv/rupeetrace
 USER node
 CMD ["node","apps/api/dist/server.js"]

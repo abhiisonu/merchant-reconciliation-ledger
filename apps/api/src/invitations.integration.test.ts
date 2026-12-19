@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createPgPool } from "@reconcilex/database";
+import { createPgPool } from "@rupeetrace/database";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
@@ -8,7 +8,7 @@ import { registerApiRoutes } from "./routes.js";
 
 const pool = createPgPool(
   process.env.DATABASE_URL ??
-    "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex",
+    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
   8,
 );
 const app = buildApp(pool);
@@ -21,7 +21,7 @@ const outsideTenant = `invites-outside-${run}`;
 const admin = `invite-admin-${run}`;
 const outsideUser = `invite-other-${run}`;
 const password = "synthetic-invitation-password";
-const local = { "x-reconcilex-client": "local" };
+const local = { "x-rupeetrace-client": "local" };
 let adminCookie: string;
 let outsideCookie: string;
 
@@ -107,7 +107,7 @@ it("limits issuance to administrators and binds the invitation to the issuer's t
 
   const login = `invited-auditor-${run}`;
   expect(
-    (await redeem(token, login, { "x-reconcilex-client": "foreign" }))
+    (await redeem(token, login, { "x-rupeetrace-client": "foreign" }))
       .statusCode,
   ).toBe(403);
   expect((await redeem(token, outsideUser)).statusCode).toBe(409);

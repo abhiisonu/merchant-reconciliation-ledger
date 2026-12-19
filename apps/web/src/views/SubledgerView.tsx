@@ -1,5 +1,8 @@
+import { PaymentReturns } from "../components/PaymentReturns.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { invalidateKeys } from "../lib/queryKeys";
+import { useEffect, useState } from "react";
+import { CopyValue } from "../components/CopyButton.js";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch, formatInr } from "../lib/api.js";
@@ -50,15 +53,35 @@ interface AllocationRow {
 export default function SubledgerView({
   onNotify,
   readOnly,
+  initialSubtab,
+  initialSearch,
 }: {
   onNotify: (msg: string, isError?: boolean) => void;
   readOnly: boolean;
+  initialSubtab?: string;
+  initialSearch?: string;
 }) {
   const qc = useQueryClient();
-  const [subtab, setSubtab] = useState<"invoices" | "payments" | "allocations" | "settlements">("invoices");
-  const [search, setSearch] = useState("");
+  const [returnTarget, setReturnTarget]=useState<PaymentRow|null>(null);
+  const [subtab, setSubtab] = useState<"invoices" | "payments" | "allocations" | "settlements">(
+    initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements"
+      ? initialSubtab
+      : "invoices",
+  );
+  const [search, setSearch] = useState(initialSearch ?? "");
   const [invStack, setInvStack] = useState<(string | null)[]>([null]);
   const [payStack, setPayStack] = useState<(string | null)[]>([null]);
+
+  useEffect(() => {
+    if (initialSubtab === "invoices" || initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements") {
+      setSubtab(initialSubtab);
+    }
+    if (initialSearch !== undefined) {
+      setSearch(initialSearch);
+      setInvStack([null]);
+      setPayStack([null]);
+    }
+  }, [initialSubtab, initialSearch]);
   const [allocTarget, setAllocTarget] = useState<PaymentRow | null>(null);
   const [invoiceId, setInvoiceId] = useState("");
   const [allocPaise, setAllocPaise] = useState("");
@@ -108,7 +131,7 @@ export default function SubledgerView({
         body: { reason: "Operator unallocation from Subledger" },
       }),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void invalidateKeys(qc, ["allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts"]);
       onNotify("Allocation reversed and compensating journal posted");
     },
     onError: (e: Error) => onNotify(e.message, true),
@@ -124,7 +147,7 @@ export default function SubledgerView({
         idempotencyKey: `alloc-${allocTarget!.id}-${invoiceId}-${allocPaise}`,
       }),
     onSuccess: () => {
-      void qc.invalidateQueries();
+      void invalidateKeys(qc, ["allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts"]);
       setAllocTarget(null);
       onNotify("Payment allocated and posted to ledger");
     },
@@ -135,9 +158,9 @@ export default function SubledgerView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Invoices, Payments &amp; Settlements</h2>
+          <h2 className="page-title">Invoices and payments</h2>
           <span className="page-sub">
-            Authoritative sub-ledger balances &amp; deterministic allocation
+            Trace payments through invoice allocations and bank settlements.
           </span>
         </div>
         <div className="segmented-control" role="tablist" aria-label="Subledger views">
@@ -167,6 +190,7 @@ export default function SubledgerView({
           <input
             className="input"
             style={{ maxWidth: 280 }}
+            aria-label="Search external ID or reference"
             placeholder="Search external ID or reference…"
             value={search}
             onChange={(e) => {
@@ -223,14 +247,18 @@ export default function SubledgerView({
       {subtab === "invoices" && (
         <VirtualTable
           data={invoices.data?.items ?? []}
-          emptyMessage="No booked invoices yet. Import CSV and approve booking proposals."
+          loading={invoices.isLoading}
+          errorMessage={invoices.isError ? "Could not load invoices." : undefined}
+          onRetry={() => void invoices.refetch()}
+          getRowKey={(r) => r.id}
+          emptyMessage={search ? `No invoices matching "${search}".` : "No booked invoices yet. Import CSV and approve booking proposals."}
           columns={[
-            { key: "id", header: "Invoice ID", width: "130px", render: (r) => <span className="mono">{r.externalId}</span> },
-            { key: "ref", header: "Reference", width: "130px", render: (r) => <span className="mono">{r.reference}</span> },
-            { key: "date", header: "Date", width: "110px", render: (r) => <span className="mono">{r.businessDate}</span> },
-            { key: "amt", header: "Amount", width: "130px", align: "right", render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
-            { key: "rem", header: "Remaining", width: "130px", align: "right", render: (r) => <span className="mono">{formatInr(r.remainingPaise)}</span> },
-            { key: "status", header: "Status", width: "120px", render: (r) => <span className="badge badge-neutral">{r.status}</span> },
+            { key: "id", header: "Invoice ID", width: "145px", sortValue: (r) => r.externalId, render: (r) => <CopyValue value={r.externalId} label="Copy invoice ID" /> },
+            { key: "ref", header: "Reference", width: "145px", sortValue: (r) => r.reference, render: (r) => <CopyValue value={r.reference} label="Copy reference" /> },
+            { key: "date", header: "Date", width: "110px", sortValue: (r) => r.businessDate, render: (r) => <span className="mono">{r.businessDate}</span> },
+            { key: "amt", header: "Amount", width: "130px", align: "right", sortValue: (r) => BigInt(r.amountPaise), render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
+            { key: "rem", header: "Remaining", width: "130px", align: "right", sortValue: (r) => BigInt(r.remainingPaise), render: (r) => <span className="mono">{formatInr(r.remainingPaise)}</span> },
+            { key: "status", header: "Status", width: "120px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
           ]}
         />
       )}
@@ -238,14 +266,19 @@ export default function SubledgerView({
       {subtab === "payments" && (
         <VirtualTable
           data={payments.data?.items ?? []}
-          emptyMessage="No booked payments yet."
+          loading={payments.isLoading}
+          errorMessage={payments.isError ? "Could not load payments." : undefined}
+          onRetry={() => void payments.refetch()}
+          getRowKey={(r) => r.id}
+          emptyMessage={search ? `No payments matching "${search}".` : "No booked payments yet."}
           columns={[
-            { key: "id", header: "Payment ID", width: "130px", render: (r) => <span className="mono">{r.externalId}</span> },
-            { key: "ref", header: "Reference", width: "130px", render: (r) => <span className="mono">{r.reference}</span> },
-            { key: "date", header: "Date", width: "110px", render: (r) => <span className="mono">{r.businessDate}</span> },
-            { key: "amt", header: "Amount", width: "130px", align: "right", render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
-            { key: "status", header: "Status", width: "140px", render: (r) => <span className="badge badge-neutral">{r.status}</span> },
-            { key: "unalloc", header: "Unallocated", width: "130px", align: "right", render: (r) => <span className="mono">{formatInr(r.unallocatedPaise)}</span> },
+            { key: "id", header: "Payment ID", width: "145px", sortValue: (r) => r.externalId, render: (r) => <CopyValue value={r.externalId} label="Copy payment ID" /> },
+            { key: "ref", header: "Reference", width: "145px", sortValue: (r) => r.reference, render: (r) => <CopyValue value={r.reference} label="Copy reference" /> },
+            { key: "date", header: "Date", width: "110px", sortValue: (r) => r.businessDate, render: (r) => <span className="mono">{r.businessDate}</span> },
+            { key: "amt", header: "Amount", width: "130px", align: "right", sortValue: (r) => BigInt(r.amountPaise), render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
+            { key: "status", header: "Status", width: "140px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
+            ...(__WORKSPACE_MODULES__.returns ? [{ key: "returns", header: "Returns", width: "120px", render:(r: PaymentRow)=><button className="btn btn-sm" onClick={()=>setReturnTarget(r)}>View returns</button> }] : []),
+            { key: "unalloc", header: "Unallocated", width: "130px", align: "right", sortValue: (r) => BigInt(r.unallocatedPaise), render: (r) => <span className="mono">{formatInr(r.unallocatedPaise)}</span> },
             {
               key: "act",
               header: "Action",
@@ -272,9 +305,22 @@ export default function SubledgerView({
         />
       )}
 
+      {returnTarget&&<PaymentReturns payment={payments.data?.items.find(p=>p.id===returnTarget.id)??returnTarget} readOnly={readOnly} close={()=>setReturnTarget(null)}/>}
       {subtab === "allocations" && (
         <VirtualTable
-          data={allocations.data ?? []}
+          data={(allocations.data ?? []).filter((r) => {
+            const q = search.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              r.paymentExternalId.toLowerCase().includes(q) ||
+              r.invoiceExternalId.toLowerCase().includes(q) ||
+              r.status.toLowerCase().includes(q)
+            );
+          })}
+          loading={allocations.isLoading}
+          errorMessage={allocations.isError ? "Could not load allocations." : undefined}
+          onRetry={() => void allocations.refetch()}
+          getRowKey={(r) => r.id}
           emptyMessage="No allocations recorded yet."
           columns={[
             { key: "pay", header: "Payment", width: "130px", render: (r) => <span className="mono">{r.paymentExternalId}</span> },
@@ -306,6 +352,10 @@ export default function SubledgerView({
       {subtab === "settlements" && (
         <VirtualTable
           data={settlements.data ?? []}
+          loading={settlements.isLoading}
+          errorMessage={settlements.isError ? "Could not load settlements." : undefined}
+          onRetry={() => void settlements.refetch()}
+          getRowKey={(r) => `${r.payoutExternalId}:${r.bankExternalId}`}
           emptyMessage="No verified bank settlements recorded yet."
           columns={[
             { key: "payout", header: "Payout ID", width: "130px", render: (r) => <span className="mono">{r.payoutExternalId}</span> },
@@ -320,7 +370,7 @@ export default function SubledgerView({
 
       <Modal
         open={allocTarget !== null}
-        onClose={() => setAllocTarget(null)}
+        onClose={() => { if (!allocMut.isPending) setAllocTarget(null); }}
         label="Allocate Payment"
         width="min(460px, 92vw)"
       >
@@ -355,7 +405,7 @@ export default function SubledgerView({
               >
                 Confirm Allocation
               </button>
-              <button className="btn" onClick={() => setAllocTarget(null)}>Cancel</button>
+              <button className="btn" disabled={allocMut.isPending} onClick={() => setAllocTarget(null)}>Cancel</button>
             </div>
           </>
         )}

@@ -1,5 +1,5 @@
 {
-  "name": "reconcilex",
+  "name": "rupeetrace",
   "private": true,
   "version": "0.1.0",
   "packageManager": "pnpm@11.25.0",
@@ -7,11 +7,12 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "review": "node scripts/review.mjs",
     "dev": "pnpm --parallel --filter './apps/*' dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "db:migrate": "pnpm --filter @reconcilex/api db:migrate",
+    "db:migrate": "pnpm --filter @rupeetrace/api db:migrate",
     "lint": "oxlint apps packages scripts tests --ignore-pattern \"**/dist/**\" --deny-warnings && node scripts/check-boundaries.mjs && node scripts/check-unicode-hygiene.mjs",
     "test:browser": "playwright test tests/browser.spec.mjs --workers=1",
     "test:e2e": "node scripts/e2e-verify.mjs",

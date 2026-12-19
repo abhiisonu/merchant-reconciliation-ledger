@@ -7,8 +7,8 @@ import {
   resolveException,
   reviewProposal,
   runReconciliation,
-} from "@reconcilex/application";
-import { createPgPool, withTransaction } from "@reconcilex/database";
+} from "@rupeetrace/application";
+import { createPgPool, withTransaction } from "@rupeetrace/database";
 import { afterAll, expect, it } from "vitest";
 import { registerAccess, provision } from "./access.js";
 import { buildApp } from "./app.js";
@@ -16,7 +16,7 @@ import { registerApiRoutes } from "./routes.js";
 
 const pool = createPgPool(
   process.env.DATABASE_URL ??
-    "postgres://reconcilex:local-synthetic-only@127.0.0.1:55432/reconcilex",
+    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
   4,
 );
 const app = buildApp(pool);
@@ -36,7 +36,7 @@ async function workspace(role: "auditor" | "analyst") {
   const session = await app.inject({
     method: "POST",
     url: "/api/v1/login",
-    headers: { "x-reconcilex-client": "local" },
+    headers: { "x-rupeetrace-client": "local" },
     payload: { login, password },
   });
   expect(session.statusCode).toBe(200);
@@ -120,7 +120,7 @@ it("rolls back the whole exact batch on a stale last row and posts a fresh batch
       url: "/api/v1/reconciliation/proposals/approve-exact",
       headers: {
         cookie,
-        "x-reconcilex-client": "local",
+        "x-rupeetrace-client": "local",
         "idempotency-key": key,
       },
       payload: { proposals },

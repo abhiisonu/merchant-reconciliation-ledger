@@ -30,6 +30,7 @@ export * from "./anomaly.js";
 export * from "./bloom.js";
 export * from "./csv.js";
 export * from "./graphMatching.js";
+export * from "./gstin.js";
 export * from "./merkle.js";
 export * from "./reconciliation.js";
 export * from "./stateMachine.js";

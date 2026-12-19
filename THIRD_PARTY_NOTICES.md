@@ -13,7 +13,7 @@ Dependency versions are pinned in the workspace lockfile. Each dependency retain
 - `vitest` (MIT) — Test runner (devDependency)
 - `typescript` (Apache-2.0) — TypeScript compiler (devDependency)
 - `vite` (MIT) — Frontend bundler (devDependency)
-- Inter Variable and JetBrains Mono Variable (SIL Open Font License 1.1), distributed through Fontsource
+- IBM Plex Sans Variable and JetBrains Mono Variable (SIL Open Font License 1.1), distributed through Fontsource
 - Playwright (Apache-2.0) and axe-core (MPL-2.0) for browser verification
 
-- Optional native OCR uses [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache-2.0) and its English model, packaged through Debian. [Tesseract TSV documentation](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html#tsv-output).
+- Optional native OCR uses [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache-2.0) and its English and Hindi models, packaged through Debian. [Tesseract TSV documentation](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html#tsv-output).

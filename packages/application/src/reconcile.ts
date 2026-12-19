@@ -2,11 +2,11 @@ import type {
   ExceptionDto,
   MatchProposalDto,
   ReconciliationRunDto,
-} from "@reconcilex/contracts";
+} from "@rupeetrace/contracts";
 import {
   type EvidenceRecord,
   runDeterministicReconciliation,
-} from "@reconcilex/domain";
+} from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
 import { emitOutboxEvent } from "./jobs.js";
@@ -27,15 +27,27 @@ async function evaluateReconciliation(client: PoolClient, tolerancePaise: bigint
     reference: string;
     business_date: string;
     amount: string;
+    gross_amount: string;
     fee: string;
   }>(
-    `SELECT id::text, kind, external_id, reference, business_date::text,
-            amount::text, fee::text
+    `SELECT e.id::text, kind, e.external_id, e.reference, e.business_date::text,
+            GREATEST(0, e.amount - coalesce(p.returned_paise, 0) - coalesce(p.allocated_paise, 0) - coalesce(i.allocated_paise, 0))::text AS amount,
+            (e.amount - coalesce(p.returned_paise, 0))::text AS gross_amount,
+            fee::text
      FROM evidence e
-     WHERE NOT EXISTS (
+     LEFT JOIN payments p ON e.kind='payment' AND p.external_id=e.external_id
+     LEFT JOIN invoices i ON e.kind='invoice' AND i.external_id=e.external_id
+     WHERE (
+         (e.kind = 'payment' AND (e.amount - coalesce(p.returned_paise, 0)) > 0)
+         OR (e.kind <> 'payment' AND (e.amount - coalesce(i.allocated_paise, 0)) > 0)
+       )
+       AND NOT EXISTS (
        SELECT 1 FROM settlements s
        WHERE (e.kind = 'payout' AND s.payout_external_id = e.external_id)
           OR (e.kind = 'bank' AND s.bank_external_id = e.external_id)
+     ) AND NOT EXISTS (
+       SELECT 1 FROM rolled_back_evidence r
+       WHERE r.kind = e.kind AND r.external_id = e.external_id
      )
      ORDER BY id`,
   );
@@ -60,6 +72,7 @@ async function evaluateReconciliation(client: PoolClient, tolerancePaise: bigint
     reference: r.reference,
     businessDate: r.business_date,
     amountPaise: r.amount,
+    grossAmountPaise: r.gross_amount,
     feePaise: r.fee,
   }));
 
@@ -205,6 +218,11 @@ export async function runReconciliation(
   );
 
   if (result.exceptions.length > 0) {
+    const deduped = new Map<string, (typeof result.exceptions)[number]>();
+    for (const ex of result.exceptions) {
+      deduped.set(`${ex.record}\0${ex.category}`, ex);
+    }
+    const uniqueExceptions = Array.from(deduped.values());
     await client.query(
       `INSERT INTO reconciliation_exceptions (run_id, record, kind, category, reason, status)
        SELECT $1::uuid, u.record, u.kind, u.category, u.reason, 'open'
@@ -217,10 +235,10 @@ export async function runReconciliation(
           OR (reconciliation_exceptions.status = 'resolved' AND reconciliation_exceptions.resolved_by = 'system:reconciliation')`,
       [
         run.id,
-        result.exceptions.map((e) => e.record),
-        result.exceptions.map((e) => e.kind),
-        result.exceptions.map((e) => e.category),
-        result.exceptions.map((e) => e.reason),
+        uniqueExceptions.map((e) => e.record),
+        uniqueExceptions.map((e) => e.kind),
+        uniqueExceptions.map((e) => e.category),
+        uniqueExceptions.map((e) => e.reason),
       ],
     );
   }
@@ -287,7 +305,8 @@ export async function listProposals(
             confidence, business_date::text, evidence, discrepancy_paise::text, legs, status
      FROM match_proposals
      ${where}
-     ORDER BY created_at DESC, key`,
+     ORDER BY created_at DESC, key
+     LIMIT 2000`,
     params,
   );
   return res.rows.map((r) => ({
@@ -435,8 +454,8 @@ async function reviewLockedProposal(
 
       if (paymentExt && invoiceExts.length > 0 && allocAmount > 0n) {
         const pay = (
-          await client.query<{ id: string; amount_paise: string; allocated_paise: string }>(
-            `SELECT id::text, amount_paise::text, allocated_paise::text
+          await client.query<{ id: string; amount_paise: string; gross_amount_paise: string; allocated_paise: string }>(
+            `SELECT id::text, (amount_paise-returned_paise)::text AS amount_paise, amount_paise::text AS gross_amount_paise, allocated_paise::text
              FROM payments WHERE external_id = $1 AND status <> 'reversed' FOR UPDATE`,
             [paymentExt],
           )
@@ -480,7 +499,7 @@ async function reviewLockedProposal(
         const newPayAlloc = BigInt(pay.allocated_paise) + allocAmount;
         await client.query(
           `UPDATE payments SET allocated_paise = $2::bigint, status = $3 WHERE id = $1::uuid`,
-          [pay.id, newPayAlloc.toString(), newPayAlloc === BigInt(pay.amount_paise) ? "allocated" : "partially_allocated"],
+          [pay.id, newPayAlloc.toString(), newPayAlloc === BigInt(pay.gross_amount_paise) ? "allocated" : "partially_allocated"],
         );
       } else {
         throw new ConflictError("Incomplete allocation proposal");
@@ -616,7 +635,8 @@ export async function listExceptions(
     `SELECT id::text, record, kind, category, reason, status, resolution_note, created_at
      FROM reconciliation_exceptions
      ${where}
-     ORDER BY created_at DESC`,
+     ORDER BY created_at DESC
+     LIMIT 2000`,
     params,
   );
   return res.rows.map((r) => ({

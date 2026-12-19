@@ -8,14 +8,14 @@ import type {
   JournalLineDto,
   PostJournalRequest,
   TrialBalanceRowDto,
-} from "@reconcilex/contracts";
+} from "@rupeetrace/contracts";
 import {
   buildMerkleProof,
   computeMerkleRoot,
   merkleLeafHash,
   validateBalancedJournal,
   verifyMerkleProof,
-} from "@reconcilex/domain";
+} from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, ValidationError } from "./errors.js";
 import { emitOutboxEvent } from "./jobs.js";
@@ -483,6 +483,15 @@ export async function verifyIntegrity(
   client: PoolClient,
 ): Promise<IntegrityReportDto> {
   const checks: IntegrityCheckDto[] = [];
+  const returns = await client.query<{mismatches: string}>(`
+    WITH totals AS (
+      SELECT payment_id, sum(CASE WHEN kind='reversal' THEN -amount_paise ELSE amount_paise END) AS returned
+      FROM payment_returns GROUP BY payment_id
+    )
+    SELECT count(*)::text AS mismatches FROM payments p LEFT JOIN totals t ON t.payment_id=p.id
+    WHERE p.returned_paise<>coalesce(t.returned,0) OR p.allocated_paise+p.returned_paise>p.amount_paise`);
+  checks.push({name:"payment_return_totals",passed:returns.rows[0]!.mismatches==="0",
+    detail:`${returns.rows[0]!.mismatches} payments disagree with their refund and chargeback histories`});
 
   const unbalanced = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM (
@@ -543,37 +552,47 @@ export async function verifyIntegrity(
 
   checks.push(...await verifySubledger(client));
 
-  const auditChain = await client.query<{
-    seq: string;
-    prev_hash: string;
-    entry_hash: string;
-    computed_hash: string;
-  }>(
-    `SELECT seq::text, prev_hash, entry_hash,
-            encode(
-              sha256(
-                (prev_hash || '|' || tenant || '|' || actor || '|' || action || '|' || entity_type || '|' || entity_id || '|' || detail::text)::bytea
-              ),
-              'hex'
-            ) AS computed_hash
-     FROM audit_events
-     WHERE entry_hash <> '' AND chain_index > 0
-     ORDER BY chain_index ASC`,
-  );
   let chainValid = true;
   let expectedPrev: string | null = null;
-  for (const row of auditChain.rows) {
-    if ((expectedPrev !== null && row.prev_hash !== expectedPrev) || row.entry_hash !== row.computed_hash) {
-      chainValid = false;
-      break;
+  let afterChainIndex = 0;
+  let verifiedCount = 0;
+  while (true) {
+    const auditChain = await client.query<{
+      chain_index: string;
+      prev_hash: string;
+      entry_hash: string;
+      computed_hash: string;
+    }>(
+      `SELECT chain_index::text, prev_hash, entry_hash,
+              encode(
+                sha256(
+                  (prev_hash || '|' || tenant || '|' || actor || '|' || action || '|' || entity_type || '|' || entity_id || '|' || detail::text)::bytea
+                ),
+                'hex'
+              ) AS computed_hash
+       FROM audit_events
+       WHERE entry_hash <> '' AND chain_index::bigint > $1::bigint
+       ORDER BY chain_index::bigint ASC
+       LIMIT 2000`,
+      [afterChainIndex],
+    );
+    if (auditChain.rows.length === 0) break;
+    for (const row of auditChain.rows) {
+      if ((expectedPrev !== null && row.prev_hash !== expectedPrev) || row.entry_hash !== row.computed_hash) {
+        chainValid = false;
+        break;
+      }
+      expectedPrev = row.entry_hash;
+      afterChainIndex = Number(row.chain_index);
+      verifiedCount++;
     }
-    expectedPrev = row.entry_hash;
+    if (!chainValid || auditChain.rows.length < 2000) break;
   }
   checks.push({
     name: "audit_hash_chain",
     passed: chainValid,
     detail: chainValid
-      ? `Verified SHA-256 hash chain across ${auditChain.rows.length} audit event(s)`
+      ? `Verified SHA-256 hash chain across ${verifiedCount} audit event(s)`
       : "Hash chain mismatch detected in audit_events",
   });
 

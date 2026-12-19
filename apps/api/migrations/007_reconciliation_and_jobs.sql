@@ -16,7 +16,7 @@ ALTER TABLE import_batches ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON import_batches
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT ON import_batches TO reconcilex_workspace;
+GRANT SELECT, INSERT ON import_batches TO rupeetrace_workspace;
 CREATE INDEX import_batches_tenant_time_idx ON import_batches (tenant, created_at DESC);
 
 CREATE TABLE import_errors (
@@ -33,7 +33,7 @@ ALTER TABLE import_errors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON import_errors
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT ON import_errors TO reconcilex_workspace;
+GRANT SELECT, INSERT ON import_errors TO rupeetrace_workspace;
 
 CREATE TABLE reconciliation_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -51,7 +51,7 @@ ALTER TABLE reconciliation_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON reconciliation_runs
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT ON reconciliation_runs TO reconcilex_workspace;
+GRANT SELECT, INSERT ON reconciliation_runs TO rupeetrace_workspace;
 
 CREATE TABLE match_proposals (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -77,7 +77,7 @@ ALTER TABLE match_proposals ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON match_proposals
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON match_proposals TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON match_proposals TO rupeetrace_workspace;
 CREATE INDEX match_proposals_tenant_status_idx ON match_proposals (tenant, status, created_at DESC);
 
 CREATE TABLE reconciliation_exceptions (
@@ -100,7 +100,7 @@ ALTER TABLE reconciliation_exceptions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON reconciliation_exceptions
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON reconciliation_exceptions TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON reconciliation_exceptions TO rupeetrace_workspace;
 
 CREATE TABLE background_jobs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -123,7 +123,7 @@ ALTER TABLE background_jobs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON background_jobs
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON background_jobs TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON background_jobs TO rupeetrace_workspace;
 CREATE INDEX background_jobs_poll_idx ON background_jobs (status, next_run_at) WHERE status IN ('queued', 'running');
 
 CREATE TABLE audit_events (
@@ -141,6 +141,6 @@ ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON audit_events
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT ON audit_events TO reconcilex_workspace;
+GRANT SELECT, INSERT ON audit_events TO rupeetrace_workspace;
 CREATE TRIGGER immutable_audit_events BEFORE UPDATE OR DELETE OR TRUNCATE ON audit_events FOR EACH STATEMENT EXECUTE FUNCTION forbid_history_change();
 CREATE INDEX audit_events_tenant_time_idx ON audit_events (tenant, created_at DESC);

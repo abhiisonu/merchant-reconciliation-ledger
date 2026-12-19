@@ -15,6 +15,7 @@ export interface EvidenceRecord {
   reference: string;
   businessDate: string;
   amountPaise: string;
+  grossAmountPaise?: string;
   feePaise: string;
 }
 
@@ -226,9 +227,11 @@ export function runDeterministicReconciliation(
       list.push(r);
       invoicesByRef.set(r.reference, list);
     } else if (r.kind === "payment") {
-      const list = paymentsByRef.get(r.reference) ?? [];
-      list.push(r);
-      paymentsByRef.set(r.reference, list);
+      if (BigInt(r.amountPaise) > 0n) {
+        const list = paymentsByRef.get(r.reference) ?? [];
+        list.push(r);
+        paymentsByRef.set(r.reference, list);
+      }
       paymentsByExtId.set(r.externalId, r);
     } else if (r.kind === "payout") {
       const list = payoutsByRef.get(r.reference) ?? [];
@@ -259,7 +262,7 @@ export function runDeterministicReconciliation(
         discrepancyPaise: "0",
         legs: buildInvoiceLegs(amount).map((l) => [l.account, l.amount.toString()]),
       });
-    } else if (r.kind === "payment") {
+    } else if (r.kind === "payment" && amount > 0n) {
       propose({
         key: `book/${r.id}`,
         ruleId: "RX-BOOK-PAY",
@@ -281,7 +284,7 @@ export function runDeterministicReconciliation(
   // Pass 3, 5, 6, 6B, 7: Invoice-to-payment allocation (exact, partial, multi-pay, grouped, subset-sum, M:N Edmonds-Karp flow)
   for (const r of rows) {
     if (r.kind !== "payment") continue;
-    if (!isApproved(`book/${r.id}`)) continue;
+    if (!isApproved(`book/${r.id}`) || BigInt(r.amountPaise) <= 0n) continue;
 
     const paymentAmt = BigInt(r.amountPaise);
     const refInvoices = invoicesByRef.get(r.reference) ?? [];
@@ -336,10 +339,18 @@ export function runDeterministicReconciliation(
         if (handledMultiPayRefs.has(r.reference)) continue;
         handledMultiPayRefs.add(r.reference);
 
-        const approvedPays = refPayments.filter((p) => isApproved(`book/${p.id}`));
+        let maxInvDate = "";
+        for (const inv of refInvoices) {
+          if (inv.businessDate > maxInvDate) maxInvDate = inv.businessDate;
+        }
+        const nonInvertedPays = refPayments.filter(
+          (p) => p.businessDate >= maxInvDate,
+        );
+        const approvedPays = nonInvertedPays.filter((p) => isApproved(`book/${p.id}`));
         const approvedInvs = refInvoices.filter((i) => isApproved(`book/${i.id}`));
         if (
-          approvedPays.length === refPayments.length &&
+          approvedPays.length > 0 &&
+          approvedPays.length === nonInvertedPays.length &&
           approvedInvs.length === refInvoices.length
         ) {
           const totalPays = approvedPays.reduce((s, p) => s + BigInt(p.amountPaise), 0n);
@@ -550,12 +561,13 @@ export function runDeterministicReconciliation(
       });
       continue;
     }
-    if (payment.amountPaise !== r.amountPaise) {
+    const paymentGrossPaise = payment.grossAmountPaise ?? payment.amountPaise;
+    if (paymentGrossPaise !== r.amountPaise) {
       exceptions.push({
         record: r.externalId,
         kind: "payout",
         category: "gross_mismatch",
-        reason: `Payout gross ${r.amountPaise}p differs from payment ${payment.amountPaise}p`,
+        reason: `Payout gross ${r.amountPaise}p differs from payment ${paymentGrossPaise}p`,
       });
       continue;
     }
@@ -642,26 +654,36 @@ export function runDeterministicReconciliation(
   }
 
   // Pass 8: Many-to-One Grouped Bank Settlement (lump-sum NEFT credit for N payouts)
-  const unmatchedPayouts = rows.filter(
-    (r) =>
-      r.kind === "payout" &&
-      !matchedPayoutIds.has(r.id) &&
-      !banksByRef.has(r.externalId) &&
-      paymentsByExtId.has(r.reference) &&
-      (payoutsByRef.get(r.reference)?.length ?? 0) === 1 &&
-      paymentsByExtId.get(r.reference)!.amountPaise === r.amountPaise &&
-      paymentsByExtId.get(r.reference)!.businessDate <= r.businessDate,
-  );
+  const unmatchedPayouts = rows
+    .filter(
+      (r) =>
+        r.kind === "payout" &&
+        !matchedPayoutIds.has(r.id) &&
+        !banksByRef.has(r.externalId) &&
+        paymentsByExtId.has(r.reference) &&
+        (payoutsByRef.get(r.reference)?.length ?? 0) === 1 &&
+        (paymentsByExtId.get(r.reference)!.grossAmountPaise ??
+          paymentsByExtId.get(r.reference)!.amountPaise) === r.amountPaise &&
+        paymentsByExtId.get(r.reference)!.businessDate <= r.businessDate,
+    )
+    .sort((a, b) => (a.businessDate < b.businessDate ? -1 : a.businessDate > b.businessDate ? 1 : 0));
   const payoutById = new Map(unmatchedPayouts.map((p) => [p.id, p]));
 
+  // Compute all claims against the same pool. Consuming a batch greedily
+  // would let import order decide which of two credits owns its payouts.
+  const claims = new Map<string, number>();
+  const uncertain = new Set<string>();
+  const searches = new Map<string, SubsetSearchResult>();
   for (const bank of rows) {
     if (bank.kind !== "bank" || matchedBankIds.has(bank.id)) continue;
     if (payoutsByExtId.has(bank.reference)) continue;
 
     const bankAmt = BigInt(bank.amountPaise);
-    const eligiblePayouts = unmatchedPayouts.filter(
-      (p) => !matchedPayoutIds.has(p.id) && p.businessDate <= bank.businessDate,
-    );
+    const eligiblePayouts: EvidenceRecord[] = [];
+    for (const p of unmatchedPayouts) {
+      if (p.businessDate > bank.businessDate) break;
+      if (!matchedPayoutIds.has(p.id)) eligiblePayouts.push(p);
+    }
 
     const subset = boundedSubsetSum(
       eligiblePayouts.map((p) => ({
@@ -671,6 +693,33 @@ export function runDeterministicReconciliation(
       bankAmt,
     );
 
+    searches.set(bank.id, subset);
+    if (subset.kind === "unique") {
+      for (const { id } of subset.subset) claims.set(id, (claims.get(id) ?? 0) + 1);
+    } else if (subset.kind === "ambiguous") {
+      // A truncated or ambiguous search cannot release candidates for a competing batch.
+      for (const p of eligiblePayouts) {
+        if (BigInt(p.amountPaise) - BigInt(p.feePaise) <= bankAmt) uncertain.add(p.id);
+      }
+    }
+  }
+
+  for (const bank of rows) {
+    const subset = searches.get(bank.id);
+    if (!subset || bank.kind !== "bank") continue;
+    // Singletons always go to manual bank review. They can block a batch,
+    // but must keep the unmatched_bank category used by the review workflow.
+    if (subset.kind === "unique" && subset.subset.length >= 2 &&
+        subset.subset.some(({ id }) => claims.get(id)! > 1 || uncertain.has(id))) {
+      ambiguousCount++;
+      exceptions.push({
+        record: bank.externalId,
+        kind: "bank",
+        category: "ambiguous_bank_settlement",
+        reason: "Another bank credit may claim one or more of the same payouts",
+      });
+      continue;
+    }
     if (subset.kind === "unique" && subset.subset.length >= 2) {
       const groupedPayouts = subset.subset.map((s) => payoutById.get(s.id)!);
       const allPaymentsBooked = groupedPayouts.every((p) => {
@@ -687,7 +736,7 @@ export function runDeterministicReconciliation(
           ruleId: "RX-SETTLE-BATCH-SUBSET",
           ruleVersion: "2.0.0",
           title: `Confirm grouped batch settlement (${groupedPayouts.length} payouts)`,
-          explanation: `Bank ${bank.externalId} (${bankAmt}p) matches unique net sum of ${groupedPayouts.length} payouts`,
+          explanation: `Bank ${bank.externalId} (${bank.amountPaise}p) matches unique net sum of ${groupedPayouts.length} payouts`,
           confidence: "grouped",
           score: 840,
           date: bank.businessDate,

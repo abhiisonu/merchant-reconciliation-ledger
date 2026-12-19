@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { invalidateKeys } from "../lib/queryKeys";
 import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck } from "lucide-react";
 import { apiFetch } from "../lib/api.js";
 
@@ -44,7 +45,7 @@ export default function IntegrityView({
   readOnly: boolean;
 }) {
   const qc = useQueryClient();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["integrity"],
     queryFn: ({ signal }) => apiFetch<IntegrityReport>("integrity", { signal }),
   });
@@ -73,9 +74,9 @@ export default function IntegrityView({
     <>
       <div className="page-header">
         <div>
-          <h2 className="page-title">Financial Integrity &amp; Cryptographic Telemetry</h2>
+          <h2 className="page-title">Integrity checks</h2>
           <span className="page-sub">
-            Live PostgreSQL invariant checks, Binary Merkle Audit Root, Transactional Outbox &amp; Worker Heartbeats
+            Check ledger balances, audit proofs and worker health.
           </span>
         </div>
         <div className="row-gap">
@@ -90,14 +91,19 @@ export default function IntegrityView({
           )}
           <button
             className="btn"
-            onClick={() => void qc.invalidateQueries()}
+            onClick={() => void invalidateKeys(qc, ["integrity", "audit-merkle-summary", "operations-telemetry"])}
           >
             <RefreshCw size={14} /> Re-verify Now
           </button>
         </div>
       </div>
 
-      {isLoading || !data ? (
+      {isError ? (
+        <div className="card row-between" role="alert">
+          <span style={{ color: "var(--danger)" }}>Could not run invariant checks.</span>
+          <button className="btn btn-sm" onClick={() => void refetch()}>Retry</button>
+        </div>
+      ) : isLoading || !data ? (
         <div className="card">Running invariant checks…</div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -119,6 +125,12 @@ export default function IntegrityView({
           </div>
 
           <div className="grid-2">
+            {merkle.isError && (
+              <div className="card" role="alert">
+                <strong>Merkle Audit Root unavailable</strong>
+                <p style={{ margin: "6px 0 0", color: "var(--text-muted)" }}>{merkle.error.message}</p>
+              </div>
+            )}
             {merkle.data && (
               <div className="card">
                 <div className="row-between" style={{ marginBottom: 8 }}>

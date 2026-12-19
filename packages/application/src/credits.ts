@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { buildSettlementLegs } from "@reconcilex/domain";
+import { buildSettlementLegs } from "@rupeetrace/domain";
 import { ConflictError, NotFoundError } from "./errors.js";
 import {
   lockReconciliation,

@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory=$true)][ValidatePattern('\A[a-z_][a-z0-9_]{0,62}\z')][string]$TargetDatabase
 )
 $ErrorActionPreference = 'Stop'
-if ($TargetDatabase -in 'reconcilex','postgres','template0','template1') {
+if ($TargetDatabase -in 'rupeetrace','postgres','template0','template1') {
   throw 'Choose a new database name for the restore.'
 }
 $source = (Resolve-Path -LiteralPath $BackupFile).ProviderPath
@@ -19,7 +19,7 @@ try {
   # createdb atomically refuses an existing name. Never drop or clean a database.
   Push-Location -LiteralPath (Split-Path $PSScriptRoot)
   try {
-    docker compose exec -T db createdb -U reconcilex --template=template0 $TargetDatabase
+    docker compose exec -T db createdb -U rupeetrace --template=template0 $TargetDatabase
     if ($LASTEXITCODE -ne 0) { throw "Could not create $TargetDatabase. Restore cancelled." }
   } finally {
     Pop-Location
@@ -27,7 +27,7 @@ try {
 
   $restore.StartInfo.FileName = 'docker'
   $restore.StartInfo.WorkingDirectory = Split-Path $PSScriptRoot
-  $restore.StartInfo.Arguments = "compose exec -T db pg_restore -U reconcilex -d $TargetDatabase --single-transaction --exit-on-error"
+  $restore.StartInfo.Arguments = "compose exec -T db pg_restore -U rupeetrace -d $TargetDatabase --single-transaction --exit-on-error"
   $restore.StartInfo.UseShellExecute = $false
   $restore.StartInfo.RedirectStandardInput = $true
   [void]$restore.Start()

@@ -1,5 +1,5 @@
 -- Run once as the migration administrator after migration 018.
--- psql -X -U <administrator> -d reconcilex -f scripts/bootstrap-runtime.sql
+-- psql -X -U <administrator> -d rupeetrace -f scripts/bootstrap-runtime.sql
 -- Use a distinct generated password for each prompt. For rotation, run
 -- \password merchant_api_login or \password merchant_worker_login in psql.
 \set ON_ERROR_STOP on

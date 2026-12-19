@@ -11,7 +11,7 @@ ALTER TABLE accounting_periods ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_scope ON accounting_periods
   USING (tenant = current_setting('app.tenant'))
   WITH CHECK (tenant = current_setting('app.tenant'));
-GRANT SELECT, INSERT, UPDATE ON accounting_periods TO reconcilex_workspace;
+GRANT SELECT, INSERT, UPDATE ON accounting_periods TO rupeetrace_workspace;
 
 CREATE OR REPLACE FUNCTION post_journal(
   p_source text,
@@ -100,4 +100,4 @@ CREATE TRIGGER trg_chain_audit_event
   FOR EACH ROW EXECUTE FUNCTION chain_audit_event();
 
 ALTER TABLE reconciliation_runs ADD COLUMN IF NOT EXISTS summary jsonb NOT NULL DEFAULT '{}'::jsonb;
-GRANT UPDATE ON import_batches TO reconcilex_workspace;
+GRANT UPDATE ON import_batches TO rupeetrace_workspace;

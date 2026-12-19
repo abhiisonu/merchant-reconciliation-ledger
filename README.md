@@ -1,10 +1,12 @@
-# Merchant Reconciliation Ledger
+# RupeeTrace — Merchant Reconciliation Ledger
 
-A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did the processor deduct a fee? This application traces the invoice, payment, payout and independent bank credit, shows the proposed accounting entries and lets a reviewer approve or dispute the match.
+A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did the processor deduct a fee? **RupeeTrace** traces the invoice, payment, payout and independent bank credit, shows the proposed accounting entries and lets a reviewer approve or dispute the match.
 
-**TypeScript · React · Fastify · PostgreSQL · Docker Compose**
+**TypeScript · React 19 · Fastify · PostgreSQL 17 · Redis 7 · Docker Compose**
 
-![Merchant dashboard after booking seven records and settling one payout](docs/images/overview.png)
+![Financial overview and unsettled bank credits](docs/images/overview.png)
+
+[Release status](docs/progress/STATUS.md) · [Architecture](docs/ARCHITECTURE.md) · [Verification](docs/progress/VERIFICATION_LOG.md) · [Limits](docs/LIMITATIONS.md)
 
 ## Run locally
 
@@ -13,6 +15,7 @@ With Docker Compose v2 running, use the following commands.
 ```sh
 git clone https://github.com/abhiisonu/merchant-reconciliation-ledger.git
 cd merchant-reconciliation-ledger
+git switch rupeetrace/foundation
 docker compose --profile demo up -d --build --wait
 ```
 
@@ -35,8 +38,8 @@ Stop with `docker compose --profile demo down`. The database volume persists.
 | [Domain](packages/domain/src/reconciliation.ts) | Integer paise, deterministic matching, bounded subset search and ambiguity detection |
 | [Application](packages/application/src/reconcile.ts) | Review decisions, evidence comparisons, row locks and subledger updates |
 | [PostgreSQL](apps/api/migrations) | Tenant policies, balanced journal posting, immutable history, account balances and job storage |
-| [API](apps/api/src/routes.ts) | Session-scoped operations, idempotency, cursor pagination, CSV exports and telemetry |
-| [Worker](apps/worker/src/worker.ts) | Queued reconciliation, retries, heartbeats and a local outbox relay |
+| [API](apps/api/src/routes.ts) | Modular route plugins, Redis Lua rate limiting, HMAC-SHA256 webhooks, paginated streaming CSV exports |
+| [Worker](apps/worker/src/worker.ts) | `FOR UPDATE SKIP LOCKED` reconciliation, async OCR (`document.ocr`), retries, outbox relay |
 | [Web](apps/web/src/views) | Review, exceptions, ledger, period controls and audit inspection |
 
 A new import invalidates pending proposals when it inserts evidence. Rerunning the engine refreshes eligible proposals. A reviewer cannot approve a stale decision. Search groups beyond the subset solver's 20-candidate bound require manual review.
@@ -47,13 +50,19 @@ The bank reconciliation panel compares imported credits with posted settlements 
 
 Use **Dry run** to preview how the reconciliation engine would change the queue. Exact proposals may be reviewed and posted in a single transaction. CSV and TSV files with different headers can be mapped before validation. Start with an explicit evidence kind and monetary unit.
 
-### Optional invoice image review
+### Refunds and chargebacks
+
+In **Invoices & Payments**, select **Payments** and **View returns**. Start with an already settled payment and the confirmed bank debit. Unallocate any invoice amount needed for a partial or full return. Enter the bank reference, date and amount, review the journal and post it. For chargebacks, record any fee charged with that same debit. A confirmed bank credit can reverse a recorded return without changing the original journal.
+
+[Return accounting and scope](docs/RETURNS.md)
+
+### Document review and retention
 
 ```sh
 docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait
 ```
 
-In **Import CSV**, choose **Review invoice image**. Select a PNG or JPEG, check the recognized words against their source regions, then enter the verified invoice values. The resulting draft goes through the same validation as other imports. Recognition runs locally in an isolated OCR container. Images are held for review and processing and are not retained.
+In **Import CSV**, choose **Review invoice documents**. Select up to eight PNG, JPEG, or PDF files. Review highlighted words against the source page and enter one invoice per document. Complete rows can be sent together to the import draft for validation. Recognition and PDF rendering run locally in an isolated container. The default demo includes OCR. The overlay above adds isolation and resource limits. Explicitly archived originals persist in PostgreSQL. Administrators can queue recognition from the archive, inspect the text and remove the document and its derived job result. Backups retain their original contents.
 
 [Product maturity register](docs/MATURITY.md) · [HTTPS runtime with restricted database roles](docs/DEPLOYMENT.md)
 
@@ -68,6 +77,8 @@ pnpm audit --prod
 pnpm test:e2e
 pnpm exec playwright install chromium
 pnpm test:browser
+pnpm exec playwright test tests/documents.spec.mjs --workers=1
+node scripts/review.mjs --check
 ```
 
 - [Database tests](apps/api/src/ledgercore.integration.test.ts) cover tenant isolation, parallel allocations, stale approvals, period locks, transaction retries and replaying a 2,000-row import.

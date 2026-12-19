@@ -2,15 +2,15 @@ services:
   db:
     image: postgres:17.9
     environment:
-      POSTGRES_USER: reconcilex
-      POSTGRES_DB: reconcilex
+      POSTGRES_USER: rupeetrace
+      POSTGRES_DB: rupeetrace
       POSTGRES_PASSWORD_FILE: /run/secrets/owner_password
     secrets: [owner_password]
     volumes:
       - ledger:/var/lib/postgresql/data
     networks: [storage]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U reconcilex -d reconcilex"]
+      test: ["CMD-SHELL", "pg_isready -U rupeetrace -d rupeetrace"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -30,6 +30,8 @@ services:
     environment:
       DATABASE_URL_FILE: /run/secrets/api_url
       COOKIE_SECURE: "true"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      TRUST_PROXY: "true"
       DEMO_MODE: "false"
     secrets: [api_url]
     networks: [storage, ingress]

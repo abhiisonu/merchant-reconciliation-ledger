@@ -26,16 +26,16 @@ importers:
 
   apps/api:
     dependencies:
-      '@reconcilex/application':
+      '@rupeetrace/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@reconcilex/contracts':
+      '@rupeetrace/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      '@reconcilex/database':
+      '@rupeetrace/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@reconcilex/domain':
+      '@rupeetrace/domain':
         specifier: workspace:*
         version: link:../../packages/domain
       fastify:
@@ -63,9 +63,9 @@ importers:
 
   apps/web:
     dependencies:
-      '@fontsource-variable/inter':
-        specifier: ^5.3.2
-        version: 5.3.2
+      '@fontsource-variable/ibm-plex-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.1
         version: 5.3.1
@@ -112,10 +112,10 @@ importers:
 
   apps/worker:
     dependencies:
-      '@reconcilex/application':
+      '@rupeetrace/application':
         specifier: workspace:*
         version: link:../../packages/application
-      '@reconcilex/database':
+      '@rupeetrace/database':
         specifier: workspace:*
         version: link:../../packages/database
       pg:
@@ -140,13 +140,13 @@ importers:
 
   packages/application:
     dependencies:
-      '@reconcilex/contracts':
+      '@rupeetrace/contracts':
         specifier: workspace:*
         version: link:../contracts
-      '@reconcilex/database':
+      '@rupeetrace/database':
         specifier: workspace:*
         version: link:../database
-      '@reconcilex/domain':
+      '@rupeetrace/domain':
         specifier: workspace:*
         version: link:../domain
       pg:
@@ -373,8 +373,8 @@ packages:
   '@fastify/proxy-addr@5.1.3':
     resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
 
-  '@fontsource-variable/inter@5.3.2':
-    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+  '@fontsource-variable/ibm-plex-sans@5.3.1':
+    resolution: {integrity: sha512-q1+RXYULMId4Bi579nef8g5v1frmpfniMguOQrVzENha/xDrXlwP2WNl6hkZuNm0lLfHKHIaxVpZX85TKnaoyw==}
 
   '@fontsource-variable/jetbrains-mono@5.3.1':
     resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
@@ -1602,7 +1602,7 @@ snapshots:
       '@fastify/forwarded': 3.1.2
       ipaddr.js: 2.5.0
 
-  '@fontsource-variable/inter@5.3.2': {}
+  '@fontsource-variable/ibm-plex-sans@5.3.1': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
 
