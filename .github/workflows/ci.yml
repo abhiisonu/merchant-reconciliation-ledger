@@ -14,11 +14,10 @@ jobs:
       - run: npm install --global pnpm@11.25.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm audit --prod
-      - run: docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait --wait-timeout 120
+      - run: docker compose --profile demo up -d --build --wait --wait-timeout 120
       - run: pnpm verify
       - run: pnpm test:e2e
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
-      - run: pnpm exec playwright test tests/documents.spec.mjs --workers=1
       - if: failure()
-        run: docker compose -f compose.yaml -f compose.ocr.yaml --profile demo logs --tail 30
+        run: docker compose --profile demo logs --tail 30

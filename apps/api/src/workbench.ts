@@ -18,6 +18,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { member } from "./access.js";
+import { mapError, withIdempotency } from "./routes/shared.js";
 
 import { readFile } from "node:fs/promises";
 
@@ -81,6 +82,9 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => listCredits(c, q.filter, q.search, q.page),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -95,6 +99,9 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => traceCredit(c, id),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -108,13 +115,20 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
           reason: z.string().trim().min(10).max(300),
         })
         .parse(req.body);
+      const rawBody = { payout, reason };
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (c) => settleCredit(c, id, payout, reason),
+        (c) =>
+          withIdempotency(req, reply, c, m.tenant, rawBody, async () => ({
+            data: await settleCredit(c, id, payout, reason),
+          })),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -139,6 +153,9 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => listPaymentReturns(c, id),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -161,9 +178,15 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (c) => recordPaymentReturn(c, { ...body, paymentId: id }),
+        (c) =>
+          withIdempotency(req, reply, c, m.tenant, body, async () => ({
+            data: await recordPaymentReturn(c, { ...body, paymentId: id }),
+          })),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -172,13 +195,20 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
       const { id } = idParam.parse(req.params);
       const { reference, date, reason } = returnFields.parse(req.body);
       const m = member(req);
+      const rawBody = { reference, date, reason };
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (c) => reversePaymentReturn(c, id, reference, date, reason),
+        (c) =>
+          withIdempotency(req, reply, c, m.tenant, rawBody, async () => ({
+            data: await reversePaymentReturn(c, id, reference, date, reason),
+          })),
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -193,6 +223,9 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         snapshot,
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });
@@ -351,6 +384,9 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         },
       );
     } catch (err) {
+      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
+        return mapError(err, reply);
+      }
       return handleErr(err, reply);
     }
   });

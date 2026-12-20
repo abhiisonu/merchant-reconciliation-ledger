@@ -433,7 +433,6 @@ async function main() {
   const paths = openapi.data.paths;
   assert.equal(paths["/api/v1/payments/{id}/returns"].post.parameters[0].name, "id");
   assert.deepEqual(paths["/api/v1/webhooks/gateway"].post.security, [{ signature: [] }]);
-  assert.deepEqual(paths["/api/v1/documents/recognize-async/{jobId}"].get.security, [{ session: [] }]);
   assert.deepEqual(paths["/api/v1/account-recovery/redeem"].post.security, []);
   assert.equal(paths["/assets/{file}"], undefined);
 

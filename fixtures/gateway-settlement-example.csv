@@ -1,0 +1,3 @@
+entity_id,type,order_id,settlement_id,settlement_utr,created_at,amount,fee,tax
+pay_DEMO001,payment,ORDER-001,set_DEMO001,HDFCN263541234567,02/12/2026,10000.00,200.00,36.00
+pay_DEMO002,payment,ORDER-002,set_DEMO001,HDFCN263541234567,02/12/2026,5000.00,100.00,18.00

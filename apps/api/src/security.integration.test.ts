@@ -1,10 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createPgPool } from "@rupeetrace/database";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { provision, registerAccess } from "./access.js";
-import { registerDocumentArchive } from "./documentArchive.js";
-import { registerDocuments } from "./documents.js";
 import { registerApiRoutes } from "./routes.js";
 
 const DATABASE_URL =
@@ -17,8 +15,6 @@ const app = buildApp(pool);
 
 registerAccess(app, pool);
 registerApiRoutes(app, pool);
-registerDocuments(app);
-registerDocumentArchive(app, pool);
 
 async function loginAs(login: string, password: string): Promise<string> {
   const res = await app.inject({
@@ -322,78 +318,7 @@ describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injectio
     expect(duringLockout.statusCode).toBe(423);
   });
 
-  it("blocks polyglot uploads, digest tampering, control filenames, non-admin deletion, and cross-tenant archive reads", async () => {
-    const analystCookie = await loginAs(`ana-${runId}`, "strong-synth-pass-1");
-    const otherCookie = await loginAs(`oth-${runId}`, "strong-synth-pass-1");
 
-    // Minimal valid 1x1 PNG
-    const validPng = Buffer.from(
-      "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cf0000000300010005fe2a940000000049454e44ae426082",
-      "hex",
-    );
-    const digest = createHash("sha256").update(validPng).digest("hex");
-
-    // 1) Polyglot SVG pretending to be image/png must fail magic-byte detection
-    const svgPayload = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
-    const svgDigest = createHash("sha256").update(svgPayload).digest("hex");
-    const polyglot = await app.inject({
-      method: "POST",
-      url: `/api/v1/documents/archive/${svgDigest}?filename=evil.png`,
-      headers: { cookie: analystCookie, "x-rupeetrace-client": "local", "content-type": "image/png" },
-      payload: svgPayload,
-    });
-    expect(polyglot.statusCode).toBe(422);
-
-    // 2) Digest mismatch must be rejected
-    const wrongDigest = await app.inject({
-      method: "POST",
-      url: `/api/v1/documents/archive/${"0".repeat(64)}?filename=inv.png`,
-      headers: { cookie: analystCookie, "x-rupeetrace-client": "local", "content-type": "image/png" },
-      payload: validPng,
-    });
-    expect(wrongDigest.statusCode).toBe(422);
-
-    // 3) Control character in filename rejected
-    const ctrlName = await app.inject({
-      method: "POST",
-      url: `/api/v1/documents/archive/${digest}?filename=${encodeURIComponent("bad\nname.png")}`,
-      headers: { cookie: analystCookie, "x-rupeetrace-client": "local", "content-type": "image/png" },
-      payload: validPng,
-    });
-    expect(ctrlName.statusCode).toBe(400);
-
-    // 4) Valid upload succeeds, served as octet-stream attachment, isolated across tenants, and protected against analyst removal
-    const stored = await app.inject({
-      method: "POST",
-      url: `/api/v1/documents/archive/${digest}?filename=inv.png`,
-      headers: { cookie: analystCookie, "x-rupeetrace-client": "local", "content-type": "image/png" },
-      payload: validPng,
-    });
-    expect(stored.statusCode).toBe(200);
-
-    const download = await app.inject({
-      method: "GET",
-      url: `/api/v1/documents/archive/${digest}`,
-      headers: { cookie: analystCookie },
-    });
-    expect(download.statusCode).toBe(200);
-    expect(download.headers["content-type"]).toContain("application/octet-stream");
-    expect(download.headers["content-disposition"]).toContain("attachment");
-
-    const crossDownload = await app.inject({
-      method: "GET",
-      url: `/api/v1/documents/archive/${digest}`,
-      headers: { cookie: otherCookie },
-    });
-    expect(crossDownload.statusCode).toBe(404);
-
-    const analystDelete = await app.inject({
-      method: "POST",
-      url: `/api/v1/documents/archive/${digest}/remove`,
-      headers: { cookie: analystCookie, "x-rupeetrace-client": "local" },
-    });
-    expect(analystDelete.statusCode).toBe(403);
-  });
 });
 
 it("refuses a stale workspace write after another tab changes the session", async () => {

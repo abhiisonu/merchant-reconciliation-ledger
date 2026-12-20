@@ -5,9 +5,11 @@ import {
   buildReceiptLegs,
   buildSettlementLegs,
 } from "./accounting.js";
-import { detectFeeAnomalies } from "./anomaly.js";
-import { BloomFilter, normalizeReference } from "./bloom.js";
 import { solveBipartiteAllocationFlow } from "./graphMatching.js";
+
+function normalizeIdentity(value: string): string {
+  return value.trim().toUpperCase().replace(/\s+/g, "");
+}
 
 export interface EvidenceRecord {
   id: string;
@@ -219,13 +221,12 @@ export function runDeterministicReconciliation(
   const payoutsByRef = new Map<string, EvidenceRecord[]>();
   const payoutsByExtId = new Map<string, EvidenceRecord>();
   const banksByRef = new Map<string, EvidenceRecord[]>();
-  const seenKeysBloom = new BloomFilter(Math.max(256, rows.length * 2), 0.005);
   const seenExactKeys = new Set<string>();
   const uniqueRows: EvidenceRecord[] = [];
 
   for (const r of rows) {
-    const normKey = normalizeReference(`${r.kind}:${r.externalId}`);
-    if (seenKeysBloom.mightContain(normKey) && seenExactKeys.has(normKey)) {
+    const normKey = normalizeIdentity(`${r.kind}:${r.externalId}`);
+    if (seenExactKeys.has(normKey)) {
       exceptions.push({
         record: r.externalId,
         kind: r.kind,
@@ -234,7 +235,6 @@ export function runDeterministicReconciliation(
       });
       continue;
     }
-    seenKeysBloom.add(normKey);
     seenExactKeys.add(normKey);
     uniqueRows.push(r);
     if (r.kind === "invoice") {
@@ -850,25 +850,6 @@ export function runDeterministicReconciliation(
         reason: `No bank statement row found for payout ${p.externalId}`,
       });
     }
-  }
-
-  // Pass 9: Welford Streaming Z-Score Fee Anomaly Screening
-  const feeAnomalies = detectFeeAnomalies(
-    uniqueRows
-      .filter((r) => r.kind === "payout")
-      .map((r) => ({
-        externalId: r.externalId,
-        grossPaise: BigInt(r.amountPaise),
-        feePaise: BigInt(r.feePaise),
-      })),
-  );
-  for (const a of feeAnomalies) {
-    exceptions.push({
-      record: a.externalId,
-      kind: "payout",
-      category: "fee_bps_outlier",
-      reason: `Effective fee ${a.feeBps} bps exceeds streaming Welford baseline (${a.meanBps} bps, z=${a.zScore})`,
-    });
   }
 
   return { proposals, exceptions, ambiguousCount, summary };

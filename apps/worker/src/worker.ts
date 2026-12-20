@@ -7,24 +7,9 @@ import { z } from "zod";
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
-  DOCUMENT_OCR_URL: z.string().url().optional(),
   WORKER_POLL_MS: z.coerce.number().int().min(200).max(30000).default(1000),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
 });
-
-// Retain searchable text and geometry only. Raster previews belong to interactive review.
-const recognition = z.object({
-  dimensions: z.tuple([z.int().positive(), z.int().positive()]),
-  words: z.array(z.object({
-    text: z.string(), line: z.string(), confidence: z.number(), box: z.array(z.number()).length(4),
-  })),
-  warning: z.string().optional(),
-  preprocessed: z.boolean().optional(),
-});
-const archivedResult = z.union([
-  recognition,
-  z.object({ pages: z.array(recognition.extend({ page: z.number().int().positive() })).nonempty() }),
-]);
 
 const urlFile = process.env.DATABASE_URL_FILE;
 const env = envSchema.parse(urlFile ? {...process.env,DATABASE_URL:readFileSync(urlFile,"utf8").trim()} : process.env);
@@ -37,7 +22,6 @@ pool.on("error", (err) => {
 let processedTotal = 0n;
 let failedTotal = 0n;
 let outboxRelayedTotal = 0n;
-let activeOcr = 0;
 
 async function pruneExpiredState(): Promise<void> {
   await pool.query(`DELETE FROM idempotency_keys WHERE expires_at < now()`);
@@ -176,7 +160,7 @@ async function claimNextJob(): Promise<ClaimedJob | null> {
          SELECT id
          FROM background_jobs
          WHERE status = 'queued' AND next_run_at <= now()
-            AND ($2::boolean OR job_type <> 'document.ocr')
+            AND job_type IN ('reconciliation.run', 'integrity.verify')
          ORDER BY created_at ASC
          LIMIT 1
          FOR UPDATE SKIP LOCKED
@@ -190,7 +174,7 @@ async function claimNextJob(): Promise<ClaimedJob | null> {
        FROM next_job
        WHERE j.id = next_job.id
        RETURNING j.id::text, j.tenant, j.job_type, j.payload, j.attempts, j.max_attempts, j.locked_by`,
-      [workerId + ":" + randomUUID(), activeOcr < 2],
+      [workerId + ":" + randomUUID()],
     );
     await client.query("COMMIT");
     return res.rows[0] ?? null;
@@ -203,9 +187,6 @@ async function claimNextJob(): Promise<ClaimedJob | null> {
 }
 
 async function processJob(job: ClaimedJob): Promise<void> {
-  const isOcr = job.job_type === "document.ocr";
-  if (isOcr) activeOcr++;
-  let ocrStatus: number | undefined;
   const leaseExtender = setInterval(() => {
     void pool
       .query(
@@ -226,47 +207,6 @@ async function processJob(job: ClaimedJob): Promise<void> {
       );
       if (updated.rowCount !== 1) throw new Error("Job lease lost");
     };
-    if (isOcr) {
-      if (!env.DOCUMENT_OCR_URL) throw new Error("DOCUMENT_OCR_URL is not configured on worker");
-      const digest = String(job.payload?.digest ?? "");
-      if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error("Invalid document digest");
-      const row = await withTransaction(
-        pool,
-        {
-          tenant: job.tenant,
-          actor: `worker:${workerId}`,
-          traceId: typeof job.payload?.traceId === "string" ? job.payload.traceId : "",
-        },
-        { write: false, maxRetries: 2 },
-        async (client) => {
-          const doc = await client.query<{ media_type: string; content: Buffer }>(
-            `SELECT media_type, content FROM preserved_documents WHERE digest = $1 LIMIT 1`,
-            [digest],
-          );
-          return doc.rows[0] ?? null;
-        },
-      );
-      if (!row) throw new Error(`Archived document ${digest} not found`);
-      const lang = job.payload?.lang === "eng+hin" ? "eng+hin" : "eng";
-      const res = await fetch(env.DOCUMENT_OCR_URL, {
-        method: "POST",
-        headers: { "Content-Type": row.media_type, "x-ocr-lang": lang },
-        body: Uint8Array.from(row.content),
-        signal: AbortSignal.any([
-          shutdownController.signal,
-          AbortSignal.timeout(row.media_type === "application/pdf" ? 36_000 : 35_000),
-        ]),
-        redirect: "error",
-      });
-      if (res.status !== 200) {
-        ocrStatus = res.status;
-        await res.body?.cancel().catch(() => {});
-        throw new Error(`OCR service responded ${res.status}`);
-      }
-      const data = await res.json();
-      if (data?.digest !== digest) throw new Error("Unexpected OCR digest");
-      await complete(pool, archivedResult.parse(data));
-    } else {
       await withTransaction(
         pool,
         {
@@ -288,33 +228,16 @@ async function processJob(job: ClaimedJob): Promise<void> {
           throw new Error(`Unknown job type: ${job.job_type}`);
         },
       );
-    }
 
     processedTotal += 1n;
   } catch (err) {
     failedTotal += 1n;
-    // Job errors are visible to workspace members. Parser diagnostics may quote source text.
-    const abortedOnShutdown = isOcr && shutdownController.signal.aborted;
-    const isTransient429 = ocrStatus === 429;
-    const message = abortedOnShutdown
-      ? "Requeued during worker shutdown"
-      : isOcr
-        ? (ocrStatus ? `OCR service responded ${ocrStatus}` : "Document recognition failed")
-        : err instanceof Error ? err.message : String(err);
-    const deadLetter = !abortedOnShutdown && !isTransient429 && job.attempts >= job.max_attempts;
-    // Give the service a full PDF processing window before retrying a busy response,
-    // and bound free 429 retries to 1 hour from creation so zombies cannot block dedup forever.
-    const backoffSeconds = abortedOnShutdown ? 5 : isTransient429 ? 40 : Math.min(300, Math.pow(2, job.attempts));
+    const message = err instanceof Error ? err.message : String(err);
+    const deadLetter = job.attempts >= job.max_attempts;
+    const backoffSeconds = Math.min(300, 2 ** job.attempts);
     await pool.query(
       `UPDATE background_jobs
-       SET status = CASE
-             WHEN $6 AND now() - created_at >= interval '1 hour' AND attempts >= max_attempts THEN 'dead_letter'
-             ELSE $2
-           END,
-           attempts = CASE
-             WHEN $7 OR ($6 AND now() - created_at < interval '1 hour') THEN GREATEST(0, attempts - 1)
-             ELSE attempts
-           END,
+       SET status = $2,
            last_error = $3,
            next_run_at = now() + ($4 || ' seconds')::interval,
            locked_at = NULL,
@@ -327,18 +250,14 @@ async function processJob(job: ClaimedJob): Promise<void> {
         message.slice(0, 1000),
         String(backoffSeconds),
         job.locked_by,
-        isTransient429,
-        abortedOnShutdown,
       ],
     );
   } finally {
     clearInterval(leaseExtender);
-    if (isOcr) activeOcr--;
   }
 }
 
 let running = true;
-const shutdownController = new AbortController();
 const activeJobs = new Set<Promise<void>>();
 let wakeSleep: (() => void) | null = null;
 let sleepTimer: ReturnType<typeof setTimeout> | null = null;
@@ -347,7 +266,6 @@ let mainPromise: Promise<void> | null = null;
 async function shutdown() {
   if (!running) return;
   running = false;
-  shutdownController.abort();
   if (sleepTimer) {
     clearTimeout(sleepTimer);
     sleepTimer = null;

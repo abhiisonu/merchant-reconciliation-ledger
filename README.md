@@ -1,8 +1,8 @@
-# RupeeTrace — Merchant Reconciliation Ledger
+# RupeeTrace — Financial Reconciliation & Transaction Integrity Engine
 
 A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did the processor deduct a fee? **RupeeTrace** traces the invoice, payment, payout and independent bank credit, shows the proposed accounting entries and lets a reviewer approve or dispute the match.
 
-**TypeScript · React 19 · Fastify · PostgreSQL 17 · Redis 7 · Docker Compose**
+**TypeScript · React 19 · Fastify · PostgreSQL 17 · Docker Compose**
 
 ![Financial overview and unsettled bank credits](docs/images/overview.png)
 
@@ -15,7 +15,7 @@ With Docker Compose v2 running, use the following commands.
 ```sh
 git clone https://github.com/abhiisonu/merchant-reconciliation-ledger.git
 cd merchant-reconciliation-ledger
-docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait
+docker compose --profile demo up -d --build --wait
 ```
 
 Open [localhost:8080](http://localhost:8080). Sign in as `analyst` with `synthetic-demo`. The same password works for `auditor` (read only) and `admin` (period controls). Use synthetic data only. The app and database bind to loopback. Set `RX_PORT` or `RX_DB_PORT` to change the default host ports 8080 and 55432.
@@ -26,7 +26,7 @@ Open [localhost:8080](http://localhost:8080). Sign in as `analyst` with `synthet
 4. Inspect the journal and trial balance. In **Exceptions**, investigate `NEFT-HDFC-UNMATCHED`. The ₹450 credit has no supporting payout.
 5. Reverse the allocation under **Invoices & Payments** and the settlement under **Audit & Reversals** before reversing the original bookings. Each reversal preserves the original entries.
 
-Stop with `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo down`. The database volume persists.
+Stop with `docker compose --profile demo down`. The database volume persists.
 
 ![Reviewing proposed postings alongside their source evidence](docs/images/review.png)
 
@@ -37,8 +37,8 @@ Stop with `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo dow
 | [Domain](packages/domain/src/reconciliation.ts) | Integer paise, deterministic matching, bounded subset search and ambiguity detection |
 | [Application](packages/application/src/reconcile.ts) | Review decisions, evidence comparisons, row locks and subledger updates |
 | [PostgreSQL](apps/api/migrations) | Tenant policies, balanced journal posting, immutable history, account balances and job storage |
-| [API](apps/api/src/routes.ts) | Modular route plugins, Redis Lua rate limiting, HMAC-SHA256 webhooks, paginated streaming CSV exports |
-| [Worker](apps/worker/src/worker.ts) | `FOR UPDATE SKIP LOCKED` reconciliation, async OCR (`document.ocr`), retries, outbox relay |
+| [API](apps/api/src/routes.ts) | Modular route plugins, bounded in-memory rate limiting, HMAC-SHA256 webhooks, paginated streaming CSV exports |
+| [Worker](apps/worker/src/worker.ts) | `FOR UPDATE SKIP LOCKED` reconciliation, retryable reconciliation and integrity jobs |
 | [Web](apps/web/src/views) | Review, exceptions, ledger, period controls and audit inspection |
 
 A new import invalidates pending proposals when it inserts evidence. Rerunning the engine refreshes eligible proposals. A reviewer cannot approve a stale decision. Search groups beyond the subset solver's 20-candidate bound require manual review.
@@ -55,15 +55,9 @@ In **Invoices & Payments**, select **Payments** and **View returns**. Start with
 
 [Return accounting and scope](docs/RETURNS.md)
 
-### Document review and retention
+### Gateway and bank statement formats
 
-```sh
-docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait
-```
-
-In **Import CSV**, choose **Review invoice documents**. Select up to eight PNG, JPEG, or PDF files. Review highlighted words against the source page and enter one invoice per document. Complete rows can be sent together to the import draft for validation. Recognition and PDF rendering run locally in an isolated container. The default demo includes OCR. The overlay above adds isolation and resource limits. Explicitly archived originals persist in PostgreSQL. Administrators can queue recognition from the archive, inspect the text and remove the document and its derived job result. Backups retain their original contents.
-
-[HTTPS runtime with restricted database roles](docs/DEPLOYMENT.md) · [OCR evaluation](docs/OCR_EVALUATION.md)
+The import screen recognizes selected settlement-report and Indian bank credit layouts. Review the converted rows before committing. The sample files are synthetic records modeled on these layouts. Fees and applicable tax are combined into the deduction; refunds are handled through the return workflow, and unsupported rows are reported. See [format notes](docs/IMPORT_FORMATS.md).
 
 ## Verify
 
@@ -76,7 +70,6 @@ pnpm audit --prod
 pnpm test:e2e
 pnpm exec playwright install chromium
 pnpm test:browser
-pnpm exec playwright test tests/documents.spec.mjs --workers=1
 ```
 
 - [Database tests](apps/api/src/ledgercore.integration.test.ts) cover tenant isolation, parallel allocations, stale approvals, period locks, transaction retries and replaying a 2,000-row import.

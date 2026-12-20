@@ -7,7 +7,7 @@ import {
   X,
   ArrowRight,
 } from "lucide-react";
-import { apiFetch, formatInr as money } from "../lib/api.js";
+import { apiFetch, formatInr as money, makeIdempotencyKey } from "../lib/api.js";
 import { invalidateKeys } from "../lib/queryKeys.js";
 import { difference } from "../lib/statement.js";
 import { Modal } from "./Modal.js";
@@ -105,6 +105,7 @@ export function CreditTrace({
     mutationFn: () =>
       apiFetch<{ journalId: string }>(path + "/settle", {
         body: { payout: choice, reason: note },
+        idempotencyKey: makeIdempotencyKey("settle-credit", id, choice, note),
       }),
     onSuccess: async () => {
       await invalidateKeys(qc, [

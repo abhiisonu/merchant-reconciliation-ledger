@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
 import { invalidateKeys } from "../lib/queryKeys.js";
 import { Modal } from "./Modal.js";
 
@@ -56,6 +56,9 @@ export function PaymentReturns({
                   feePaise: kind === "refund" ? "0" : fee,
                 }),
           },
+          idempotencyKey: reverse
+            ? makeIdempotencyKey("rev-ret", reverse.id, reference, date, reason)
+            : makeIdempotencyKey("pay-ret", payment.id, kind, reference, date, amount, fee, reason),
         },
       ),
     onSuccess: async () => {

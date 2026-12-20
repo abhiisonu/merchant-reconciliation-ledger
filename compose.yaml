@@ -27,37 +27,12 @@ services:
       db:
         condition: service_healthy
 
-  redis:
-    profiles: [demo]
-    image: redis:7-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    security_opt:
-      - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  ocr:
-    profiles: [demo]
-    build: ./services/ocr
-    security_opt:
-      - no-new-privileges:true
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7070/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   app:
     profiles: [demo]
     build: .
     environment:
       DATABASE_URL: postgres://rupeetrace:local-synthetic-only@db/rupeetrace
-      REDIS_URL: redis://redis:6379
       DEMO_MODE: "true"
-      DOCUMENT_OCR_URL: http://ocr:7070/recognize
     ports:
       - "127.0.0.1:${RX_PORT:-8080}:3001"
     security_opt:
@@ -70,10 +45,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-      ocr:
-        condition: service_healthy
 
   worker:
     stop_grace_period: 60s
@@ -81,7 +52,6 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://rupeetrace:local-synthetic-only@db/rupeetrace
-      DOCUMENT_OCR_URL: http://ocr:7070/recognize
       WORKER_CONCURRENCY: "4"
     command: ["node", "apps/worker/dist/worker.js"]
     security_opt:
@@ -95,8 +65,6 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-      ocr:
-        condition: service_healthy
 
 volumes:
   pgdata:
