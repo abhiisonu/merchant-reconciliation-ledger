@@ -1,5 +1,7 @@
 ﻿# RupeeTrace Design System — Sovereign Slate & Monolith Carbon
 
+> **Historical record:** Superseded by the Institutional Petrol design system in `apps/web/src/styles/tokens.css` (`#182a27` masthead, `#f5f6f3` canvas, `#126b65` accent, `IBM Plex Sans Variable` + `JetBrains Mono Variable`, no blur).
+
 Source: `apps/web/index.html`, `apps/web/src/styles/tokens.css`, `apps/web/src/style.css`, `apps/web/src/components/BrandMark.tsx`.
 
 ## 1. Atmospheric Surfaces & Institutional Palette

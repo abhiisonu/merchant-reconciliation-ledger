@@ -1,5 +1,7 @@
 ﻿# RupeeTrace Creative Direction & Concept Evaluation
 
+> **Historical record:** Documents early design concepts; live theme tokens (`#182a27` / `#f5f6f3` / `#126b65`, `IBM Plex Sans Variable` + `JetBrains Mono Variable`, no glass blur) are defined in `apps/web/src/styles/tokens.css`.
+
 Prior to modifying application code, three genuinely distinct interactive HTML/CSS prototypes were designed, rendered in headless Edge (`1360×820`), and visually audited side-by-side.
 
 ## 1. Candidate Concepts Explored

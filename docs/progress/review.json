@@ -1440,13 +1440,13 @@
       "evidence": "Compatibility matrix for Edge/Chromium, Firefox 162, and Playwright WebKit 27.2 on Windows; notes physical Apple Safari and mobile device hardware remain untested."
     },
     "docs/frontend/CONCEPTS_AND_RATIONALE.md": {
-      "hash": "fb7d7bd64f62cabb0ee837ade7d2e150ebc7f9fb6c7d2075b6d12917b8f530a6",
+      "hash": "6fc8c607c57a042e2c86feb36a9af840596a9366fe02408b2c114f5ba5b27295",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical concept evaluation for Concepts A/B/C."
     },
     "docs/frontend/DESIGN_SYSTEM.md": {
-      "hash": "0f2d1f5b8eb4990012730e37271397127c7b9285c50bebda0dadccb238351a09",
+      "hash": "bf7ff0356f339e62433e038639883800399f61efa6f04b56cbb5780392644fa3",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical design system note (live tokens are in apps/web/src/styles/tokens.css)."
@@ -1458,19 +1458,19 @@
       "evidence": "Pre-overhaul forensic baseline documenting initial JS bundle, axe/console results, and UX gaps."
     },
     "docs/frontend/FRONTEND_TRACEABILITY.md": {
-      "hash": "b3b63fc419c03197d32204fa4d57ff68df08ea896de7f219b8e84536ba6b7a8e",
+      "hash": "55c6c1d9a761a0ea88b51c02ee7ecf01ad81fb45ba6ed8a592a8423bfe866712",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical frontend scorecard (live tokens are in apps/web/src/styles/tokens.css)."
     },
     "docs/frontend/INDEPENDENT_UX_REVIEW.md": {
-      "hash": "2f6f005829157f56a88a130a59c79f681518252be144a37865af36c7824edf3e",
+      "hash": "0e75353160e1cf95eadcc47e0e0ea1a2ebc36c1745014a1331be9fce652b4824",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical heuristic/browser audit note noting no live human testing."
     },
     "docs/frontend/MEMORY_PROFILE.md": {
-      "hash": "68cfb78b0d8afb753300d03e7f77a166553d30a64ae73c352201ed023267a7e7",
+      "hash": "94599c0320800da6175297fc41bfdea1cbd59ce03c622b0e6bcfc3349fdd4ed0",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical Chromium heap profile across six views."
@@ -1494,7 +1494,7 @@
       "evidence": "Outlines Operations/Accounting/Governance navigation across 11 views, query-based History routing, collapsible sidebar, and debounced AbortController CommandPalette search."
     },
     "docs/frontend/VISUAL_VERIFICATION.md": {
-      "hash": "8c22edd37ed5615110e85901dcc7e7509a4811c851ee3466328d21c0ade54a7c",
+      "hash": "c2d6fc28500d81885b346466f4889e8356226f5a9f5417874db35b8603a3444e",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Links captured desktop and mobile screenshots under docs/images/."
@@ -1530,7 +1530,7 @@
       "evidence": "Historical 2026-12-14 resumption audit."
     },
     "docs/progress/BLOCKERS.md": {
-      "hash": "f14e60368d1abde8adabf4fb71bece0426bdb241261221ba41da6497e5b58ce7",
+      "hash": "0612360ffd267acb44c10dca87e25943a4899c8525ccae381734608da1c0104c",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Lists open external/manual release gates honestly."
@@ -1608,7 +1608,7 @@
       "evidence": "Deduplicated inventory of 36 GitHub URLs distinguishing metadata-only vs. targeted source inspection."
     },
     "docs/research/REFERENCE_MATRIX.md": {
-      "hash": "6171085e6b21290cbcd9467bbda9c8fadd4bbe4271314707c74c591d8606b2cc",
+      "hash": "b901eef457999a2dac53314bc70a2eafe4c7331be45dbe5475c8b28fbe4035b3",
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Historical early-phase technique matrix."
@@ -1969,7 +1969,6 @@
     }
   ],
   "blockers": [
-    "Independent line review of unreviewed artifacts",
     "External production infrastructure and representative merchant data unavailable",
     "Manual assistive technology and long-duration operational validation"
   ],

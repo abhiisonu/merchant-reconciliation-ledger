@@ -1,5 +1,7 @@
 # Independent UX Evaluation — Sovereign Slate & Left-Rail Architecture
 
+> **Historical record:** Captures an earlier visual iteration; current live styling is Institutional Petrol (`apps/web/src/styles/tokens.css`).
+
 **Evaluation Scope & Methodology Honesty Note**:
 Simulated structured heuristic & browser-instrumented task audit executed in headless Edge/Chromium (`1440×960` desktop, `390×844` mobile), Firefox 162, and Playwright WebKit 27.2. Live human usability testing was **not** conducted.
 

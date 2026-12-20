@@ -1,5 +1,7 @@
 # Frontend Reinvention Traceability & Scorecard — Atelier Meridian
 
+> **Historical record:** Captures an earlier visual iteration; current live styling is Institutional Petrol (`apps/web/src/styles/tokens.css`).
+
 | Area | Status | Verification Evidence |
 | --- | --- | --- |
 | 3 Interactive Concepts & Atelier Evolution | VERIFIED | `docs/frontend/concepts/concept-{a,b,c}*.html`, `CONCEPTS_AND_RATIONALE.md`, Atelier Meridian captures |

@@ -1,5 +1,7 @@
 # Technique matrix
 
+> **Historical record:** Early-phase planning matrix predating the background worker, account balance projections, subset-sum/Edmonds-Karp matching, and migrations `001`–`033`.
+
 | Requirement | Choice now | Alternative | Cost | Evidence | Required test |
 |---|---|---|---|---|---|
 | Balanced posted journals | Controlled DB posting function planned for Phase 6 | Deferred header + leg triggers | SQL function and role grants | ledgerd and kori code in FINDINGS | App-role raw SQL tamper and empty-journal tests |
