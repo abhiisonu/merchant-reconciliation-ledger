@@ -91,4 +91,22 @@ Verification executed against rebuilt `rtverify` (`127.0.0.1:8098`, DB `55438`):
 - `E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e`: exit `0`.
 - `node scripts/ocr-benchmark.mjs`: `30/30 (100.0%)` synthetic recall with ImageMagick `policy.xml` and `64MiB` limits; both adversarial rejections returned `422`.
 - Playwright (`12/12` passed): `browser.spec.mjs` 6/6, `documents.spec.mjs` 3/3, `financial-controls.spec.mjs` 3/3 (`E2E_URL=http://127.0.0.1:8098`).
-- Noted non-blocking backlog (future work): `GET /api/v1/dashboard` baseline measured `p50=219.08ms` / `p95=347.59ms` due to running full-history `verifyIntegrity(client)` on every load; shared persistent Redis socket pooling + TLS (`rediss://`); explicit CIDR/hop `TRUST_PROXY`; TOTP secret encryption at rest; server-side pending MFA setup secret.
+- Noted non-blocking backlog (future work): shared persistent Redis socket pooling + TLS (`rediss://`); TOTP secret encryption at rest; server-side pending MFA setup secret; root-owned Docker runtime stage.
+
+### Post-`0dc4ab9` independent review, clean-room DB, & optimization pass · 20 December 2026 (`5a62835`)
+
+Independent review of `git diff 80afcfb..0dc4ab9` uncovered 3 regressions/gaps and 5 hardenings — all remediated and verified:
+
+- **Critical (`apps/api/src/documents.ts`)**: switched client-disconnect abort listener from `req.raw` to `reply.raw` (Node 24 fires `req.raw`'s `close` as soon as upload body finishes reading, aborting live sync OCR requests).
+- **High (`apps/web/src/views/IntegrityView.tsx`)**: guarded optional `txRetriesTotal`/`txFailuresTotal` so non-admin users (`analyst`/`auditor`) do not crash with `TypeError` on the Integrity view.
+- **High (`packages/domain/src/reconciliation.ts`)**: migrated the remaining 3 `rows.filter(...)` calls (lines 692, 712, 857) to `uniqueRows.filter(...)` so case-variant duplicates cannot enter Pass 8 subset search or skew `detectFeeAnomalies`.
+- **Medium/Low (`apps/worker/src/worker.ts`, `apps/web/src/lib/xlsx.ts`, `xlsx.test.ts`, `packages/application/src/webhooks.ts`, `scripts/e2e-verify.mjs`)**: bounded free `429` OCR retries to 1 hour from job creation; preserved `attempts` on graceful SIGTERM shutdown; replaced sequential `unescapeXml` with single-pass regex (fixing `&#x26;lt;` double-unescaping); enforced `encodeURIComponent(value).length <= 128` in `isValidGatewayId`; added `applyNumberFormat="0"`, `&#x26;lt;`, and case-insensitive zip entry checks in `xlsx.test.ts`; updated `e2e-verify.mjs` to verify non-admin telemetry returns `workers: []` and admin receives live worker heartbeat.
+- **Optimization & Ops (`apps/api/src/routes/ledgerRoutes.ts`, `apps/web/src/main.tsx`, `apps/api/src/app.ts`, `apps/worker/src/worker.ts`, `compose.yaml`)**: added `?summary=1` path for `main.tsx` sidebar badge counts (`260.1 rps`, `p50=27.19ms`, `p95=31.29ms` vs `32.8 rps`, `p50=218.61ms`, `p95=334.89ms` for full live `/api/v1/dashboard` — **7.9× throughput, 10.7× lower p95**, zero stale cache); added numeric hop count & comma-separated CIDR/IP support for `TRUST_PROXY`; added `/tmp/worker-heartbeat` file touch and real Docker `healthcheck` to `worker`.
+
+Verification evidence:
+
+- **Clean-room PostgreSQL 17.9 cluster** (`docker run --rm postgres:17.9`, ephemeral port `55449`): `db:migrate` applied all `35` migrations (`001`–`034` incl. `018a`); `schema_migrations`: `35|034_hardening_and_indexes`; `0` implicit `FOR ALL`/`INSERT`/`UPDATE` policies without `WITH CHECK`; `0` unindexed foreign keys.
+- `corepack pnpm -r build`, `typecheck`, `lint`, and `corepack pnpm -r test`: exit `0` across all 7 workspace projects.
+- Rebuilt `rtverify` (`127.0.0.1:8098`, DB `55438`): `db`, `redis`, `ocr`, `worker` (via heartbeat healthcheck), and `app` all `Healthy`.
+- `E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e`: exit `0` (verifying RBAC on `/api/v1/operations/telemetry`).
+- Playwright (`12/12` passed in `36.0s` against `127.0.0.1:8098`): `browser.spec.mjs` 6/6, `documents.spec.mjs` 3/3 (including live sync OCR), `financial-controls.spec.mjs` 3/3.
