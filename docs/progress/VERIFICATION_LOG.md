@@ -47,3 +47,25 @@ Verified the uncommitted maturation batch on top of `208bb29` against disposable
 - `corepack pnpm test:e2e`: passed.
 - Playwright (`tests/browser.spec.mjs`, `tests/documents.spec.mjs`, `tests/financial-controls.spec.mjs`): `12/12` passed (`6` browser, `3` documents, `3` financial controls).
 - `node scripts/verify-worker-ocr.mjs`: passed cold-start worker recovery with PostgreSQL stopped and natural 2-minute lease expiry recovery of a `document.ocr` job without storing a preview image.
+
+### Independent red-team remediation & final release verification · 20 December 2026 (`65f7be1`)
+
+Independent principal-engineer / adversarial red-team review uncovered and remediated `RT-01`–`RT-04` across `e38cd7c` and `65f7be1` (plus documented 3 financial semantic trade-offs in `docs/LIMITATIONS.md`):
+
+- `RT-01` (`packages/database/src/circuitBreaker.ts`, `circuitBreaker.test.ts`): rejected malformed negative/non-integer RESP2 bulk lengths, capped buffer at `MAX_RESP_BYTES = 16_384`, added regression test.
+- `RT-02` (`apps/api/src/rateLimit.ts`, `apps/api/src/app.ts`): immediate `"error"` return on Redis `-` replies, O(1) LRU eviction with LRU touch on denied buckets, split `/api/v1/account-recovery/redeem` prefix, and reused shared `encodeResp` / `MAX_RESP_BYTES` from `@rupeetrace/database`.
+- `RT-03` (`services/ocr/server.mjs`): tracked active child processes and sent `SIGKILL` both on graceful shutdown and immediately on client disconnect (`AbortController` via `res.once("close")`).
+- `RT-04` (`apps/api/src/identityLifecycle.ts`): enforced `auth_lockouts` across `/password/change`, `/mfa/enable`, `/mfa/disable`, `/ownership/transfer`, and `/account/close` (including TOCTOU recheck under advisory lock, persisted MFA failure counting across rollback, and lockout clearing on success).
+
+Verification executed on exact commit `65f7be18557a97e56b2affc9334db01139c744a0` (`fingerprint: 89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d`):
+
+- `corepack pnpm install --frozen-lockfile`: exit `0` (`Already up to date`).
+- `corepack pnpm audit --prod`: exit `0` (`No known vulnerabilities found`).
+- `corepack pnpm -r build`, `typecheck`, `lint`, and `corepack pnpm -r test`: exit `0` (`apps/api`: 16 files / 68 tests passed; `apps/web` entry bundle `306.08 kB` / `95.16 kB` gzip).
+- `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo config --quiet` and `+ compose.runtime.yaml config --quiet`: exit `0`.
+- Rebuilt `rtverify` stack (`127.0.0.1:8098`, DB `55438`): `34|033_account_totals`; `merchant_api`, `merchant_worker`, `rupeetrace_workspace` all `rolsuper=f, rolbypassrls=f, rolcanlogin=f`; `rtverify-ocr-1` has `user=node readOnly=true capDrop=[ALL] secOpt=[no-new-privileges:true] mem=268435456 healthy`.
+- `E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e`: exit `0`.
+- `node scripts/ocr-benchmark.mjs`: `30/30 (100.0%)` synthetic recall; `svg-polyglot-as-png` and `truncated-pdf` rejected with `422`.
+- `tests/browser.spec.mjs --workers=1`: tests 1–5 passed on first run; test 6 timed out during host sleep and passed on re-run (`1.6s`).
+- Security headers & private boundaries: `x-robots-tag: noindex, nofollow`, strict CSP, `nosniff`, `DENY`, COOP/CORP `same-origin`; `/robots.txt` returns `Disallow: /`; `/sitemap.xml` returns `404`; unauthenticated `/api/v1/*` returns `401` with `cache-control: no-store`.
+- `node scripts/review.mjs --release`: `files: 286`, `broken: []`, `missing: []`, `incomplete: 0`, `unreviewed: 0`, `evidence: "CURRENT_SCOPE"`; exited `1` solely due to the 2 external blockers in `BLOCKERS.md`.

@@ -1,6 +1,6 @@
 # RupeeTrace release candidate
 
-The review continues from 208bb29 on `rupeetrace/foundation`. Main and the foundation branch share the reviewed releases. The local demo is verified for synthetic workflows. The full release gate remains open. No public deployment or indexing was performed.
+The review is at `65f7be1` on `rupeetrace/foundation` (`origin/main` and `origin/rupeetrace/foundation` are at `917fa96`; `e38cd7c` and `65f7be1` are local and unpushed). Local determination: **CONDITIONALLY READY WITH EXPLICIT EXTERNAL REQUIREMENTS**. The local stack is verified for synthetic workflows. The public release gate remains open solely on external blockers in [BLOCKERS.md](BLOCKERS.md). No public deployment or indexing was performed.
 
 The upgraded checkout includes the ledger, refunds and chargebacks, reviewed imports, PDF and image processing, asynchronous document recognition, account recovery, MFA, signed gateway intake, exports, and five appearance settings. This review corrected overlapping matches, stale allocation proposals, webhook tenant routing, export ordering, job completion, retained OCR text, credential revocation, session state and upgrade compatibility.
 
