@@ -13,7 +13,6 @@ interface AuditRow {
   actor: string;
   createdAt: string;
   chainIndex?: string;
-  lamportTs?: string;
   prevHash?: string;
   entryHash?: string;
   detail: Record<string, unknown>;

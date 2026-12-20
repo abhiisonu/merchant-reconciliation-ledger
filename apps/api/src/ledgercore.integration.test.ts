@@ -729,7 +729,7 @@ it("lists audit events in numeric order past 10,000", async () => {
   try {
     await client.query("BEGIN");
     await client.query(`CREATE TEMP TABLE audit_events ON COMMIT DROP AS
-      SELECT i AS id, i AS chain_index, i AS seq, i AS lamport_ts,
+      SELECT i AS id, i AS chain_index, i AS seq,
         'actor' AS actor, 'action' AS action, 'entry' AS entity_type,
         i::text AS entity_id, md5(i::text) AS entry_hash, '' AS prev_hash,
         now() AS created_at, '{}'::jsonb AS detail FROM generate_series(1,10001) i`);
@@ -772,5 +772,28 @@ it("preserves exact lifetime balances larger than a single journal leg", async (
     expect(trial.find(r => r.account === "Revenue")?.creditPaise).toBe("9223372036854775808");
     expect((await verifyIntegrity(client)).healthy).toBe(true);
     await client.query("ROLLBACK TO SAVEPOINT wide_balance");
+  });
+});
+
+
+it("posts the complete UTR-linked gateway settlement from independent bank evidence", async () => {
+  const ctx = { tenant: "native-utr-" + runId, actor: "reviewer" };
+  await withTransaction(pool, ctx, {write: true}, async client => {
+    await importCsv(client, { filename: "native.csv", autoReconcile: false, csv: [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      "payment,P1,R1,2026-12-01,1000000,0",
+      "payment,P2,R2,2026-12-01,500000,0",
+      "payout,UTR_BANK123456--P1,P1,2026-12-02,1000000,23600",
+      "payout,UTR_BANK123456--P2,P2,2026-12-02,500000,11800",
+      "bank,B1,BANK123456,2026-12-03,1464600,0",
+    ].join("\n") });
+    for (let i=0;i<2;i++) {
+      await runReconciliation(client);
+      for (const proposal of await listProposals(client,"pending"))
+        await reviewProposal(client,proposal.key,"approved",proposal.evidence);
+    }
+    expect((await listSettlements(client)).length).toBe(2);
+    expect((await getTrialBalance(client)).find(r=>r.account==="Bank")?.debitPaise).toBe("1464600");
+    expect((await verifyIntegrity(client)).healthy).toBe(true);
   });
 });

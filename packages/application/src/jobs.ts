@@ -83,13 +83,12 @@ export async function listAuditEvents(
     entity_id: string;
     detail: Record<string, unknown>;
     chain_index: string;
-    lamport_ts: string;
     prev_hash: string;
     entry_hash: string;
     created_at: Date;
   }>(
     `SELECT id::text, actor, action, entity_type, entity_id, detail,
-            chain_index::text, lamport_ts::text, prev_hash, entry_hash, created_at
+            chain_index::text, prev_hash, entry_hash, created_at
      FROM audit_events
      ORDER BY audit_events.chain_index DESC, seq DESC
      LIMIT $1`,
@@ -102,7 +101,6 @@ export async function listAuditEvents(
     actor: r.actor,
     createdAt: r.created_at.toISOString(),
     chainIndex: r.chain_index,
-    lamportTs: r.lamport_ts,
     prevHash: r.prev_hash,
     entryHash: r.entry_hash,
     detail: r.detail,

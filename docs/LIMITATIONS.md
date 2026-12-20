@@ -1,15 +1,13 @@
-# Known Limitations & Scope Boundaries
+# Scope and limitations
 
-1. **Synthetic Data Only**: RupeeTrace + LedgerCore is a self-hosted engineering reference platform for Indian merchant workflows (INR paise). It does not connect to live banks, payment gateways, SMTP servers, or tax authorities, and makes no regulatory or PCI/RBI compliance claims.
-2. **Matching capacity**. A subset search accepts at most 20 eligible candidates. Grouped bank matching stops before issuing claims if potential pairs or estimated subset states exceed one million. References with over 256 records or 4,096 possible edges in the many-to-many engine require manual investigation. The separate allocation planner accepts at most 200 rows per side. A limit means the engine did not establish uniqueness. Supply independent references before settlement.
-3. **Single-Currency (INR)**: Monetary primitives and schema assume integer INR paise (`BIGINT`). Multi-currency FX conversion is out of scope for V1.
-4. **Host Environment & Hardware Boundaries**:
-   - `k6` CLI and native PostgreSQL client (`psql` / `pg_dump`) are absent from Windows host PATH (`pg_dump`/`psql` execute cleanly inside `rupeetrace-db-1`, and load/soak testing uses Node.js `scripts/soak-test.mjs` alongside `tests/load/rupeetrace.k6.js`).
-   - Browser cross-engine automation verifies **Edge/Chromium**, **Firefox 162**, and **Playwright WebKit 27.2** on Windows; physical Apple **macOS/iOS hardware Safari** and VoiceOver cannot run without Apple hardware.
-   - OCR accuracy (`30/30` across 6 fixtures) is measured on synthetic Chromium-rendered PNG/JPEG/PDFs (clean, `3.5°`/`4.2°` skewed, dim, compressed JPEG, blur+dim+skew JPEG, and bilingual `eng+hin`); physically photographed paper receipts remain an external dataset boundary.
-   - External public cloud hosting, DNS, and CA-signed TLS certificates remain outside local workspace credentials (`compose.runtime.yaml` + `docs/DEPLOYMENT.md` are prepared for deployment cutover).
-5. **Post-Settlement Reversal & Rollback Policies**: Reversing an invoice or payment booking is blocked while dependent allocations or settlements remain active; likewise, compensating batch rollback (`024_import_rollback.sql`) is blocked once any row in the batch has downstream approved proposals, settlements, or allocations (`409 Conflict`).
-6. **Known Financial Semantic Trade-Offs (Independent Red-Team)**:
-   - `payments.status` compares `allocated_paise` against gross `amount_paise` (matching `verifySubledger`), so a partially refunded payment with `0` unallocated balance remains `partially_allocated` while `unallocatedPaise` accurately reports `"0"`.
-   - Reversing a booking, settlement, or unallocating a payment preserves the original proposal key in `decisions` (and unique constraint on `settlements`) to prevent silent re-matching of reversed events; correcting it requires an explicit new manual journal or fresh evidence identifier.
-   - Manual `allocatePayment` / `unallocatePayment` post with `bookedOn: payment.business_date`, so once that payment's accounting period is closed (`032_period_and_return_guards.sql`), those mutations are rejected until an open posting date policy is added.
+RupeeTrace is a portfolio engineering demonstration for INR merchant reconciliation. The public demo runs the deterministic matching engine on synthetic data in the browser. The full application uses PostgreSQL, which is required for ledger persistence, workspace isolation, locking and durable jobs.
+
+- The fixtures are representative layouts and synthetic amounts. Real merchant exports and anonymized statements have not been provided. Provider schema, units, fees, refunds, adjustments and settlement dates must be checked against the actual source before using the importer.
+- Only INR is supported. Amounts are exact paise. No transfers, tax filing, bank network or live payment processing are implemented.
+- Unexplained differences remain exceptions, including small differences. Many-to-many references require manual allocation. Bounded subset matching accepts up to 20 candidates and enforces a global search budget.
+- Explicitly identified bank transfers must match their complete group of payout portions. In the absence of transfer identifiers, unique subset matching is a review suggestion.
+- Reversals preserve existing journals. Dependent allocations and settlements must be reversed before original bookings.
+- The local demo uses synthetic credentials and an owner database connection. Internet deployment requires restricted database roles, secure cookies, TLS, protected credentials, backups and operational monitoring.
+- The supplied verification and benchmarks are reproducible on a local host. Neither production financial accuracy nor production capacity has been established.
+
+The pre-simplification version is preserved on the foundation branch and in a local archive. Historical migrations remain for safe database upgrades.

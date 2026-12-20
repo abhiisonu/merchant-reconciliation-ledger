@@ -46,7 +46,7 @@ describe("indianFormats", () => {
     expect(result!.csv.split("\n")).toEqual([
       "kind,id,reference,date,amount_paise,fee_paise",
       "payment,pay_RZP001,order_901,2026-12-02,1000000,0",
-      "payout,set_001-pay_RZP001,pay_RZP001,2026-12-02,1000000,23600",
+      "payout,UTR_UTR9988776655--pay_RZP001,pay_RZP001,2026-12-02,1000000,23600",
     ]);
   });
 

@@ -266,3 +266,24 @@ it("skips case-variant duplicate_external_id rows so totals and proposals are no
   expect(res.proposals.filter((p) => p.key === "book/p2")).toHaveLength(0);
   expect(res.proposals.map((p) => p.key)).toEqual(["allocate/p1"]);
 });
+
+
+it("matches only the complete explicitly identified transfer group", () => {
+  const rows = [
+    evidence("payment", "p1", "o1", 100n),
+    evidence("payment", "p2", "o2", 60n),
+    evidence("payment", "p3", "o3", 40n),
+    evidence("payout", "UTR_BANK123456--p1", "p1", 100n),
+    evidence("payout", "UTR_BANK123456--p2", "p2", 60n),
+    evidence("payout", "UTR_OTHER12345--p3", "p3", 40n),
+    evidence("bank", "b1", "BANK123456", 160n),
+    evidence("bank", "b2", "UNKNOWN", 40n),
+  ];
+  const decided = new Map(["p1","p2","p3"].map(id => ["book/"+id,"approved"]));
+  const result = runDeterministicReconciliation(rows, decided);
+  expect(result.proposals.filter(p => p.key.startsWith("settle-batch/"))).toHaveLength(1);
+  expect(result.proposals[0]?.evidence).toContain("bank/b1");
+  expect(result.exceptions.some(e => e.record === "b2")).toBe(true);
+  const partial = rows.map(r => r.id === "b1" ? {...r,amountPaise:"100"} : r);
+  expect(runDeterministicReconciliation(partial,decided).proposals).toEqual([]);
+});

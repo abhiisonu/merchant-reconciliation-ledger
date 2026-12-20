@@ -61,6 +61,7 @@ async function candidates(c: PoolClient, bank: string, lock = false) {
  JOIN reconciliation_exceptions bx ON bx.record=b.external_id AND bx.kind='bank' AND bx.category='unmatched_bank' AND bx.status='open'
  JOIN reconciliation_exceptions px ON px.record=p.external_id AND px.kind='payout' AND px.category='missing_bank_settlement' AND px.status='open'
  WHERE b.kind='bank' AND b.external_id=$1
+ AND p.external_id !~ '^UTR_[A-Z0-9]{6,24}--'
  AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE
  (rb.kind=b.kind AND rb.external_id=b.external_id) OR (rb.kind=p.kind AND rb.external_id=p.external_id)
  OR (rb.kind='payment' AND rb.external_id=p.reference))

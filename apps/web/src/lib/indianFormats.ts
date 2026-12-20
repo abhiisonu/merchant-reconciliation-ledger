@@ -226,14 +226,14 @@ function convertRazorpay(lines: string[], headerIdx: number, headers: string[]):
       continue;
     }
     const ref = safeId((orderIdx >= 0 ? cols[orderIdx] : "") || entityId, entityId);
-    const settleId = safeId(
-      (settleIdx >= 0 ? cols[settleIdx] : "") || (utrIdx >= 0 ? cols[utrIdx] : "") || `SET-${entityId}`,
-      `SET-${entityId}`,
-    );
-
-    if ((settleId + "-" + entityId).length > 64) { skippedRows++; continue; }
+    const utr = (utrIdx >= 0 ? cols[utrIdx] ?? "" : "").trim().toUpperCase();
+    const settlement = (settleIdx >= 0 ? cols[settleIdx] ?? "" : "").trim();
+    // A reserved prefix preserves independent transfer identity across payout portions.
+    const payoutId = /^[A-Z0-9]{6,24}$/.test(utr) ? `UTR_${utr}--${entityId}`
+      : /^[A-Za-z0-9_-]+$/.test(settlement) ? `${settlement}-${entityId}` : "";
+    if (!payoutId || payoutId.length > 64) { skippedRows++; continue; }
     out.push(`payment,${entityId},${ref},${date},${gross},0`);
-    out.push(`payout,${settleId}-${entityId},${entityId},${date},${gross},${totalFee}`);
+    out.push(`payout,${payoutId},${entityId},${date},${gross},${totalFee}`);
     convertedRows += 2;
   }
 
