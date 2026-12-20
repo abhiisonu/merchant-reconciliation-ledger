@@ -1,19 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
-import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
 import { apiFetch } from "../lib/api.js";
 
 interface IntegrityReport {
   healthy: boolean;
   checkedAt: string;
   checks: { name: string; passed: boolean; detail: string }[];
-}
-
-interface MerkleSnapshot {
-  leafCount: number;
-  merkleRoot: string;
-  maxLamportTs: string;
-  verified: boolean;
 }
 
 interface OperationsTelemetry {
@@ -28,31 +21,14 @@ interface OperationsTelemetry {
     outboxRelayedTotal: string;
     lastHeartbeatAt: string;
   }[];
-  outboxCounts: { pending: number; delivered: number; deadLetter: number };
-  latestMerkleCheckpoint: {
-    leafCount: number;
-    merkleRoot: string;
-    maxLamportTs: string;
-    createdAt: string;
-  } | null;
+
 }
 
-export default function IntegrityView({
-  onNotify,
-  readOnly,
-}: {
-  onNotify: (msg: string, isError?: boolean) => void;
-  readOnly: boolean;
-}) {
+export default function IntegrityView(_props: { onNotify: (msg: string, isError?: boolean) => void; readOnly: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["integrity"],
     queryFn: ({ signal }) => apiFetch<IntegrityReport>("integrity", { signal }),
-  });
-
-  const merkle = useQuery({
-    queryKey: ["audit-merkle-summary"],
-    queryFn: ({ signal }) => apiFetch<MerkleSnapshot>("audit/merkle", { signal }),
   });
 
   const telemetry = useQuery({
@@ -61,34 +37,16 @@ export default function IntegrityView({
     refetchInterval: 5000,
   });
 
-  const checkpointMut = useMutation({
-    mutationFn: () => apiFetch<MerkleSnapshot>("audit/merkle/checkpoint", { body: {} }),
-    onSuccess: (res) => {
-      void qc.invalidateQueries({ queryKey: ["operations-telemetry"] });
-      onNotify(`Persisted Merkle checkpoint (${res.leafCount} leaves)`);
-    },
-    onError: (e: Error) => onNotify(e.message, true),
-  });
-
   return (
     <>
       <div className="page-header">
         <div>
           <h2 className="page-title">Integrity checks</h2>
           <span className="page-sub">
-            Check ledger balances, audit proofs and worker health.
+            Check ledger balances, audit history and worker health.
           </span>
         </div>
         <div className="row-gap">
-          {!readOnly && (
-            <button
-              className="btn"
-              disabled={checkpointMut.isPending}
-              onClick={() => checkpointMut.mutate()}
-            >
-              <ShieldCheck size={14} /> Persist Merkle Checkpoint
-            </button>
-          )}
           <button
             className="btn"
             onClick={() => void invalidateKeys(qc, ["integrity", "audit-merkle-summary", "operations-telemetry"])}
@@ -125,39 +83,10 @@ export default function IntegrityView({
           </div>
 
           <div className="grid-2">
-            {merkle.isError && (
-              <div className="card" role="alert">
-                <strong>Merkle Audit Root unavailable</strong>
-                <p style={{ margin: "6px 0 0", color: "var(--text-muted)" }}>{merkle.error.message}</p>
-              </div>
-            )}
-            {merkle.data && (
-              <div className="card">
-                <div className="row-between" style={{ marginBottom: 8 }}>
-                  <strong>Merkle Audit Root &amp; Lamport Clock</strong>
-                  <span className={`badge ${merkle.data.verified ? "badge-success" : "badge-danger"}`}>
-                    {merkle.data.leafCount} leaves · L{merkle.data.maxLamportTs}
-                  </span>
-                </div>
-                <div className="mono" style={{ fontSize: 12.5, wordBreak: "break-all" }}>
-                  {merkle.data.merkleRoot}
-                </div>
-                {telemetry.data?.latestMerkleCheckpoint && (
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 8 }}>
-                    Last checkpoint:{" "}
-                    <span className="mono">
-                      {telemetry.data.latestMerkleCheckpoint.merkleRoot.slice(0, 18)}… (L
-                      {telemetry.data.latestMerkleCheckpoint.maxLamportTs})
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
             {telemetry.data && (
               <div className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <div className="row-between">
-                  <strong>Runtime &amp; Outbox Telemetry</strong>
+                  <strong>Worker health</strong>
                   <span
                     className={`badge ${
                       telemetry.data.circuitState === "CLOSED" ? "badge-success" : "badge-danger"
@@ -167,8 +96,6 @@ export default function IntegrityView({
                   </span>
                 </div>
                 <div style={{ fontSize: 13.5, color: "var(--text-muted)" }}>
-                  Outbox — Delivered: <strong>{telemetry.data.outboxCounts.delivered}</strong> · Pending:{" "}
-                  <strong>{telemetry.data.outboxCounts.pending}</strong>
                   {telemetry.data.txRetriesTotal && (
                     <>
                       {" "}· Retries:{" "}
@@ -184,7 +111,7 @@ export default function IntegrityView({
                       {w.workerId} (c={w.concurrency})
                     </span>
                     <span className="mono" style={{ color: "var(--text-subtle)" }}>
-                      jobs={w.processedTotal} · outbox={w.outboxRelayedTotal}
+                      jobs={w.processedTotal}
                     </span>
                   </div>
                 ))}

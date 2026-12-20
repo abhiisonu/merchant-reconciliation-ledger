@@ -36,18 +36,13 @@ Run `k6 run tests/load/rupeetrace.k6.js` against the local demo. Run `node scrip
 
 ## Optional document processing
 
-Use the Compose overlay (`-f compose.yaml -f compose.ocr.yaml`) described in the README. The OCR service binds only to an internal container network and runs as an unprivileged user with a read-only filesystem, locked-down ImageMagick `policy.xml`, 512 MB memory limit, and no database credentials. The browser submits up to eight files serially. The service accepts up to two concurrent requests, up to 5 MB each. PNG and JPEG inputs are limited to 5,000 pixels per side and 12 megapixels, with a 12-second recognition limit. PDFs are limited to four pages and a 32-second processing budget. Each PDF page is rasterized locally before recognition and returned with its preview. Reloading the application clears the in-memory previews and any uncommitted corrections.
 
-To verify the OCR flow against the optional stack, run `pnpm exec playwright test tests/documents.spec.mjs --workers=1`. The fixtures cover clean and lower-contrast invoice images, an empty image, a PDF with a text page and a scanned page, a damaged PDF, and a PDF over the page limit. The suite checks source regions, per-file results, exact INR conversion, and the multi-row import preview. These synthetic fixtures measure workflow behavior. Real-document accuracy requires a representative corpus.
 
 ## Boundaries
 
-The demo assumes a trusted local machine. A production deployment would need independently managed credentials and least-privilege service roles, TLS, secure cookies, external monitoring, a tested backup retention policy and independent accounting and security review. Audit proofs and checkpoints share the database trust boundary. The local relay records delivery digests without sending events to an external broker. The browser suite exercises Chromium and includes an automated accessibility check on the overview. Manual assistive technology testing remains outstanding.
+The demo assumes a trusted local machine. A production deployment would need independently managed credentials and least-privilege service roles, TLS, secure cookies, external monitoring, a tested backup retention policy and independent accounting and security review. Audit history shares the database trust boundary. The browser suite exercises Chromium and includes an automated accessibility check on the overview. Manual assistive technology testing remains outstanding.
 
-## Upgrading document recognition
 
-Stop older workers before migration 031. Take and verify a protected backup before upgrade. The migration removes legacy raster previews from recognition results and replaces detailed recognition failures with a generic message. It preserves source archives, page order and word geometry. Existing backup copies retain the original data and require a separate retention policy. Restart the matching API and worker builds together.
 
-To exercise recovery, use a disposable loopback Compose project named rtverify, set COMPOSE_PROJECT_NAME and DATABASE_URL to that project, build the packages and install Playwright Chromium or set CHROMIUM_PATH. Run `node scripts/verify-worker-ocr.mjs`. The drill stops PostgreSQL, restarts the worker, pauses recognition, kills the claimant and waits for real lease expiry. Allow at least four minutes. Never run the drill against a shared workspace.
 
 Migration 032 cancels unredeemed invitations without an active administrator issuer in the same workspace. It requires READ COMMITTED for period changes and journal posts so waiting writers can see committed closures. Application writes use this isolation by default. Migration 033 widens cumulative balances to integral numeric(38,0). Journal legs remain bounded bigint paise. Schedule a maintenance window for the account balance table rewrite and verify the trial balance and integrity report before reopening access.

@@ -9,7 +9,6 @@ import {
 } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
-import { emitOutboxEvent } from "./jobs.js";
 import { postJournal } from "./ledger.js";
 
 // Serialize generation and decisions with evidence changes within a merchant.
@@ -355,7 +354,7 @@ export async function approveExactProposals(
     throw new ValidationError("Each proposal can appear only once");
   }
 
-  // The caller owns one transaction for the batch, including audit and outbox writes.
+  // The caller owns one transaction for the batch, including audit writes.
   await lockReconciliation(client);
   for (const { key, runId, evidence } of proposals) {
     await reviewLockedProposal(client, key, "approved", evidence, { runId });
@@ -611,13 +610,7 @@ async function reviewLockedProposal(
       JSON.stringify({ key: proposal.key, journalId }),
     ],
   );
-  await emitOutboxEvent(
-    client,
-    `reconciliation.proposal.${outcome}`,
-    "match_proposal",
-    proposal.id,
-    { key: proposal.key, outcome, journalId },
-  );
+
 
   return { outcome, journalId };
 }

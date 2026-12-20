@@ -4,13 +4,8 @@ import {
   JOB_TRANSITIONS,
   PROPOSAL_TRANSITIONS,
   assertTransition,
-  buildMerkleProof,
-  computeMerkleRoot,
-  merkleLeafHash,
-  merkleNodeHash,
   runDeterministicReconciliation,
   solveBipartiteAllocationFlow,
-  verifyMerkleProof,
   type EvidenceRecord,
 } from "./index.js";
 
@@ -49,36 +44,6 @@ describe("Edmonds-Karp Bipartite Max-Flow Allocation Solver", () => {
       ],
     );
     expect(res.kind).toBe("ambiguous");
-  });
-});
-
-describe("Domain-Separated Binary Merkle Audit Tree", () => {
-  it("builds and verifies inclusion proofs for every leaf and detects tampering", () => {
-    const leaves = Array.from({ length: 7 }, (_, i) => merkleLeafHash(`event-${i}`));
-    const root = computeMerkleRoot(leaves);
-
-    for (let i = 0; i < leaves.length; i++) {
-      const proof = buildMerkleProof(leaves, i);
-      expect(proof.root).toBe(root);
-      expect(verifyMerkleProof(proof)).toBe(true);
-      expect(verifyMerkleProof({...proof, leafIndex: i ^ 1})).toBe(false);
-      const badStep = {...proof.steps[0]!, hash: proof.steps[0]!.hash + "00"};
-      expect(verifyMerkleProof({...proof,steps:[badStep,...proof.steps.slice(1)]})).toBe(false);
-
-      // Tampering with leaf hash must fail verification
-      expect(
-        verifyMerkleProof({
-          ...proof,
-          leafHash: merkleLeafHash(`tampered-${i}`),
-        }),
-      ).toBe(false);
-    }
-
-    // Second-preimage domain separation check (0x00 vs 0x01)
-    const a = merkleLeafHash("A");
-    const b = merkleLeafHash("B");
-    const internal = merkleNodeHash(a, b);
-    expect(merkleLeafHash(a + b)).not.toBe(internal);
   });
 });
 

@@ -4,11 +4,9 @@ import {
   approveExactProposals,
   computeOptimalAllocationFlow,
   enqueueJob,
-  getAuditMerkleSnapshot,
   listAuditEvents,
   listExceptions,
   listJobs,
-  listOutboxSummary,
   listProposals,
   previewReconciliation,
   resolveException,
@@ -228,7 +226,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
         { tenant: m.tenant, actor: m.login },
         { write: true },
         async (client) => {
-          await retryDeadLetterJob(client, id, m.role === "admin" && Boolean(process.env.DOCUMENT_OCR_URL));
+          await retryDeadLetterJob(client, id);
           return { ok: true };
         },
       );
@@ -259,37 +257,6 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
         { tenant: m.tenant, actor: m.login },
         { write: false },
         (client) => listAuditEvents(client),
-      );
-    } catch (err) {
-      return mapError(err, reply);
-    }
-  });
-
-  app.get("/api/v1/audit/merkle", async (req, reply) => {
-    try {
-      const m = member(req);
-      const { leafIndex } = z
-        .object({ leafIndex: z.coerce.number().int().min(0).optional() })
-        .parse(req.query);
-      return await withTransaction(
-        pool,
-        { tenant: m.tenant, actor: m.login, traceId: req.id },
-        { write: false },
-        (client) => getAuditMerkleSnapshot(client, leafIndex, false),
-      );
-    } catch (err) {
-      return mapError(err, reply);
-    }
-  });
-
-  app.post("/api/v1/audit/merkle/checkpoint", async (req, reply) => {
-    try {
-      const m = member(req);
-      return await withTransaction(
-        pool,
-        { tenant: m.tenant, actor: m.login, traceId: req.id },
-        { write: true },
-        (client) => getAuditMerkleSnapshot(client, undefined, true),
       );
     } catch (err) {
       return mapError(err, reply);
@@ -335,15 +302,8 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
     try {
       const m = member(req);
       const isAdmin = m.role === "admin";
-      const [outboxData, workersRes] = await Promise.all([
-        withTransaction(
-          pool,
-          { tenant: m.tenant, actor: m.login, traceId: req.id },
-          { write: false },
-          listOutboxSummary,
-        ),
-        isAdmin
-          ? getOrCreatePoolBreaker(pool).execute(() =>
+      const workersRes = isAdmin
+          ? await getOrCreatePoolBreaker(pool).execute(() =>
               pool.query<{
                 worker_id: string;
                 concurrency: number;
@@ -361,8 +321,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
                  LIMIT 20`,
               ),
             )
-          : Promise.resolve(null),
-      ]);
+          : null;
 
       const txSnap = getTxMetricsSnapshot();
       return {
@@ -382,7 +341,6 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
               })),
             }
           : { workers: [] }),
-        ...outboxData,
       };
     } catch (err) {
       return mapError(err, reply);

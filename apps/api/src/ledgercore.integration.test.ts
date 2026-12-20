@@ -6,7 +6,6 @@ import {
   ValidationError,
   allocatePayment,
   createAccount,
-  getAuditMerkleSnapshot,
   getTrialBalance,
   importCsv,
   previewReconciliation,
@@ -480,12 +479,6 @@ describe("LedgerCore PostgreSQL invariants, RLS & concurrency", () => {
     expect(settlements).toHaveLength(1);
     expect(settlements[0]?.netPaise).toBe("98000");
 
-    // 5. Verify Lamport clock & Merkle inclusion proof over audit_events
-    const merkle = await withTransaction(pool, syncCtx, { write: false }, (c) =>
-      getAuditMerkleSnapshot(c),
-    );
-    expect(merkle.leafCount).toBeGreaterThan(0);
-    expect(merkle.verified).toBe(true);
   });
 
   it("recovers automatically from PostgreSQL 40P01 deadlock and 40001 SERIALIZABLE write-skew", async () => {
@@ -754,7 +747,7 @@ it("pins one export snapshot and releases cancelled readers", async () => {
   expect(pool.idleCount).toBe(pool.totalCount);
 });
 
-it("proves the actual requested audit event past 10,000 and rejects missing leaves", async () => {
+it("lists audit events in numeric order past 10,000", async () => {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -764,12 +757,6 @@ it("proves the actual requested audit event past 10,000 and rejects missing leav
         i::text AS entity_id, md5(i::text) AS entry_hash, '' AS prev_hash,
         now() AS created_at, '{}'::jsonb AS detail FROM generate_series(1,10001) i`);
     expect((await listAuditEvents(client, 1))[0]?.chainIndex).toBe("10001");
-    const snapshot = await getAuditMerkleSnapshot(client, 10000);
-    expect(snapshot.leafCount).toBe(10001);
-    expect(snapshot.maxLamportTs).toBe("10001");
-    expect(snapshot.sampleProof?.leafIndex).toBe(10000);
-    expect(snapshot.verified).toBe(true);
-    await expect(getAuditMerkleSnapshot(client, 10001)).rejects.toThrow("Audit event not found");
   } finally {
     await client.query("ROLLBACK");
     client.release();

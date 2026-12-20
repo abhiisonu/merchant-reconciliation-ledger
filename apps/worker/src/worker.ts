@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { runReconciliation, verifyIntegrity } from "@rupeetrace/application";
 import { createPgPool, withTransaction } from "@rupeetrace/database";
@@ -21,7 +21,6 @@ pool.on("error", (err) => {
 
 let processedTotal = 0n;
 let failedTotal = 0n;
-let outboxRelayedTotal = 0n;
 
 async function pruneExpiredState(): Promise<void> {
   await pool.query(`DELETE FROM idempotency_keys WHERE expires_at < now()`);
@@ -84,70 +83,13 @@ async function upsertHeartbeat(): Promise<void> {
       env.WORKER_CONCURRENCY,
       processedTotal.toString(),
       failedTotal.toString(),
-      outboxRelayedTotal.toString(),
+      "0",
     ],
   );
   try {
     writeFileSync("/tmp/worker-heartbeat", String(Date.now()));
   } catch {
     // Non-fatal on platforms without /tmp (e.g., native Windows dev runs).
-  }
-}
-
-async function relayOutboxBatch(batchSize = 25): Promise<number> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const claimed = await client.query<{
-      id: string;
-      tenant: string;
-      topic: string;
-      aggregate_type: string;
-      aggregate_id: string;
-      payload: unknown;
-      trace_id: string;
-    }>(
-      `SELECT id::text, tenant, topic, aggregate_type, aggregate_id, payload, trace_id
-       FROM outbox_events
-       WHERE status = 'pending' AND next_attempt_at <= now()
-       ORDER BY created_at ASC
-       LIMIT $1
-       FOR UPDATE SKIP LOCKED`,
-      [batchSize],
-    );
-    if (claimed.rows.length === 0) {
-      await client.query("COMMIT");
-      return 0;
-    }
-
-    const ids: string[] = [];
-    const digests: string[] = [];
-    for (const row of claimed.rows) {
-      const digest = createHash("sha256")
-        .update(`${row.id}|${row.tenant}|${row.topic}|${row.aggregate_type}|${row.aggregate_id}|${JSON.stringify(row.payload)}`)
-        .digest("hex");
-      ids.push(row.id);
-      digests.push(digest);
-    }
-
-    await client.query(
-      `UPDATE outbox_events o
-       SET status = 'delivered',
-           attempts = o.attempts + 1,
-           delivery_digest = u.digest,
-           delivered_at = now()
-       FROM UNNEST($1::uuid[], $2::text[]) AS u(id, digest)
-       WHERE o.id = u.id`,
-      [ids, digests],
-    );
-    await client.query("COMMIT");
-    outboxRelayedTotal += BigInt(claimed.rows.length);
-    return claimed.rows.length;
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
   }
 }
 
@@ -312,7 +254,6 @@ async function main() {
         lastPrune = now;
       }
       await upsertHeartbeat();
-      await relayOutboxBatch(25);
 
       while (running && activeJobs.size < env.WORKER_CONCURRENCY) {
         const job = await claimNextJob();

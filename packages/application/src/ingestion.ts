@@ -4,7 +4,6 @@ import type { ImportBatchDto, ImportCsvRequest } from "@rupeetrace/contracts";
 import { parseCsvDocument } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
-import { emitOutboxEvent } from "./jobs.js";
 
 export function previewCsv(csv: string) {
   try {
@@ -230,13 +229,6 @@ export async function importCsv(
     ],
   );
 
-  await emitOutboxEvent(client, "ingestion.batch.completed", "import_batch", batchId, {
-    filename: req.filename,
-    fileHash,
-    inserted,
-    duplicates,
-    errorCount: quarantineRows.length,
-  });
 
   return {
     batchId,
@@ -368,9 +360,7 @@ export async function rollbackImportBatch(
      VALUES ('import.rolled_back', 'import_batch', $1, $2)`,
     [batchId, JSON.stringify({ compensatedCount: keys.length, keys: keys.slice(0, 50) })],
   );
-  await emitOutboxEvent(client, "ingestion.batch.rolled_back", "import_batch", batchId, {
-    compensatedCount: keys.length,
-  });
+
 
   return { rolledBack: true, batchId, compensatedCount: keys.length };
 }

@@ -353,8 +353,6 @@ async function main() {
 
   // 6. Explicitly queue a background reconciliation job and wait for worker completion
   const telemetryPath = "/api/v1/operations/telemetry";
-  const baseline = await readData(telemetryPath, analyst.cookie);
-  const delivered = baseline.outboxCounts.delivered ?? 0;
   const queued = await req(
     "/api/v1/reconciliation/run-async",
     analyst.cookie,
@@ -374,16 +372,6 @@ async function main() {
   assert.equal(otherDash.data.stats.evidence_count, "0");
 
   // 8. Verify CS Foundations & observability endpoints
-  const merkle = await req("/api/v1/audit/merkle", analyst.cookie);
-  assert.equal(merkle.status, 200);
-  assert.equal(merkle.data.verified, true);
-  assert.ok(merkle.data.leafCount > 0, "Merkle tree must include audit leaves");
-  assert.match(merkle.data.merkleRoot, /^[0-9a-f]{64}$/);
-
-  const ckpt = await req("/api/v1/audit/merkle/checkpoint", analyst.cookie, {});
-  assert.equal(ckpt.status, 200);
-  assert.equal(ckpt.data.verified, true);
-
   const flow = await req(
     "/api/v1/reconciliation/flow-solve",
     analyst.cookie,
@@ -400,16 +388,7 @@ async function main() {
     ),
   );
 
-  // The relay runs independently of journal posting.
-  let telemetry = await readData(telemetryPath, analyst.cookie);
-  for (
-    let i = 0;
-    i < 25 && (telemetry.outboxCounts.delivered ?? 0) <= delivered;
-    i++
-  ) {
-    await delay(400);
-    telemetry = await readData(telemetryPath, analyst.cookie);
-  }
+  const telemetry = await readData(telemetryPath, analyst.cookie);
   assert.equal(telemetry.circuitState, "CLOSED");
   assert.deepEqual(
     telemetry.workers,
@@ -421,12 +400,6 @@ async function main() {
     Array.isArray(adminTelemetry.workers) && adminTelemetry.workers.length >= 1,
     "Live worker heartbeat expected for admin",
   );
-  assert.ok(
-    telemetry.outboxCounts.delivered > delivered,
-    "Expected a newly delivered outbox event",
-  );
-  assert.ok(telemetry.latestMerkleCheckpoint !== null);
-
   const openapi = await req("/api/v1/openapi.json", analyst.cookie);
   assert.equal(openapi.status, 200);
   assert.equal(openapi.data.openapi, "3.1.0");
@@ -444,7 +417,7 @@ async function main() {
   );
 
   console.log(
-    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job + outbox relay, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, Merkle checkpoint, Edmonds-Karp flow, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
+    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, Edmonds-Karp flow, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
   );
 }
 

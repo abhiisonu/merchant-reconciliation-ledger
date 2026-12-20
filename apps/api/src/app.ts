@@ -78,8 +78,6 @@ export function buildApp(
     { prefix: "/api/v1/imports", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run-async", capacity: 30, refillPerSec: 2 },
-    { prefix: "/api/v1/audit/merkle/checkpoint", capacity: 6, refillPerSec: 0.1 },
-    { prefix: "/api/v1/audit/merkle", capacity: 12, refillPerSec: 0.5 },
   ]);
 
   let requestsTotal = 0;

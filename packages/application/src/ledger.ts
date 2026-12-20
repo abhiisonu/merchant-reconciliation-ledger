@@ -15,7 +15,6 @@ import {
 } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, ValidationError } from "./errors.js";
-import { emitOutboxEvent, getAuditMerkleSnapshot } from "./jobs.js";
 
 function encodeJournalCursor(journalId: string, account: string): string {
   return Buffer.from(JSON.stringify([journalId, account]), "utf8").toString("base64url");
@@ -157,11 +156,7 @@ export async function postJournal(
         }),
       ],
     );
-    await emitOutboxEvent(client, "ledger.journal.posted", "journal", journalId, {
-      source: input.source,
-      eventType: input.eventType,
-      bookedOn: input.bookedOn,
-    });
+
     return journalId;
   } catch (err) {
     const pgErr = err as { code?: string; constraint?: string };
@@ -621,13 +616,6 @@ export async function verifyIntegrity(
       driftCount === 0
         ? "account_balances projection matches raw postings sum with 0 paise drift"
         : `${driftCount} account(s) show projection drift`,
-  });
-
-  const snapshot = await getAuditMerkleSnapshot(client);
-  checks.push({
-    name: "merkle_audit_tree",
-    passed: snapshot.verified,
-    detail: `Merkle root ${snapshot.merkleRoot.slice(0, 16)}... over ${snapshot.leafCount} audit events`,
   });
 
   return {

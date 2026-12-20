@@ -172,8 +172,7 @@ it("rolls back the whole exact batch on a stale last row and posts a fresh batch
       (SELECT count(*)::int FROM invoices) AS invoices,
       (SELECT count(*)::int FROM payments) AS payments,
       (SELECT count(*)::int FROM match_proposals WHERE status = 'pending') AS pending,
-      (SELECT count(*)::int FROM audit_events WHERE action = 'proposal.approved') AS approvals,
-      (SELECT count(*)::int FROM outbox_events WHERE topic = 'reconciliation.proposal.approved') AS events`)
+      (SELECT count(*)::int FROM audit_events WHERE action = 'proposal.approved') AS approvals`)
         ).rows[0],
     );
 
@@ -203,7 +202,6 @@ it("rolls back the whole exact batch on a stale last row and posts a fresh batch
     payments: 0,
     pending: 2,
     approvals: 0,
-    events: 0,
   });
 
   const key = randomUUID();
@@ -217,7 +215,6 @@ it("rolls back the whole exact batch on a stale last row and posts a fresh batch
     payments: 1,
     pending: 0,
     approvals: 2,
-    events: 2,
   });
 
   const matches = await run();
@@ -240,6 +237,5 @@ it("rolls back the whole exact batch on a stale last row and posts a fresh batch
     journals: 3,
     decisions: 3,
     approvals: 3,
-    events: 3,
   });
 });

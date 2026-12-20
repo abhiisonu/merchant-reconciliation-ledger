@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RupeeTrace | Reconciliation demonstration</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#172a39;background:#f3f5f5}
+body{max-width:1060px;margin:auto;padding:32px 18px}header{border-bottom:1px solid #ccd7dc;padding-bottom:24px}h1{font-size:clamp(24px,4vw,36px);margin:8px 0}p{line-height:1.65;color:#405461}small{color:#45626c}a{color:#12675f}section{background:white;border:1px solid #d5dfe1;border-radius:10px;padding:22px;margin-top:20px}textarea{box-sizing:border-box;width:100%;font-family:monospace;min-height:200px;border:1px solid #a9bdc5;background:#f8fafb;padding:12px;font-size:13px}button{background:#14635c;color:white;border:0;padding:11px 16px;border-radius:6px;cursor:pointer;margin:8px 6px 0 0;font-weight:600}button.secondary{background:white;color:#21484c;border:1px solid #a9bdc5}button:disabled{opacity:.5;cursor:not-allowed}.table{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:12px;border-bottom:1px solid #e1e7e9;vertical-align:top}th{background:#eef3f3}h2{font-size:20px;margin-top:0}pre{white-space:pre-wrap;word-break:break-word}.warning{color:#8b4919}button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid #53a9a1;outline-offset:3px}
+</style>
+</head>
+<body><header><small>RUPEETRACE / MERCHANT FINANCE</small><h1>Financial reconciliation &amp; transaction integrity</h1><p>Explore the same deterministic matching engine used by the full application with synthetic Indian merchant records. This public demo runs locally in your browser. The complete PostgreSQL ledger, tenant isolation and concurrency controls run in the Docker application.</p><a href="https://github.com/abhiisonu/merchant-reconciliation-ledger">Source code and full application</a></header>
+<section><h2>1. Import evidence</h2><p>Modify the sample amounts or references to see how the engine responds. Amounts are integer paise.</p><label for="evidence">Canonical CSV</label><textarea id="evidence" spellcheck="false"></textarea><button id="run">Run reconciliation</button><button id="reset" class="secondary">Reset sample</button><p id="status" role="status"></p></section>
+<section><h2>2. Review proposed entries</h2><p>Approve a proposal to simulate the reviewed decision. The next run discovers dependent matches. No financial records are persisted.</p><div class="table"><table><thead><tr><th>Proposal</th><th>Journal legs (paise)</th><th>Review</th></tr></thead><tbody id="proposals"></tbody></table></div></section>
+<section><h2>3. Investigate discrepancies</h2><ul id="exceptions"></ul></section>
+<section><h2>4. Approved journal totals</h2><div class="table"><table><thead><tr><th>Account</th><th>Net paise</th></tr></thead><tbody id="balances"></tbody></table></div><p id="balance-status" role="status"></p></section>
+<script type="module" src="./demo.js"></script></body></html>

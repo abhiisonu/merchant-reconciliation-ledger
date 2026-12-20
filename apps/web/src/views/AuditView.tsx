@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
-import { RotateCcw, ShieldCheck } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
-import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
 
@@ -18,18 +17,6 @@ interface AuditRow {
   prevHash?: string;
   entryHash?: string;
   detail: Record<string, unknown>;
-}
-
-interface MerkleProofResponse {
-  leafCount: number;
-  merkleRoot: string;
-  verified: boolean;
-  sampleProof: {
-    leafIndex: number;
-    leafHash: string;
-    root: string;
-    siblings: { position: "left" | "right"; hash: string }[];
-  } | null;
 }
 
 interface WorkspaceAudit {
@@ -52,18 +39,10 @@ export default function AuditView({
   const qc = useQueryClient();
   const [reverseKey, setReverseKey] = useState("");
   const [reason, setReason] = useState("");
-  const [merkleLeafIndex, setMerkleLeafIndex] = useState<number | null>(null);
 
   const auditEvents = useQuery({
     queryKey: ["audit-events"],
     queryFn: ({ signal }) => apiFetch<AuditRow[]>("audit", { signal }),
-  });
-
-  const merkleProof = useQuery({
-    queryKey: ["audit-merkle-proof", merkleLeafIndex],
-    enabled: merkleLeafIndex !== null,
-    queryFn: ({ signal }) =>
-      apiFetch<MerkleProofResponse>(`audit/merkle?leafIndex=${merkleLeafIndex}`, { signal }),
   });
 
   const ws = useQuery({
@@ -159,29 +138,10 @@ export default function AuditView({
         getRowKey={(r) => r.id}
         emptyMessage="No audit events recorded yet."
         columns={[
-          { key: "lamport", header: "Lamport TS", width: "95px", sortValue: (r) => Number(r.lamportTs ?? 0), render: (r) => <span className="mono">L{r.lamportTs ?? "0"}</span> },
           { key: "time", header: "Recorded At", width: "165px", sortValue: (r) => r.createdAt, render: (r) => <span className="mono">{new Date(r.createdAt).toLocaleString()}</span> },
           { key: "actor", header: "Actor", width: "100px", sortValue: (r) => r.actor, render: (r) => r.actor },
           { key: "action", header: "Action", width: "155px", sortValue: (r) => r.outcome, render: (r) => <span className="badge badge-neutral">{r.outcome}</span> },
           { key: "entity", header: "Entity", width: "175px", sortValue: (r) => r.key, render: (r) => <CopyValue value={r.key} label="Copy audit entity" /> },
-          {
-            key: "hash",
-            header: "SHA-256 Proof",
-            width: "150px",
-            render: (r) => {
-              const idx = Math.max(0, Number(r.chainIndex ?? 1) - 1);
-              return (
-                <button
-                  className="btn btn-sm mono"
-                  onClick={() => setMerkleLeafIndex(idx)}
-                  title={r.entryHash}
-                  aria-label={`Verify Merkle proof for entry ${(r.entryHash ?? "").slice(0, 8) || idx}`}
-                >
-                  <ShieldCheck size={12} /> {(r.entryHash ?? "").slice(0, 8) || "verify"}
-                </button>
-              );
-            },
-          },
           {
             key: "detail",
             header: "Detail",
@@ -198,54 +158,6 @@ export default function AuditView({
         ]}
       />
 
-      <Modal
-        open={merkleLeafIndex !== null}
-        onClose={() => setMerkleLeafIndex(null)}
-        label="Binary Merkle Inclusion Proof"
-        width="min(620px, 94vw)"
-      >
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <strong style={{ fontSize: 15 }}>Binary Merkle Inclusion Proof (Leaf #{merkleLeafIndex})</strong>
-          <button className="btn btn-sm" onClick={() => setMerkleLeafIndex(null)}>Close</button>
-        </div>
-        {merkleProof.isError ? (
-          <div className="row-between" role="alert">
-            <span style={{ color: "var(--danger)" }}>Could not compute Merkle inclusion proof.</span>
-            <button className="btn btn-sm" onClick={() => void merkleProof.refetch()}>Retry</button>
-          </div>
-        ) : merkleProof.isLoading || !merkleProof.data ? (
-          <div>Computing Merkle path…</div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 12.5 }}>
-            <div className="row-between">
-              <span>Verification Status</span>
-              <span className={`badge ${merkleProof.data.verified ? "badge-success" : "badge-danger"}`}>
-                {merkleProof.data.verified ? "CRYPTOGRAPHICALLY VERIFIED" : "FAILED"}
-              </span>
-            </div>
-            <div>
-              <div style={{ color: "var(--text-muted)" }}>Merkle Root ({merkleProof.data.leafCount} leaves)</div>
-              <div className="mono" style={{ wordBreak: "break-all" }}>{merkleProof.data.merkleRoot}</div>
-            </div>
-            {merkleProof.data.sampleProof && (
-              <>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Leaf Digest (0x00 domain-separated)</div>
-                  <div className="mono" style={{ wordBreak: "break-all" }}>{merkleProof.data.sampleProof.leafHash}</div>
-                </div>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Sibling Path ({merkleProof.data.sampleProof.siblings.length} O(log N) hops)</div>
-                  {merkleProof.data.sampleProof.siblings.map((s, idx) => (
-                    <div key={idx} className="mono" style={{ fontSize: 13, marginTop: 4 }}>
-                      [{idx}] {s.position}: {s.hash}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </Modal>
     </>
   );
 }
