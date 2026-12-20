@@ -54,8 +54,8 @@ for (const pass of ["book", "dependent"]) {
   const pending = await call("reconciliation/proposals?status=pending");
   assert.equal(pending.status, 200);
   assert.equal(pending.data.length, pass === "book" ? 3 : 2);
-  for (const {key,evidence} of pending.data) {
-    const body = {key,evidence,outcome:"approved"};
+  for (const {key,evidence,runId} of pending.data) {
+    const body = {key,evidence,runId,outcome:"approved"};
     const submit = () => call("reconciliation/proposals/review",body);
     const pair = await Promise.all([submit(),submit()]);
     assert.deepEqual(pair.map(r=>r.status).sort(), [200,409]);

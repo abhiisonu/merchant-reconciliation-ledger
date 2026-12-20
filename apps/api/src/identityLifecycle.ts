@@ -120,6 +120,7 @@ export function registerIdentityLifecycle(
   pool: Pool,
   member: (req: FastifyRequest) => { login: string; tenant: string; role: string },
   currentTokenHash: (req: FastifyRequest) => string,
+  disabled: ReadonlySet<string>,
 ) {
   type Rejection = { status: number; message: string };
   // Credential derivation happens outside the critical section. Recheck the
@@ -190,7 +191,7 @@ export function registerIdentityLifecycle(
               "SELECT login, role FROM members WHERE tenant = $1 AND disabled_at IS NULL ORDER BY login ASC",
               [m.tenant],
             )
-          ).rows
+          ).rows.filter(({ login }) => !disabled.has(login))
         : [];
 
     return {
@@ -360,6 +361,9 @@ export function registerIdentityLifecycle(
       return reply.code(401).send({ message: "Invalid password" });
     }
     const failure = await changeIdentity(req, creds!.digest, "ownership_transferred", async (client) => {
+      if (disabled.has(parsed.data.targetLogin)) {
+        return { status: 422, message: "Target must be an active member in your workspace." };
+      }
       const result = await client.query<{ ok: boolean }>(
         "SELECT transfer_workspace_ownership($1, $2) AS ok",
         [m.login, parsed.data.targetLogin],
@@ -392,6 +396,20 @@ export function registerIdentityLifecycle(
       return reply.code(401).send({ message: "Invalid password" });
     }
     const failure = await changeIdentity(req, creds!.digest, "account_closed", async (client) => {
+      if (disabled.size) {
+        // The SQL function cannot see exclusions from configureDemo. Serialize
+        // this additional check with transfers and closures using its tenant lock.
+        await client.query("SELECT pg_advisory_xact_lock(9281735, hashtext($1))", [m.tenant]);
+        const last = await client.query(
+          `SELECT 1 FROM members WHERE login = $1 AND tenant = $2 AND role = 'admin'
+           AND NOT EXISTS (
+             SELECT 1 FROM members WHERE tenant = $2 AND role = 'admin' AND disabled_at IS NULL
+               AND login <> $1 AND login <> ALL($3::text[])
+           )`,
+          [m.login, m.tenant, [...disabled]],
+        );
+        if (last.rowCount) return { status: 409, message: "Transfer workspace ownership to another member before closing the last admin account." };
+      }
       const result = await client.query<{ outcome: string }>(
         "SELECT close_member_account($1) AS outcome", [m.login],
       );

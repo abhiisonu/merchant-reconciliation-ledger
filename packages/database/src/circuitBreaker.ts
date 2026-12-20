@@ -147,6 +147,7 @@ export class CircuitBreaker {
   private failureCount = 0;
   private openedAtMs = 0;
   private halfOpenInFlight = false;
+  private generation = 0;
 
   constructor(
     private readonly failureThreshold = 5,
@@ -163,6 +164,7 @@ export class CircuitBreaker {
 
   async execute<T>(fn: () => Promise<T>): Promise<T> {
     const current = this.getState();
+    const generation = this.generation;
     if (current === "OPEN") {
       throw new CircuitOpenError();
     }
@@ -175,22 +177,30 @@ export class CircuitBreaker {
       acquiredHalfOpenProbe = true;
     }
     if (current === "CLOSED" && this.coordinator && (await this.coordinator.isRemoteOpen())) {
-      this.state = "OPEN";
-      this.openedAtMs = Date.now();
+      if (this.state === "CLOSED" && generation === this.generation) this.open(false);
       throw new CircuitOpenError();
     }
+    // A slow coordination request may complete after another operation opened the circuit.
+    if (generation !== this.generation) throw new CircuitOpenError();
     try {
       const res = await fn();
-      this.onSuccess();
+      if (generation === this.generation) this.onSuccess();
       return res;
     } catch (err) {
-      this.onFailure(err);
+      if (generation === this.generation) this.onFailure(err);
       throw err;
     } finally {
       if (acquiredHalfOpenProbe) {
         this.halfOpenInFlight = false;
       }
     }
+  }
+
+  private open(notify: boolean): void {
+    this.state = "OPEN";
+    this.openedAtMs = Date.now();
+    this.generation++;
+    if (notify && this.coordinator) void this.coordinator.notifyOpen(this.resetTimeoutMs);
   }
 
   private onSuccess(): void {
@@ -222,15 +232,15 @@ export class CircuitBreaker {
       code === "53300" ||
       (err instanceof Error && /Connection terminated|connection timeout|timeout expired/i.test(err.message));
 
-    if (!isInfra) return;
+    if (!isInfra) {
+      // A business-level failure during a trial indicates the database is reachable.
+      if (this.state === "HALF_OPEN") this.onSuccess();
+      return;
+    }
 
     this.failureCount++;
     if (this.state === "HALF_OPEN" || this.failureCount >= this.failureThreshold) {
-      this.state = "OPEN";
-      this.openedAtMs = Date.now();
-      if (this.coordinator) {
-        void this.coordinator.notifyOpen(this.resetTimeoutMs);
-      }
+      this.open(true);
     }
   }
 }

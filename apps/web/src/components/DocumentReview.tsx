@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ScanLine } from "lucide-react";
-import { apiFetch } from "../lib/api.js";
+import { apiFetch, checkSessionResponse, guardedWriteHeaders } from "../lib/api.js";
 import { ArchiveRecognition } from "./document/ArchiveRecognition.js";
 import { Modal } from "./Modal.js";
 import { DocumentViewport } from "./document/DocumentViewport.js";
@@ -9,6 +9,8 @@ import {
   RetryableRecognitionError,
   blank,
   extractFieldsFromWords,
+  invoiceAmount,
+  invoiceDate,
   maxFiles,
   types,
   validInvoice,
@@ -37,7 +39,7 @@ async function recognize(
     method: "POST",
     headers: {
       "Content-Type": file.type,
-      "X-RupeeTrace-Client": "local",
+      ...guardedWriteHeaders("documents/recognize"),
     },
     body: file,
     signal,
@@ -46,6 +48,7 @@ async function recognize(
       "Could not reach document review. Please retry.",
     );
   });
+  checkSessionResponse(response);
   const result = await response.json().catch(() => null);
   if (response.status === 429 || response.status >= 500)
     throw new RetryableRecognitionError(
@@ -72,7 +75,8 @@ async function recognize(
         page: 1,
         dimensions: result.dimensions,
         words: result.words,
-        preview: await imageUrl(file),
+        preview: result.preview ? `data:image/png;base64,${result.preview}` : await imageUrl(file),
+        ...(result.preprocessed ? {warning:"Enhanced recognition image. Verify the extracted values against the original document."} : {}),
       },
     ],
   };
@@ -136,6 +140,11 @@ function DocumentReview({
   const doc = uploads[active]?.result;
   const page = doc?.pages[activePage];
   const word = selection === null ? null : page?.words[selection];
+  const wordOffset = Math.floor((selection ?? 0) / 250) * 250;
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    selectedButton.current?.focus();
+  }, [selection]);
   const form = forms[active] ?? blank;
   const invoices = Object.values(forms).filter(validInvoice);
 
@@ -334,40 +343,32 @@ function DocumentReview({
                   className="document-words"
                   aria-label="Recognized words"
                   onKeyDown={(e) => {
-                    if (!page.words.length) return;
-                    if (e.key === "ArrowRight") {
-                      e.preventDefault();
-                      setSelection((cur) => (cur === null ? 0 : (cur + 1) % page.words.length));
-                      requestAnimationFrame(() => {
-                        e.currentTarget.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-                      });
-                    } else if (e.key === "ArrowLeft") {
-                      e.preventDefault();
-                      setSelection((cur) =>
-                        cur === null ? 0 : (cur - 1 + page.words.length) % page.words.length,
-                      );
-                      requestAnimationFrame(() => {
-                        e.currentTarget.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-                      });
-                    }
+                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                    if (!(e.target instanceof HTMLButtonElement) || !e.target.dataset.word) return;
+                    e.preventDefault();
+                    const step = e.key === "ArrowRight" ? 1 : -1;
+                    setSelection((Number(e.target.dataset.word) + step + page.words.length) % page.words.length);
                   }}
                 >
-                  {page.words.slice(0, 250).map((w, i) => (
+                  {wordOffset > 0 && (
+                    <button type="button" onClick={() => setSelection(wordOffset - 1)}>Previous words</button>
+                  )}
+                  {page.words.slice(wordOffset, wordOffset + 250).map((w, i) => (
                     <button
                       type="button"
-                      aria-pressed={selection === i}
-                      key={i}
+                      data-word={wordOffset + i}
+                      ref={selection === wordOffset + i ? selectedButton : undefined}
+                      aria-pressed={selection === wordOffset + i}
+                      key={wordOffset + i}
                       title={Math.round(w.confidence) + "% engine confidence"}
                       className={w.confidence < 70 ? "low" : ""}
-                      onClick={() => setSelection(i)}
+                      onClick={() => setSelection(wordOffset + i)}
                     >
                       {w.text}
                     </button>
                   ))}
-                  {page.words.length > 250 && (
-                    <span className="mono" style={{ fontSize: 12.5, color: "var(--text-muted)", alignSelf: "center", paddingInline: 6 }}>
-                      +{page.words.length - 250} more tokens (click image to inspect)
-                    </span>
+                  {page.words.length > wordOffset + 250 && (
+                    <button type="button" onClick={() => setSelection(wordOffset + 250)}>Next words</button>
                   )}
                 </div>
               )}
@@ -391,9 +392,11 @@ function DocumentReview({
                         key={key}
                         type="button"
                         className="btn btn-sm"
+                        disabled={(key === "amount" && !invoiceAmount(word.text)) ||
+                          (key === "date" && !invoiceDate(word.text.trim()))}
                         onClick={() => {
                           const cleaned =
-                            key === "amount" ? word.text.replace(/[^\d.]/g, "") : word.text.trim();
+                            key === "amount" ? invoiceAmount(word.text) : word.text.trim();
                           fill((current) => ({
                             ...current,
                             [active]: { ...(current[active] ?? blank), [key]: cleaned },
@@ -506,11 +509,12 @@ function PreserveDocument({ file, digest }: { file: File; digest: string }) {
           method: "POST",
           headers: {
             "Content-Type": file.type,
-            "X-RupeeTrace-Client": "local",
+            ...guardedWriteHeaders("documents/archive"),
           },
           body: file,
         },
       );
+      checkSessionResponse(response);
       const result = (await response.json().catch(() => null)) as { outcome?: string; message?: string } | null;
       if (!response.ok)
         throw Error(result?.message ?? "Could not preserve document.");

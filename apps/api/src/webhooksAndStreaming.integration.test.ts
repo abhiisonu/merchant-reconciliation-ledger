@@ -5,6 +5,7 @@ import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
 import { InMemoryLruRateLimitStore } from "./rateLimit.js";
 import { registerApiRoutes } from "./routes.js";
+import { registerWorkbench } from "./workbench.js";
 
 const DATABASE_URL =
   process.env.DATABASE_URL ??
@@ -32,6 +33,7 @@ describe("Webhooks, Streaming CSV Export & Rate-Limit LRU", () => {
     await provision(pool, login, "strong-synth-pass-1", tenant, "admin");
     registerAccess(app, pool);
     registerApiRoutes(app, pool);
+    registerWorkbench(app, pool);
     await app.ready();
   });
 
@@ -50,7 +52,7 @@ describe("Webhooks, Streaming CSV Export & Rate-Limit LRU", () => {
     const payload = JSON.stringify({
       provider: "razorpay",
       eventId,
-      eventType: "payment.captured",
+      eventType: "payout.settled",
       externalId: extId,
       reference: `UTR-${Date.now()}`,
       businessDate: "2026-12-18",
@@ -170,6 +172,82 @@ describe("Webhooks, Streaming CSV Export & Rate-Limit LRU", () => {
       [tenant, externalId, "bank/" + externalId],
     );
     expect(counts.rows[0]).toEqual({ receipts: "1", events: "1" });
+  });
+
+  async function sessionHeaders() {
+    const signedIn = await app.inject({
+      method: "POST", url: "/api/v1/login",
+      headers: { "x-rupeetrace-client": "local" },
+      payload: { login, password: "strong-synth-pass-1" },
+    });
+    expect(signedIn.statusCode).toBe(200);
+    return { cookie: String(signedIn.headers["set-cookie"]).split(";")[0]!, "x-rupeetrace-client": "local" };
+  }
+
+  it("accepts payout fees only and keeps long gateway bank IDs accessible", async () => {
+    const externalId = "ref:/" + "a".repeat(115);
+    const send = (eventType: string, feePaise: string) => {
+      const ts = Math.floor(Date.now() / 1000);
+      const payload = JSON.stringify({
+        provider: "processor", eventId: randomUUID(), externalId, eventType,
+        reference: "Bank-2", businessDate: "2026-12-18", amountPaise: "121", feePaise,
+      });
+      return app.inject({
+        method: "POST", url: "/api/v1/webhooks/gateway", payload,
+        headers: {
+          "content-type": "application/json", "x-rupeetrace-tenant": tenant,
+          "x-rupeetrace-timestamp": String(ts), "x-rupeetrace-signature": signBody(payload, ts),
+        },
+      });
+    };
+    for (const type of ["payment.captured", "bank.credit"]) {
+      expect((await send(type, "1")).statusCode).toBe(400);
+      expect((await send(type, "0")).statusCode).toBe(201);
+    }
+    const headers = await sessionHeaders();
+    const url = "/api/v1/credits/" + encodeURIComponent(externalId);
+    const detail = await app.inject({ url, headers });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().credit.id).toBe(externalId);
+    const settlement = await app.inject({
+      method: "POST", url: url + "/settle", headers,
+      payload: { payout: externalId, reason: "No eligible payout" },
+    });
+    expect(settlement.statusCode).toBe(409);
+  });
+
+  it("round trips Unicode journal cursors and rejects invalid periods and out-of-range IDs", async () => {
+    const headers = await sessionHeaders();
+    const journal = "/api/v1/ledger/journals";
+    for (const period of ["0000-01", "2026-00", "2026-13"]) {
+      const result = await app.inject({
+        method: "POST", url: "/api/v1/periods/" + period + "/status", headers, payload: { status: "closed" },
+      });
+      expect(result.statusCode).toBe(400);
+    }
+    expect((await app.inject({ url: journal + "/9223372036854775808", headers })).statusCode).toBe(400);
+    const names = ["A", "B"].map(letter => letter + "\u0915".repeat(50));
+    for (const [index, name] of names.entries()) {
+      const result = await app.inject({
+        method: "POST", url: "/api/v1/accounts", headers,
+        payload: { code: "TEST" + index, name, accountType: "asset", normalBalance: "debit" },
+      });
+      expect(result.statusCode).toBe(201);
+    }
+    const posted = await app.inject({
+      method: "POST", url: journal, headers,
+      payload: {
+        source: "cursor-round-trip", bookedOn: "2026-12-18",
+        legs: names.map((account, i) => ({ account, amountPaise: i ? "-1" : "1" })),
+      },
+    });
+    expect(posted.statusCode).toBe(201);
+    const page = journal + "?limit=1";
+    const first = (await app.inject({ url: page, headers })).json();
+    expect(first.nextCursor.length).toBeGreaterThan(128);
+    const second = await app.inject({ url: page + "&cursor=" + first.nextCursor, headers });
+    expect(second.statusCode).toBe(200);
+    expect([first.items[0].account, second.json().items[0].account].sort()).toEqual(names);
   });
 
   it("streams ledger CSV export with formula-safe headers and attachment disposition", async () => {

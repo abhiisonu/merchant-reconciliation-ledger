@@ -73,25 +73,15 @@ export async function importCsv(
   let inserted = 0;
   let duplicates = 0;
 
-  // Deduplicate within the same CSV payload before hitting PostgreSQL UNNEST
-  const seenInBatch = new Map<string, string>();
-  const uniqueValidRows = [];
+  // The parser already quarantined identities with conflicting payloads.
+  const groups = new Map<string, typeof parsed.validRows>();
   for (const row of parsed.validRows) {
-    const k = `${row.kind}\0${row.externalId}`;
-    const prevRaw = seenInBatch.get(k);
-    if (prevRaw === undefined) {
-      seenInBatch.set(k, row.rawRow);
-      uniqueValidRows.push(row);
-    } else if (prevRaw === row.rawRow) {
-      duplicates++;
-    } else {
-      quarantineRows.push({
-        rowNumber: row.rowNumber,
-        rawRow: row.rawRow,
-        message: "Duplicate identifier within same file has conflicting payload",
-      });
-    }
+    const key = `${row.kind}\0${row.externalId}`;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
   }
+  const uniqueValidRows = Array.from(groups.values(), group => group[0]!);
 
   if (uniqueValidRows.length > 0) {
     const kinds = uniqueValidRows.map((r) => r.kind);
@@ -119,6 +109,7 @@ export async function importCsv(
       insertedRes.rows.map((r) => `${r.kind}\0${r.external_id}`),
     );
     inserted = insertedSet.size;
+    for (const key of insertedSet) duplicates += groups.get(key)!.length - 1;
 
     const skippedRows = uniqueValidRows.filter(
       (r) => !insertedSet.has(`${r.kind}\0${r.externalId}`),
@@ -142,13 +133,15 @@ export async function importCsv(
 
       for (const row of skippedRows) {
         if (existingMap.get(`${row.kind}\0${row.externalId}`) === row.rawRow) {
-          duplicates++;
+          duplicates += groups.get(`${row.kind}\0${row.externalId}`)!.length;
         } else {
-          quarantineRows.push({
-            rowNumber: row.rowNumber,
-            rawRow: row.rawRow,
-            message: "Existing identifier has different evidence payload",
-          });
+          for (const occurrence of groups.get(`${row.kind}\0${row.externalId}`)!) {
+            quarantineRows.push({
+              rowNumber: occurrence.rowNumber,
+              rawRow: occurrence.rawRow,
+              message: "Existing identifier has different evidence payload",
+            });
+          }
         }
       }
     }

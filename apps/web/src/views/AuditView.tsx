@@ -74,7 +74,8 @@ export default function AuditView({
   const reverseMut = useMutation({
     mutationFn: (key: string) => apiFetch("reverse", { body: { key, reason } }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["audit-events", "audit", "audit-merkle-summary", "workspace-legacy", "workspace", "trial-balance", "journals", "ledger", "dashboard", "proposals"]);
+      void invalidateKeys(qc, ["audit-events", "audit", "audit-merkle-summary", "audit-merkle-proof", "workspace-legacy", "workspace", "trial-balance", "journals", "ledger", "dashboard", "proposals",
+        "invoices", "payments", "allocations", "settlements", "credit", "credits", "accounts", "integrity", "exceptions"]);
       setReverseKey("");
       setReason("");
       onNotify("Compensating reversal journal posted");
@@ -89,7 +90,8 @@ export default function AuditView({
       !(ws.data?.audit ?? []).some((b) => b.key === `reverse/${a.key}`),
   );
 
-  const selectedKey = reversible.find((entry) => entry.key === reverseKey)?.key ?? reversible[0]?.key;
+  const selected = reversible.find(entry => entry.key === reverseKey);
+  const selectedKey = selected?.key;
 
   return (
     <>
@@ -107,23 +109,23 @@ export default function AuditView({
           <strong style={{ display: "block", marginBottom: 10, fontSize: 14 }}>
             Post Compensating Reversal
           </strong>
+          {ws.isError && <p role="alert">Could not load approved events. <button className="btn" onClick={() => void ws.refetch()}>Retry</button></p>}
+          {selected && <p className="mono">{selected.detail.evidence.join(" · ")}</p>}
           <div className="form-grid" style={{ alignItems: "end" }}>
             <label className="field">
               Approved Event
               <select
                 className="select"
                 value={selectedKey ?? ""}
-                onChange={(e) => setReverseKey(e.target.value)}
+                disabled={ws.isError || ws.isFetching || reverseMut.isPending}
+                onChange={(e) => { setReverseKey(e.target.value); setReason(""); }}
               >
-                {reversible.length === 0 ? (
-                  <option value="">No reversible events</option>
-                ) : (
-                  reversible.map((a) => (
+                <option value="">{ws.isFetching ? "Loading events…" : reversible.length ? "Select an approved event" : "No reversible events"}</option>
+                {reversible.map((a) => (
                     <option key={a.key} value={a.key}>
                       {a.key} — {a.detail.title}
                     </option>
-                  ))
-                )}
+                  ))}
               </select>
             </label>
             <label className="field">
@@ -131,13 +133,14 @@ export default function AuditView({
               <input
                 className="input"
                 value={reason}
+                disabled={!selectedKey || reverseMut.isPending}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Reason (min 3 chars)…"
               />
             </label>
             <button
               className="btn btn-danger"
-              disabled={!selectedKey || reason.trim().length < 3 || reverseMut.isPending}
+              disabled={!selectedKey || ws.isFetching || ws.isError || reason.trim().length < 3 || reverseMut.isPending}
               onClick={() => {
                 if (selectedKey) reverseMut.mutate(selectedKey);
               }}

@@ -1,9 +1,40 @@
 import { Readable } from "node:stream";
 import { fetchLedgerCsvBatch } from "@rupeetrace/application";
-import { withTransaction } from "@rupeetrace/database";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Pool } from "pg";
 import { member } from "../access.js";
+
+export async function* streamLedgerCsv(pool: Pool, m: { tenant: string; login: string }): AsyncGenerator<string> {
+  const client = await pool.connect();
+  let discard = false;
+  const onError = () => { discard = true; };
+  client.on("error", onError);
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    // Bound idle snapshots if the client stops reading the response.
+    await client.query("SET LOCAL statement_timeout = '5s'");
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '15s'");
+    await client.query("SET LOCAL transaction_timeout = '60s'");
+    await client.query("SET LOCAL ROLE rupeetrace_workspace");
+    await client.query("SELECT set_config('app.tenant',$1,true), set_config('app.actor',$2,true)", [m.tenant,m.login]);
+    yield "journal_id,source,event_type,booked_on,account,amount_paise\n";
+    let cursor: string | null = null;
+    while (true) {
+      const batch = await fetchLedgerCsvBatch(client, cursor, 1000);
+      if (batch.chunk) yield batch.chunk;
+      if (!batch.hasMore || !batch.lastJournalId) break;
+      cursor = batch.lastJournalId;
+    }
+  } finally {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      discard = true;
+    }
+    client.removeListener("error", onError);
+    client.release(discard);
+  }
+}
 
 /**
  * Registers O(1)-memory keyset-paginated streaming exports.
@@ -16,25 +47,11 @@ export function registerExportRoutes(
   app.get("/api/v1/exports/ledger.csv", async (req, reply) => {
     try {
       const m = member(req);
-      async function* generateCsv(): AsyncGenerator<string> {
-        yield "journal_id,source,event_type,booked_on,account,amount_paise\n";
-        let cursor: string | null = null;
-        while (true) {
-          const batch = await withTransaction(
-            pool,
-            { tenant: m.tenant, actor: m.login },
-            { write: false },
-            (client) => fetchLedgerCsvBatch(client, cursor, 1000),
-          );
-          if (batch.chunk) yield batch.chunk;
-          if (!batch.hasMore || !batch.lastJournalId) break;
-          cursor = batch.lastJournalId;
-        }
-      }
-
       reply.header("content-type", "text/csv; charset=utf-8");
       reply.header("content-disposition", 'attachment; filename="rupeetrace-ledger.csv"');
-      return reply.send(Readable.from(generateCsv()));
+      const stream = Readable.from(streamLedgerCsv(pool, m));
+      reply.raw.once("close", () => stream.destroy());
+      return reply.send(stream);
     } catch (err) {
       return mapError(err, reply);
     }

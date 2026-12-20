@@ -8,3 +8,7 @@
 | Upgrades, worker, restore and load | Operations | Local rehearsal passed | [Verification](VERIFICATION_LOG.md) |
 | HTTPS and service isolation | Operations | Loopback only | [Runtime](RUNTIME.md) |
 | Independent complete audit and production readiness | Release | Open | [Blockers](BLOCKERS.md) |
+| Concurrent export and audit proof completeness | Ledger | Targeted checks passed | ledgercore.integration.test.ts |
+| Worker loss during recognition | Operations | Recovery observed after real lease expiry | verify-worker-ocr.mjs |
+| Period closure, return precision and cumulative balances | Ledger | Database regression checks | Migrations 032 and 033 |
+| Whole-project directive | Release | Partial | [Coverage](DIRECTIVE.md) |

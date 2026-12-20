@@ -64,7 +64,7 @@ describe("xlsx and multi-encoding ingestion", () => {
     const shared = `<sst><si><t>kind</t></si><si><t>id</t></si><si><t>date</t></si><si><t>amount</t></si><si><t>invoice</t></si></sst>`;
     const sheet = `<worksheet><sheetData>
       <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c><c r="D1" t="s"><v>3</v></c></row>
-      <row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="inlineStr"><is><t>INV-99</t></is></c><c r="C2" s="1"><v>46357</v></c><c r="D2"><f>10000+5000</f><v>15000</v></c></row>
+      <row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="inlineStr"><is><t>INV-99</t></is></c><c r="C2" s="1"><v>46357</v></c><c r="D2"><v>15000</v></c></row>
     </sheetData></worksheet>`;
     const zip = buildMinimalZip([
       { name: "xl/styles.xml", data: Buffer.from(styles, "utf8") },
@@ -73,6 +73,13 @@ describe("xlsx and multi-encoding ingestion", () => {
     ]);
     const csv = await xlsxToCsv(zip);
     expect(csv).toBe("kind,id,date,amount\ninvoice,INV-99,2026-12-01,15000");
+  });
+
+  it("rejects unbounded sparse coordinates and cached formula values", async () => {
+    for (const cell of ['<c r="ZZZZZZZ1"><v>1</v></c>', '<c r="A1"><f>1+1</f><v>2</v></c>']) {
+      const zip = buildMinimalZip([{name:"xl/worksheets/sheet1.xml",data:Buffer.from(`<worksheet><row>${cell}</row></worksheet>`)}]);
+      await expect(xlsxToCsv(zip)).rejects.toThrow(/columns exceed|formulas/);
+    }
   });
 
   it("handles self-closing <c .../> and <row .../> tags without swallowing subsequent cells", async () => {
@@ -89,4 +96,47 @@ describe("xlsx and multi-encoding ingestion", () => {
     const csv = await xlsxToCsv(zip);
     expect(csv).toBe("alpha,,omega");
   });
+});
+
+it("respects the workbook epoch and rejects impossible calendar days", async () => {
+  function date(serial: number, epoch: boolean) {
+    return xlsxToCsv(buildMinimalZip([
+      { name: "xl/styles.xml", data: Buffer.from('<styleSheet><cellXfs><xf numFmtId="14"/></cellXfs></styleSheet>') },
+      { name: "xl/workbook.xml", data: Buffer.from('<workbook><workbookPr date1904="' + Number(epoch) + '"/></workbook>') },
+      { name: "xl/worksheets/sheet1.xml", data: Buffer.from('<worksheet><row><c t="n" s="0"><v>' + serial + '</v></c></row></worksheet>') },
+    ]));
+  }
+  await expect(date(0, true)).resolves.toBe("1904-01-01");
+  await expect(date(60, false)).rejects.toThrow(/date/);
+  await expect(date(2957004, true)).rejects.toThrow(/date/);
+});
+
+it("bounds aggregate workbook inflation and repeated shared strings", async () => {
+  const sheet = "xl/worksheets/sheet1.xml";
+  await expect(xlsxToCsv(buildMinimalZip([
+    { name: "xl/styles.xml", data: Buffer.alloc(5_000_001, 32) },
+    { name: sheet, data: Buffer.alloc(5_000_000, 32) },
+  ]))).rejects.toThrow(/workbook safety limit/);
+  const cells = '<c t="s"><v>0</v></c>'.repeat(100);
+  await expect(xlsxToCsv(buildMinimalZip([
+    { name: "xl/sharedStrings.xml", data: Buffer.from("<sst><si><t>" + "x".repeat(21000) + "</t></si></sst>") },
+    { name: sheet, data: Buffer.from("<worksheet><row>" + cells + "</row></worksheet>") },
+  ]))).rejects.toThrow(/2 MB/);
+});
+
+it("refuses ambiguous cell addresses and broken string references", async () => {
+  for (const cells of ['<c r="A1"/><c r="A1"/>', '<c t="s"><v>2</v></c>']) {
+    await expect(xlsxToCsv(buildMinimalZip([
+      { name: "xl/worksheets/sheet1.xml", data: Buffer.from("<worksheet><row>" + cells + "</row></worksheet>") },
+    ]))).rejects.toThrow(/Duplicate worksheet cell|shared string reference/);
+  }
+});
+
+it("uses the first visible sheet in workbook order", async () => {
+  const zip = buildMinimalZip([
+    {name:"xl/workbook.xml", data:Buffer.from('<workbook><sheets><sheet state="hidden" r:id="r1"/><sheet r:id="r3"/><sheet r:id="r2"/></sheets></workbook>')},
+    {name:"xl/_rels/workbook.xml.rels", data:Buffer.from('<Relationships><Relationship Id="r3" Target="worksheets/sheet3.xml"/></Relationships>')},
+    ...[1,2,3].map(n => ({name:"xl/worksheets/sheet"+n+".xml",data:Buffer.from("<worksheet><row><c><v>"+n+"</v></c></row></worksheet>")})),
+  ]);
+  await expect(xlsxToCsv(zip)).resolves.toBe("3");
 });

@@ -1,4 +1,5 @@
 import { enqueueJob } from "@rupeetrace/application";
+import { createHash } from "node:crypto";
 import { withTransaction } from "@rupeetrace/database";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -50,13 +51,17 @@ export function registerDocuments(
           },
           body: Uint8Array.from(req.body),
           signal: AbortSignal.timeout(
-            mediaType === "application/pdf" ? 36_000 : 15_000,
+            mediaType === "application/pdf" ? 36_000 : 35_000,
           ),
           redirect: "error",
         });
         if (![200, 413, 415, 422, 429, 504].includes(response.status))
           throw Error("Unexpected OCR response");
-        return reply.code(response.status).send(await response.json());
+        const data = await response.json();
+        if (response.status === 200 &&
+            data?.digest !== createHash("sha256").update(req.body).digest("hex"))
+          throw Error("Unexpected OCR digest");
+        return reply.code(response.status).send(data);
       } catch {
         return reply.code(503).send({
           message: "Document review is temporarily unavailable. Please retry.",
@@ -89,6 +94,13 @@ export function registerDocuments(
         ).rows[0],
       );
       if (!job) return reply.code(404).send({ message: "Document job unavailable." });
+      // Older workers may still write raster previews during a rolling upgrade.
+      if (job.result) {
+        delete job.result.preview;
+        if (Array.isArray(job.result.pages)) {
+          for (const page of job.result.pages) delete page?.preview;
+        }
+      }
       return job;
     });
 

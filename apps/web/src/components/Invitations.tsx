@@ -33,7 +33,20 @@ export function InvitePanel() {
   });
   const revoke = useMutation({
     mutationFn: (id: string) => apiFetch(`invitations/${id}/revoke`, { method: "POST" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["invitations"] }),
+    onSuccess: async (_, id) => {
+      const issued = invite.data;
+      if (issued) {
+        // The list identifies invitations by the first 12 hex characters of the token hash.
+        const hash = await crypto.subtle?.digest("SHA-256", new TextEncoder().encode(issued.token));
+        const issuedId = hash && Array.from(new Uint8Array(hash, 0, 6),
+          byte => byte.toString(16).padStart(2, "0")).join("");
+        if (!issuedId || issuedId === id) {
+          invite.reset();
+          setCopied(false);
+        }
+      }
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["invitations"] }),
   });
   return (
     <section className="card" aria-label="Team invitations">
@@ -61,7 +74,7 @@ export function InvitePanel() {
             <option value="auditor">Auditor</option>
           </select>
         </label>
-        <button className="btn btn-primary" disabled={invite.isPending}>
+        <button className="btn btn-primary" disabled={invite.isPending || revoke.isPending}>
           {invite.isPending ? "Creating…" : "Create invitation"}
         </button>
       </form>
@@ -100,6 +113,8 @@ export function InvitePanel() {
         </>
       )}
       {invite.isError && <p role="alert">{invite.error.message}</p>}
+      {revoke.isError && <p role="alert">{revoke.error.message}</p>}
+      {revoke.isSuccess && <p role="status">Invitation revoked.</p>}
       {list.isLoading && <p style={{ fontSize: 13, color: "var(--text-subtle)", marginTop: 10 }}>Loading workspace invitations…</p>}
       {list.isError && <p role="alert">{list.error.message}</p>}
       {!!list.data?.length && (
@@ -117,7 +132,7 @@ export function InvitePanel() {
               {!inv.redeemedAt && (
                 <button
                   className="btn btn-sm"
-                  disabled={revoke.isPending}
+                  disabled={revoke.isPending || invite.isPending}
                   onClick={() => revoke.mutate(inv.id)}
                 >
                   Revoke

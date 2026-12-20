@@ -50,3 +50,9 @@ Gateway ingestion is disabled until WEBHOOK_TENANT and WEBHOOK_SECRET are both c
 Jobs transition from queued to running, then completed, queued with delay or dead_letter. Recovery checks stale leases after two minutes. Administrative document removal cancels retrieval. Outbox delivery here records a local digest. No external broker acknowledgement is implied.
 
 The authenticated /api/v1/openapi.json lists registered operations and authentication parameters. It does not describe every body schema. For request fields see apps/api/src/routes and packages/contracts. The generated review manifest records static imports, reverse consumers, named declarations and literal routes. Runtime registrations and SQL inside dynamic strings require separate inspection.
+
+## Snapshot and processing boundaries
+
+Ledger downloads use a read-only repeatable-read transaction with tenant and actor scoped to the transaction. Pages contain up to 1,000 journals. A statement has five seconds, an idle transaction has 15 seconds and the transaction has 60 seconds. A disconnect or timeout may leave a partial file. Discard it and retry. The audit proof cursor reads 1,000 events at a time and retains leaf hashes for up to 100,000 events. A larger snapshot fails explicitly. Missing indices never return a neighboring proof.
+
+Session creation, one-time code consumption and default account setup share a database transaction. Failure rolls back all three. The archive worker checks the digest returned by recognition before associating words with an original. Interactive review uses a processed image when the recognizer changes the coordinate system. Queued results retain geometry and words without the raster preview.

@@ -32,7 +32,7 @@ import { BrandMark } from "./components/BrandMark.js";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette.js";
 import { ErrorBoundary } from "./components/ErrorBoundary.js";
 import { LoginScreen, type SessionUser } from "./components/LoginScreen.js";
-import { ApiError, apiFetch } from "./lib/api.js";
+import { ApiError, apiFetch, mutationDefaults, setWriteIdentity } from "./lib/api.js";
 import {
   applyUiAttributes,
   loadPreferences,
@@ -61,6 +61,7 @@ const SettingsView = lazy(() => import("./views/SettingsView.js"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
+    mutations: mutationDefaults,
     queries: {
       gcTime: 5 * 60_000,
       staleTime: 10_000,
@@ -172,6 +173,7 @@ function AppShell() {
   }, []);
 
   const clearSession = useCallback(() => {
+    setWriteIdentity(null);
     queryClient.clear();
     setToast(null);
     setHistory([]);
@@ -212,12 +214,14 @@ function AppShell() {
     };
     channel?.addEventListener("message", checkSession);
     window.addEventListener("focus", checkSession);
+    window.addEventListener("online", checkSession);
     window.addEventListener("pageshow", checkSession);
     window.addEventListener("workspace:check-session", checkSession);
     return () => {
       controller?.abort();
       channel?.close();
       window.removeEventListener("focus", checkSession);
+      window.removeEventListener("online", checkSession);
       window.removeEventListener("pageshow", checkSession);
       window.removeEventListener("workspace:check-session", checkSession);
     };
@@ -290,7 +294,11 @@ function AppShell() {
   useEffect(() => {
     const ctrl = new AbortController();
     apiFetch<SessionUser>("me", { signal: ctrl.signal })
-      .then((u) => setUser(u))
+      .then((u) => {
+        if (ctrl.signal.aborted) return;
+        setWriteIdentity(u);
+        setUser(u);
+      })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
         setUser(null);
@@ -386,6 +394,7 @@ function AppShell() {
         <LoginScreen
           demo={demo}
           onSignedIn={(me) => {
+            setWriteIdentity(me);
             announceSessionChange();
             setUser(me);
             setHistory([]);
@@ -672,7 +681,7 @@ function AppShell() {
         {!online && (
           <div className="offline-banner" role="alert">
             <WifiOff size={15} />
-            <span>Browser appears offline. Read-only cache shown; financial mutations require active server connection.</span>
+            <span>You’re offline. You can view cached data. Reconnect and submit changes again.</span>
           </div>
         )}
 

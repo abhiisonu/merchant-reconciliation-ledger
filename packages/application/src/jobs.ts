@@ -10,7 +10,7 @@ import {
   verifyMerkleProof,
 } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
-import { NotFoundError } from "./errors.js";
+import { ConflictError, NotFoundError } from "./errors.js";
 
 export async function emitOutboxEvent(
   client: PoolClient,
@@ -114,7 +114,7 @@ export async function listAuditEvents(
     `SELECT id::text, actor, action, entity_type, entity_id, detail,
             chain_index::text, lamport_ts::text, prev_hash, entry_hash, created_at
      FROM audit_events
-     ORDER BY chain_index DESC, seq DESC
+     ORDER BY audit_events.chain_index DESC, seq DESC
      LIMIT $1`,
     [limit],
   );
@@ -137,32 +137,35 @@ export async function getAuditMerkleSnapshot(
   targetIndex?: number,
   persistCheckpoint = false,
 ) {
-  const res = await client.query<{
-    id: string;
-    lamport_ts: string;
-    actor: string;
-    action: string;
-    entity_type: string;
-    entity_id: string;
-    entry_hash: string;
-  }>(
-    `SELECT id::text, lamport_ts::text, actor, action, entity_type, entity_id, entry_hash
-     FROM audit_events
-     ORDER BY chain_index ASC, seq ASC
-     LIMIT 10000`,
-  );
-
-  const leaves = res.rows.map((r) =>
-    merkleLeafHash(`${r.lamport_ts}|${r.id}|${r.actor}|${r.action}|${r.entity_type}|${r.entity_id}|${r.entry_hash}`),
-  );
-  const merkleRoot = computeMerkleRoot(leaves);
-  const idx =
-    leaves.length === 0
-      ? null
-      : Math.max(0, Math.min(leaves.length - 1, targetIndex ?? leaves.length - 1));
-  const sampleProof = idx !== null ? buildMerkleProof(leaves, idx) : null;
-  const maxLamportTs =
-    res.rows.length > 0 ? res.rows[res.rows.length - 1]!.lamport_ts : "0";
+  // A cursor pins the ordered event set without retaining every raw event in JS.
+  // Refuse an oversized snapshot instead of certifying an incomplete prefix.
+  await client.query(`DECLARE audit_snapshot NO SCROLL CURSOR FOR
+    SELECT id::text, lamport_ts::text, actor, action, entity_type, entity_id, entry_hash
+    FROM audit_events ORDER BY chain_index ASC, seq ASC`);
+  const leaves: string[] = [];
+  let maxLamportTs = "0";
+  try {
+    while (true) {
+      const { rows } = await client.query<{
+        id: string; lamport_ts: string; actor: string; action: string;
+        entity_type: string; entity_id: string; entry_hash: string;
+      }>("FETCH FORWARD 1000 FROM audit_snapshot");
+      if (leaves.length + rows.length > 100_000)
+        throw new ConflictError("Audit snapshot exceeds the 100,000 event limit.");
+      for (const r of rows) {
+        leaves.push(merkleLeafHash(`${r.lamport_ts}|${r.id}|${r.actor}|${r.action}|${r.entity_type}|${r.entity_id}|${r.entry_hash}`));
+        if (BigInt(r.lamport_ts) > BigInt(maxLamportTs)) maxLamportTs = r.lamport_ts;
+      }
+      if (rows.length < 1000) break;
+    }
+  } finally {
+    await client.query("CLOSE audit_snapshot");
+  }
+  if (targetIndex !== undefined &&
+      (!Number.isSafeInteger(targetIndex) || targetIndex < 0 || targetIndex >= leaves.length))
+    throw new NotFoundError("Audit event not found.");
+  const sampleProof = leaves.length ? buildMerkleProof(leaves, targetIndex ?? leaves.length - 1) : null;
+  const merkleRoot = sampleProof?.root ?? computeMerkleRoot([]);
 
   if (persistCheckpoint) {
     await client.query(

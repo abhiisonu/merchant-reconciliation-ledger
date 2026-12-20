@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createPgPool, withTransaction } from "@rupeetrace/database";
 import { retryDeadLetterJob } from "@rupeetrace/application";
-import { afterAll, expect, test } from "vitest";
+import { afterAll, expect, test, vi } from "vitest";
 import { buildApp } from "./app.js";
 import { provision, registerAccess } from "./access.js";
 import { registerDocumentArchive } from "./documentArchive.js";
@@ -42,6 +43,21 @@ test("OCR results follow archive ownership and removal revokes worker completion
   const headers = { cookie: admin, "x-rupeetrace-client": "local" };
   const bytes = Buffer.from("%PDF-1.4 synthetic fixture");
   const digest = createHash("sha256").update(bytes).digest("hex");
+  const recognize = () => app.inject({
+    method: "POST", url: "/api/v1/documents/recognize",
+    headers: { ...headers, "content-type": "application/pdf" }, payload: bytes,
+  });
+  const fetchMock = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ digest: "0".repeat(64), pages: [{ preview: "wrong" }] }))
+    .mockResolvedValueOnce(Response.json({ digest, pages: [{ preview: "right" }] }));
+  try {
+    const mismatch = await recognize();
+    expect(mismatch.statusCode).toBe(503);
+    expect(mismatch.body).not.toContain("wrong");
+    expect((await recognize()).json()).toEqual({ digest, pages: [{ preview: "right" }] });
+  } finally {
+    fetchMock.mockRestore();
+  }
   const archive = "/api/v1/documents/archive/" + digest;
   const store = () => app.inject({
     method: "POST", url: archive + "?filename=synthetic.pdf",
@@ -60,7 +76,7 @@ test("OCR results follow archive ownership and removal revokes worker completion
   const running = randomUUID();
   await tx((c) => c.query(
     `INSERT INTO background_jobs (id,job_type,payload,status,result,locked_by,locked_at)
-     VALUES ($1,'document.ocr',$3,'completed','{"text":"synthetic"}',NULL,NULL),
+     VALUES ($1,'document.ocr',$3,'completed','{"preview":"image","pages":[{"preview":"page","words":[]}]}',NULL,NULL),
             ($2,'document.ocr',$3,'running',NULL,'fixture-worker',now())`,
     [completed, running, JSON.stringify({ digest })],
   ));
@@ -68,7 +84,7 @@ test("OCR results follow archive ownership and removal revokes worker completion
   expect((await read(completed, other)).statusCode).toBe(404);
   const found = await read(completed);
   expect(found.headers["cache-control"]).toBe("no-store");
-  expect(found.json()).toEqual({ jobId: completed, status: "completed", result: { text: "synthetic" } });
+  expect(found.json()).toEqual({ jobId: completed, status: "completed", result: { pages: [{ words: [] }] } });
   expect((await read(running)).json()).toEqual({ jobId: running, status: "running", result: null });
   expect((await app.inject(submit)).statusCode).toBe(202);
   expect((await app.inject({ method: "POST", url: archive + "/remove", headers })).statusCode).toBe(200);
@@ -86,4 +102,30 @@ test("OCR results follow archive ownership and removal revokes worker completion
     expect(jobs.rows).toEqual(Array(3).fill({ status: "dead_letter", payload: {}, result: null, locked_by: null }));
   });
   await expect(tx((c) => retryDeadLetterJob(c, running, true))).rejects.toThrow("Dead-letter job not found");
+});
+
+test("OCR upgrade removes historical rasters and parser excerpts only from recognition jobs", async () => {
+  const sql = await readFile(new URL("../migrations/031_ocr_previews.sql", import.meta.url), "utf8");
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SET LOCAL search_path = pg_temp, pg_catalog");
+    await c.query("CREATE TEMP TABLE background_jobs(id int, job_type text, result jsonb, last_error text)");
+    await c.query(`INSERT INTO background_jobs VALUES
+      (1,'document.ocr','{"preview":"image","words":["example"]}',NULL),
+      (2,'document.ocr','{"pages":[{"page":1,"preview":"a","dimensions":[10,20]},{"page":2,"preview":"b"}]}',NULL),
+      (3,'document.ocr',NULL,'synthetic excerpt'),
+      (4,'other','{"preview":"keep"}','other error')`);
+    await c.query(sql);
+    await c.query(sql);
+    expect((await c.query("SELECT result,last_error FROM background_jobs ORDER BY id")).rows).toEqual([
+      { result: { words: ["example"] }, last_error: null },
+      { result: { pages: [{ page: 1, dimensions: [10, 20] }, { page: 2 }] }, last_error: null },
+      { result: null, last_error: "Document recognition failed" },
+      { result: { preview: "keep" }, last_error: "other error" },
+    ]);
+  } finally {
+    await c.query("ROLLBACK");
+    c.release();
+  }
 });

@@ -1,3 +1,4 @@
+import { MAX_PAISE } from "./index.js";
 import {
   buildAllocationLegs,
   buildInvoiceLegs,
@@ -65,6 +66,16 @@ export type SubsetSearchResult =
 
 const MAX_SUBSET_CANDIDATES = 20;
 const MAX_SEARCH_STATES = 4096;
+const MAX_FLOW_PAIRS = 4096;
+const MAX_FLOW_RECORDS = 256;
+const MAX_BATCH_SEARCH_STATES = 1_000_000;
+
+function subsetStateBound(n: number): number {
+  // Larger pools are rejected before enumeration by boundedSubsetSum.
+  if (n === 0 || n > MAX_SUBSET_CANDIDATES) return 0;
+  if (n <= 7) return 2 ** (n + 1) - 1;
+  return 2 ** Math.floor(n / 2) + 2 ** Math.ceil(n / 2);
+}
 
 /**
  * Hybrid Meet-in-the-Middle + Branch-and-Bound subset-sum solver.
@@ -201,6 +212,8 @@ export function runDeterministicReconciliation(
 
   // O(1) lookup indices
   const invoicesByRef = new Map<string, EvidenceRecord[]>();
+  const latestInvoiceDate = new Map<string, string>();
+  const paymentTotals = new Map<string, bigint>();
   const paymentsByRef = new Map<string, EvidenceRecord[]>();
   const paymentsByExtId = new Map<string, EvidenceRecord>();
   const payoutsByRef = new Map<string, EvidenceRecord[]>();
@@ -226,11 +239,15 @@ export function runDeterministicReconciliation(
       const list = invoicesByRef.get(r.reference) ?? [];
       list.push(r);
       invoicesByRef.set(r.reference, list);
+      if (r.businessDate > (latestInvoiceDate.get(r.reference) ?? "")) {
+        latestInvoiceDate.set(r.reference, r.businessDate);
+      }
     } else if (r.kind === "payment") {
       if (BigInt(r.amountPaise) > 0n) {
         const list = paymentsByRef.get(r.reference) ?? [];
         list.push(r);
         paymentsByRef.set(r.reference, list);
+        paymentTotals.set(r.reference, (paymentTotals.get(r.reference) ?? 0n) + BigInt(r.amountPaise));
       }
       paymentsByExtId.set(r.externalId, r);
     } else if (r.kind === "payout") {
@@ -300,7 +317,8 @@ export function runDeterministicReconciliation(
       continue;
     }
 
-    if (refInvoices.some((inv) => inv.businessDate > r.businessDate)) {
+    const maxInvDate = latestInvoiceDate.get(r.reference)!;
+    if (maxInvDate > r.businessDate) {
       exceptions.push({
         record: r.externalId,
         kind: "payment",
@@ -313,7 +331,7 @@ export function runDeterministicReconciliation(
     if (refPayments.length > 1) {
       if (refInvoices.length === 1) {
         const inv = refInvoices[0]!;
-        const totalPay = refPayments.reduce((s, p) => s + BigInt(p.amountPaise), 0n);
+        const totalPay = paymentTotals.get(r.reference)!;
         const invAmt = BigInt(inv.amountPaise);
         if (totalPay <= invAmt && isApproved(`book/${inv.id}`)) {
           propose({
@@ -339,13 +357,19 @@ export function runDeterministicReconciliation(
         if (handledMultiPayRefs.has(r.reference)) continue;
         handledMultiPayRefs.add(r.reference);
 
-        let maxInvDate = "";
-        for (const inv of refInvoices) {
-          if (inv.businessDate > maxInvDate) maxInvDate = inv.businessDate;
-        }
         const nonInvertedPays = refPayments.filter(
           (p) => p.businessDate >= maxInvDate,
         );
+        // Bound both dense edge storage and repeated augmentations on skewed graphs.
+        if (nonInvertedPays.length * refInvoices.length > MAX_FLOW_PAIRS ||
+            nonInvertedPays.length + refInvoices.length > MAX_FLOW_RECORDS) {
+          exceptions.push({
+            record: r.externalId, kind: "payment", category: "ambiguous_allocation",
+            reason: `Allocation graph limit exceeded on ${r.reference}. Review all payments on this reference manually.`,
+          });
+          ambiguousCount++;
+          continue;
+        }
         const approvedPays = nonInvertedPays.filter((p) => isApproved(`book/${p.id}`));
         const approvedInvs = refInvoices.filter((i) => isApproved(`book/${i.id}`));
         if (
@@ -388,7 +412,7 @@ export function runDeterministicReconciliation(
                 ruleId: "RX-ALLOC-FLOW-UNIQUE",
                 ruleVersion: "2.1.0",
                 title: "Allocate via unique bipartite max-flow",
-                explanation: `Edmonds-Karp proved a unique max-flow edge allocating ${p.externalId} -> ${inv.externalId} (${edge.amountPaise}p) on ${r.reference}`,
+                explanation: `Unique allocation under the exact-amount preference. Each payment is restricted to equal-value invoices when available. Allocate ${edge.amountPaise}p from ${p.externalId} to ${inv.externalId} on ${r.reference}.`,
                 confidence: "deterministic",
                 score: 880,
                 date: p.businessDate,
@@ -530,6 +554,14 @@ export function runDeterministicReconciliation(
   // Track payouts/banks already matched 1-to-1 before running grouped batch settlement
   const matchedPayoutIds = new Set<string>();
   const matchedBankIds = new Set<string>();
+  const rejectedSettlement = (key: string, bank: EvidenceRecord) => {
+    if (decided.get(key) !== "rejected") return false;
+    exceptions.push({
+      record: bank.externalId, kind: "bank", category: "rejected_settlement",
+      reason: `Settlement ${key} was rejected. Bank credit ${bank.externalId} remains unsettled.`,
+    });
+    return true;
+  };
 
   // Pass 4: 1-to-1 Fee-aware & tolerance-aware payout-to-bank settlement
   for (const r of rows) {
@@ -620,6 +652,7 @@ export function runDeterministicReconciliation(
 
     matchedPayoutIds.add(r.id);
     matchedBankIds.add(bank.id);
+    if (rejectedSettlement(`settle/${r.id}`, bank)) continue;
 
     if (isApproved(`book/${payment.id}`)) {
       const effectiveFee = gross - bankAmt;
@@ -674,10 +707,35 @@ export function runDeterministicReconciliation(
   const claims = new Map<string, number>();
   const uncertain = new Set<string>();
   const searches = new Map<string, SubsetSearchResult>();
-  for (const bank of rows) {
-    if (bank.kind !== "bank" || matchedBankIds.has(bank.id)) continue;
-    if (payoutsByExtId.has(bank.reference)) continue;
-
+  const candidates = rows.filter(bank =>
+    bank.kind === "bank" && !matchedBankIds.has(bank.id) && !payoutsByExtId.has(bank.reference));
+  // Never process just a prefix. Any skipped bank could compete for a payout.
+  let overBudget = candidates.length * unmatchedPayouts.length > 1_000_000;
+  // A small payout pool can still cause thousands of expensive half-table builds.
+  // Preflight all credits before issuing any claim, independent of input order.
+  if (!overBudget) {
+    let states = 0;
+    for (const bank of candidates) {
+      const target = BigInt(bank.amountPaise);
+      let count = 0;
+      for (const p of unmatchedPayouts) {
+        if (p.businessDate > bank.businessDate) break;
+        const net = BigInt(p.amountPaise) - BigInt(p.feePaise);
+        if (net > 0n && net <= target) count++;
+        if (count > MAX_SUBSET_CANDIDATES) break;
+      }
+      states += subsetStateBound(count);
+      if (states > MAX_BATCH_SEARCH_STATES) {
+        overBudget = true;
+        break;
+      }
+    }
+  }
+  for (const bank of candidates) {
+    if (overBudget) {
+      searches.set(bank.id, { kind: "ambiguous", count: 0 });
+      continue;
+    }
     const bankAmt = BigInt(bank.amountPaise);
     const eligiblePayouts: EvidenceRecord[] = [];
     for (const p of unmatchedPayouts) {
@@ -727,9 +785,17 @@ export function runDeterministicReconciliation(
         return pay && isApproved(`book/${pay.id}`);
       });
       if (allPaymentsBooked) {
+        const sumGross = groupedPayouts.reduce((s, p) => s + BigInt(p.amountPaise), 0n);
+        if (sumGross > MAX_PAISE) {
+          exceptions.push({
+            record: bank.externalId, kind: "bank", category: "unmatched_bank",
+            reason: "Combined payout gross exceeds the maximum journal leg amount",
+          });
+          continue;
+        }
         matchedBankIds.add(bank.id);
         for (const p of groupedPayouts) matchedPayoutIds.add(p.id);
-        const sumGross = groupedPayouts.reduce((s, p) => s + BigInt(p.amountPaise), 0n);
+        if (rejectedSettlement(`settle-batch/${bank.id}`, bank)) continue;
         const sumFee = groupedPayouts.reduce((s, p) => s + BigInt(p.feePaise), 0n);
         propose({
           key: `settle-batch/${bank.id}`,

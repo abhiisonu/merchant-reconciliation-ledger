@@ -1,5 +1,4 @@
 import { ensureAccounts } from "@rupeetrace/application";
-import { withTransaction } from "@rupeetrace/database";
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
@@ -128,6 +127,11 @@ export function registerAccess(
         .send({ message: "Sign in to open your workspace" });
     }
 
+    // The cookie authenticates the caller. A stale tab may only narrow that authority.
+    const expected = req.headers["x-rupeetrace-session"];
+    if (expected !== undefined && expected !== encodeURIComponent(JSON.stringify([m.tenant, m.login, m.role]))) {
+      return reply.code(401).send({ message: "Workspace changed. Refresh before submitting again." });
+    }
     context.set(req, m);
 
     if (
@@ -147,7 +151,7 @@ export function registerAccess(
 
   registerInvitations(app, pool, member, passwordCredentials);
   registerRecovery(app, pool, member, disabled);
-  registerIdentityLifecycle(app, pool, member, tokenHash);
+  registerIdentityLifecycle(app, pool, member, tokenHash, disabled);
 
   app.get("/api/v1/login-options", async () => ({
     demo: process.env.DEMO_MODE === "true",
@@ -209,8 +213,8 @@ export function registerAccess(
         [login],
       );
       const current = (
-        await client.query<{ salt: string; digest: string }>(
-          "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
+        await client.query<{ salt: string; digest: string; tenant: string }>(
+          "SELECT salt, digest, tenant FROM members WHERE login = $1 AND disabled_at IS NULL",
           [login],
         )
       ).rows[0];
@@ -219,7 +223,7 @@ export function registerAccess(
         return reply.code(401).send({ message: "Invalid login" });
       }
 
-      if (!matched) {
+      if (!matched || !current) {
         // Count against the locked row so concurrent failures cannot overwrite one another.
         const failure = await client.query<{ locked_until: Date | null }>(
           `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
@@ -306,21 +310,19 @@ export function registerAccess(
         "INSERT INTO sessions (token,login,expires_at) VALUES($1, $2, now() + interval '8 hours')",
         [createHash("sha256").update(secret).digest("hex"), login],
       );
+      // Bootstrap in the same transaction so a failure also restores the MFA code.
+      await client.query("SET LOCAL ROLE rupeetrace_workspace");
+      await client.query(
+        "SELECT set_config('app.tenant', $1, true), set_config('app.actor', $2, true), set_config('app.trace_id', $3, true)",
+        [current.tenant, login, req.id],
+      );
+      await ensureAccounts(client);
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
       throw error;
     } finally {
       client.release();
-    }
-
-    if (m) {
-      await withTransaction(
-        pool,
-        { tenant: m.tenant, actor: login, traceId: req.id },
-        { write: true },
-        ensureAccounts,
-      );
     }
 
     reply.header(

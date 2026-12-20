@@ -33,7 +33,8 @@ function colIndex(ref: string): number {
   for (let i = 0; i < letters.length; i++) {
     idx = idx * 26 + (letters.charCodeAt(i) - 64);
   }
-  return Math.max(0, idx - 1);
+  if (!Number.isSafeInteger(idx) || idx < 1 || idx > 256) throw new Error("Worksheet columns exceed 256.");
+  return idx - 1;
 }
 
 function csvCell(value: string): string {
@@ -55,7 +56,7 @@ async function inflateRawBounded(compressed: Uint8Array, expectedSize: number): 
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_DECOMPRESSED_BYTES) {
+    if (total > expectedSize) {
       await reader.cancel();
       throw new Error("Spreadsheet content exceeds the 10 MB decompressed safety limit.");
     }
@@ -87,10 +88,13 @@ async function readZipEntries(bytes: ArrayBuffer): Promise<Map<string, Uint8Arra
   if (eocdOffset < 0) throw new Error("Invalid .xlsx archive directory.");
   const entryCount = view.getUint16(eocdOffset + 10, true);
   let cdOffset = view.getUint32(eocdOffset + 16, true);
+  if (entryCount > 256 || cdOffset > eocdOffset) throw new Error("Spreadsheet archive is too complex.");
+  let aggregate = 0;
   const files = new Map<string, Uint8Array>();
 
-  for (let n = 0; n < entryCount && cdOffset + 46 <= eocdOffset; n++) {
-    if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+  for (let n = 0; n < entryCount; n++) {
+    if (cdOffset + 46 > eocdOffset || view.getUint32(cdOffset, true) !== 0x02014b50)
+      throw new Error("Invalid spreadsheet archive directory.");
     const method = view.getUint16(cdOffset + 10, true);
     const compSize = view.getUint32(cdOffset + 20, true);
     const uncompSize = view.getUint32(cdOffset + 24, true);
@@ -98,16 +102,21 @@ async function readZipEntries(bytes: ArrayBuffer): Promise<Map<string, Uint8Arra
     const extraLen = view.getUint16(cdOffset + 30, true);
     const commentLen = view.getUint16(cdOffset + 32, true);
     const localOffset = view.getUint32(cdOffset + 42, true);
+    if (cdOffset + 46 + nameLen + extraLen + commentLen > eocdOffset) throw new Error("Truncated spreadsheet archive directory.");
     const name = new TextDecoder("utf-8").decode(raw.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
     cdOffset += 46 + nameLen + extraLen + commentLen;
 
     if (
       name !== "xl/sharedStrings.xml" &&
       name !== "xl/styles.xml" &&
+      name !== "xl/workbook.xml" &&
+      name !== "xl/_rels/workbook.xml.rels" &&
       !/^xl\/worksheets\/sheet\d+\.xml$/i.test(name)
     ) {
       continue;
     }
+    if (files.has(name) || uncompSize > MAX_DECOMPRESSED_BYTES - aggregate)
+      throw new Error("Spreadsheet contains duplicate entries or exceeds the workbook safety limit.");
     if (localOffset + 30 > raw.length || view.getUint32(localOffset, true) !== 0x04034b50) {
       throw new Error("Corrupted .xlsx entry header.");
     }
@@ -120,12 +129,16 @@ async function readZipEntries(bytes: ArrayBuffer): Promise<Map<string, Uint8Arra
     const payload = raw.subarray(dataStart, dataStart + compSize);
     if (method === 0) {
       if (payload.byteLength > MAX_DECOMPRESSED_BYTES) throw new Error("Spreadsheet entry too large.");
+      if (payload.byteLength !== uncompSize) throw new Error("Invalid spreadsheet entry size.");
       files.set(name, payload);
     } else if (method === 8) {
-      files.set(name, await inflateRawBounded(payload, uncompSize));
+      const data = await inflateRawBounded(payload, uncompSize);
+      if (data.byteLength !== uncompSize) throw new Error("Invalid spreadsheet entry size.");
+      files.set(name, data);
     } else {
       throw new Error(`Unsupported .xlsx compression method (${method}).`);
     }
+    aggregate += uncompSize;
   }
   return files;
 }
@@ -162,23 +175,43 @@ function parseDateStyleIds(xml: string): Set<number> {
   return dateCellStyles;
 }
 
-function excelSerialToIso(serial: number): string {
+function excelSerialToIso(serial: number, date1904: boolean): string {
   const wholeDays = Math.floor(serial);
   // Excel epoch: 1899-12-30 (accounts for Excel's 1900 leap-year bug for dates >= 1900-03-01)
-  const utcMs = Date.UTC(1899, 11, 30) + wholeDays * 86_400_000;
+  if (!Number.isSafeInteger(wholeDays) || wholeDays < 0 || wholeDays > (date1904 ? 2_957_003 : 2_958_465) || (!date1904 && wholeDays === 60))
+    throw new Error("Invalid spreadsheet date.");
+  const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, wholeDays < 60 ? 31 : 30);
+  const utcMs = epoch + wholeDays * 86_400_000;
   return new Date(utcMs).toISOString().slice(0, 10);
 }
 
 export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
   const entries = await readZipEntries(bytes);
-  const sheetKey = Array.from(entries.keys())
+  const workbook = new TextDecoder().decode(entries.get("xl/workbook.xml") ?? new Uint8Array());
+  const sheets = workbook.match(/<sheet\b[^>]*>/g) ?? [];
+  let sheetKey: string | undefined;
+  if (sheets.length) {
+    const visible = sheets.find(sheet => !/\bstate\s*=\s*["'](?:veryHidden|hidden)["']/i.test(sheet));
+    if (!visible) throw new Error("Workbook contains no visible worksheets.");
+    const id = /\br:id\s*=\s*["']([^"']+)["']/.exec(visible)?.[1];
+    const rels = new TextDecoder().decode(entries.get("xl/_rels/workbook.xml.rels") ?? new Uint8Array());
+    const links = (rels.match(/<Relationship\b[^>]*>/g) ?? [])
+      .filter(link => id && /\bId\s*=\s*["']([^"']+)["']/.exec(link)?.[1] === id);
+    const target = /\bTarget\s*=\s*["']([^"']+)["']/.exec(links[0] ?? "")?.[1];
+    if (links.length !== 1 || !target || !/^(?:\/xl\/)?worksheets\/sheet\d+\.xml$/i.test(target))
+      throw new Error("Could not identify the first visible worksheet.");
+    sheetKey = target.startsWith("/") ? target.slice(1) : "xl/" + target;
+  } else {
+    // Minimal workbooks may have worksheet entries without a sheet directory.
+    sheetKey = Array.from(entries.keys())
     .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
     .sort((a, b) => {
       const na = Number(/sheet(\d+)\.xml$/i.exec(a)?.[1] ?? 0);
       const nb = Number(/sheet(\d+)\.xml$/i.exec(b)?.[1] ?? 0);
       return na - nb;
     })[0];
-  if (!sheetKey) {
+  }
+  if (!sheetKey || !entries.has(sheetKey)) {
     throw new Error("No worksheet found inside this .xlsx file.");
   }
   const sharedBytes = entries.get("xl/sharedStrings.xml");
@@ -187,13 +220,18 @@ export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
   const dateStyles = stylesBytes
     ? parseDateStyleIds(new TextDecoder("utf-8").decode(stylesBytes))
     : new Set<number>();
+  const date1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/i.test(workbook);
   const sheetXml = new TextDecoder("utf-8").decode(entries.get(sheetKey)!);
 
   const lines: string[] = [];
   const rowMatches = sheetXml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) ?? [];
+  if (rowMatches.length > 5001) throw new Error("Choose a worksheet with up to 5,000 data rows.");
+  let outputSize = 0;
+  const encoder = new TextEncoder();
   for (const rowXml of rowMatches) {
     if (rowXml.endsWith("/>")) continue;
     const cells: string[] = [];
+    const occupied = new Set<number>();
     const cellMatches = rowXml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g);
     for (const match of cellMatches) {
       const attrs = match[1] ?? "";
@@ -202,6 +240,10 @@ export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
       const idx = ref ? colIndex(ref) : cells.length;
       const type = /\bt="([^"]+)"/i.exec(attrs)?.[1] ?? "";
       const styleIdx = Number(/\bs="(\d+)"/i.exec(attrs)?.[1] ?? -1);
+      if (idx >= 256) throw new Error("Worksheet columns exceed 256.");
+      if (occupied.has(idx)) throw new Error("Duplicate worksheet cell.");
+      occupied.add(idx);
+      if (/<f(?:\s|>|\/)/i.test(body)) throw new Error("Replace spreadsheet formulas with verified values before importing.");
       let value = "";
       if (type === "inlineStr") {
         value = Array.from(body.matchAll(/<t(?:\s+[^>]*)?>([\s\S]*?)<\/t>/g))
@@ -210,20 +252,29 @@ export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
       } else {
         const rawVal = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
         if (type === "s") {
-          value = shared[Number(rawVal)] ?? "";
+          if (!/^\d+$/.test(rawVal) || Number(rawVal) >= shared.length)
+            throw new Error("Invalid spreadsheet shared string reference.");
+          value = shared[Number(rawVal)]!;
         } else if (type === "b") {
           value = rawVal === "1" ? "true" : "false";
-        } else if (!type && dateStyles.has(styleIdx) && /^\d+(?:\.\d+)?$/.test(rawVal)) {
-          value = excelSerialToIso(Number(rawVal));
+        } else if ((!type || type === "n") && dateStyles.has(styleIdx) && /^\d+(?:\.\d+)?$/.test(rawVal)) {
+          value = excelSerialToIso(Number(rawVal), date1904);
         } else {
           value = unescapeXml(rawVal);
         }
       }
       while (cells.length <= idx) cells.push("");
-      cells[idx] = value;
+      // A single shared string can be referenced hundreds of times in one row.
+      if (value.length > 2_000_000 - outputSize) throw new Error("Worksheet exceeds the 2 MB import limit.");
+      cells[idx] = csvCell(value);
+      outputSize += encoder.encode(cells[idx]).byteLength;
+      if (outputSize > 2_000_000) throw new Error("Worksheet exceeds the 2 MB import limit.");
     }
     if (cells.some((c) => c.trim() !== "")) {
-      lines.push(cells.map(csvCell).join(","));
+      const line = cells.join(",");
+      outputSize += cells.length - 1 + (lines.length ? 1 : 0);
+      if (outputSize > 2_000_000) throw new Error("Worksheet exceeds the 2 MB import limit.");
+      lines.push(line);
     }
   }
   if (!lines.length) throw new Error("Worksheet contains no data rows.");

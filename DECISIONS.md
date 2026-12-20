@@ -21,3 +21,9 @@ Use existing approval transaction for reviewed missing bank references so the le
 Keep the upgraded project identity on the foundation branch. Preserve old workspace grants by role rename during a maintenance window. The runtime is responsible for deriving tenant context from authenticated identity. External event credentials map to one fixed workspace because provider signatures do not include arbitrary headers. Keep the exact raw event for signature verification only and record its fingerprint for deduplication.
 
 Retain bounded export pages for backpressure. Sort the numeric journal key before text serialization. Retain the worker queue in PostgreSQL to put reconciliation and lease completion in one transaction. External OCR cannot share that transaction and can repeat, so archive removal invalidates the job token and clears extracted content. No financial entries follow from OCR without review.
+
+## Financial review and bounded work
+
+Treat each run ID as part of the reviewed decision. A later computation can change amounts while retaining source IDs. Reject stale decisions under the merchant lock. For grouped credits, budget the entire candidate set before proposing a single group. Skipping only the expensive tail could leave competing claims invisible. The graph allocator prefers exact amounts when those targets exist. Uniqueness applies within that policy.
+
+Use one snapshot per CSV download. Short transaction deadlines bound database retention under slow readers. The trade-off is a possible interrupted download that must be retried. Keep interactive OCR previews transient. Retain only the text and geometry needed by archive readers and verify the digest at both consumer boundaries.

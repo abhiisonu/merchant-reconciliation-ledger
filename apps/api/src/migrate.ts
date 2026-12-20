@@ -18,6 +18,17 @@ try {
     .filter((f) => f.endsWith(".sql"))
     .sort();
 
+  // Older installations may have stopped anywhere after 004. Resolve the
+  // legacy role name before the first pending grant, including those before 018.
+  const legacy = await client.query(
+    "SELECT 1 FROM schema_migrations WHERE version = '004_access' AND to_regrole('reconcilex_workspace') IS NOT NULL",
+  );
+  if (legacy.rowCount) {
+    const rename = "018a_workspace_role.sql";
+    files.splice(files.indexOf(rename), 1);
+    files.unshift(rename);
+  }
+
   for (const file of files) {
     const version = file.replace(/\.sql$/, "");
     const existing = await client.query(

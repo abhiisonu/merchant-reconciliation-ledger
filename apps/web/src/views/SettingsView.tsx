@@ -40,7 +40,7 @@ export default function SettingsView({
 }) {
   const qc = useQueryClient();
   const [periodInput, setPeriodInput] = useState(
-    new Date().toISOString().slice(0, 7),
+    () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7),
   );
   const [periodMsg, setPeriodMsg] = useState("");
 

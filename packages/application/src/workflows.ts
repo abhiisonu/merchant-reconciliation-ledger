@@ -239,12 +239,13 @@ export async function allocatePayment(
   const invRes = await client.query<{
     id: string;
     external_id: string;
+    business_date: string;
     amount_paise: string;
     allocated_paise: string;
     returned_paise: string;
     status: string;
   }>(
-    `SELECT id::text, external_id, amount_paise::text, allocated_paise::text, status
+    `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, status
      FROM invoices
      WHERE id = ANY($1::uuid[])
      ORDER BY id
@@ -259,6 +260,9 @@ export async function allocatePayment(
     if (!inv) throw new NotFoundError(`Invoice ${item.invoiceId} not found`);
     if (inv.status === "reversed") {
       throw new ConflictError(`Invoice ${inv.external_id} is reversed`);
+    }
+    if (payment.business_date < inv.business_date) {
+      throw new ConflictError(`Payment predates invoice ${inv.external_id}`);
     }
     const invRemaining = BigInt(inv.amount_paise) - BigInt(inv.allocated_paise);
     if (item.amount > invRemaining) {
@@ -491,14 +495,15 @@ export async function computeOptimalAllocationFlow(client: PoolClient) {
       id: string;
       external_id: string;
       reference: string;
+      business_date: string;
       amount_paise: string;
       allocated_paise: string;
     }>(
-      `SELECT id::text, external_id, reference, (amount_paise-returned_paise)::text AS amount_paise, allocated_paise::text
+      `SELECT id::text, external_id, reference, business_date::text, (amount_paise-returned_paise)::text AS amount_paise, allocated_paise::text
        FROM payments
        WHERE status IN ('unallocated', 'partially_allocated') AND amount_paise > allocated_paise+returned_paise
        ORDER BY business_date ASC, id ASC
-       LIMIT 200`,
+       LIMIT 201`,
     )
   ).rows;
 
@@ -507,21 +512,26 @@ export async function computeOptimalAllocationFlow(client: PoolClient) {
       id: string;
       external_id: string;
       reference: string;
+      business_date: string;
       amount_paise: string;
       allocated_paise: string;
     }>(
-      `SELECT id::text, external_id, reference, amount_paise::text, allocated_paise::text
+      `SELECT id::text, external_id, reference, business_date::text, amount_paise::text, allocated_paise::text
        FROM invoices
        WHERE status IN ('open', 'partially_paid')
        ORDER BY business_date ASC, id ASC
-       LIMIT 200`,
+       LIMIT 201`,
     )
   ).rows;
 
-  const invByRef = new Map<string, string[]>();
+  if (openPayments.length > 200 || openInvoices.length > 200) {
+    throw new ConflictError("Allocation flow exceeds the 200-record limit on either side. Narrow the outstanding workload before running this analysis.");
+  }
+
+  const invByRef = new Map<string, typeof openInvoices>();
   for (const inv of openInvoices) {
     const list = invByRef.get(inv.reference) ?? [];
-    list.push(inv.id);
+    list.push(inv);
     invByRef.set(inv.reference, list);
   }
 
@@ -529,7 +539,9 @@ export async function computeOptimalAllocationFlow(client: PoolClient) {
     openPayments.map((p) => ({
       id: p.id,
       unallocatedPaise: BigInt(p.amount_paise) - BigInt(p.allocated_paise),
-      compatibleInvoiceIds: invByRef.get(p.reference) ?? [],
+      compatibleInvoiceIds: (invByRef.get(p.reference) ?? [])
+        .filter(i => i.business_date <= p.business_date)
+        .map(i => i.id),
     })),
     openInvoices.map((i) => ({
       id: i.id,

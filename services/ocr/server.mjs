@@ -264,6 +264,10 @@ const server = createServer(
         if (result.message) return respond(422, result);
         return respond(200, { digest, ...result });
       }
+      const detectedMediaType =
+        bytes.length >= 8 && bytes.readBigUInt64BE(0) === 0x89504e470d0a1a0an
+          ? "image/png"
+          : "image/jpeg";
       const dimensions = imageDimensions(bytes);
       if (
         !dimensions ||
@@ -274,9 +278,13 @@ const server = createServer(
           message:
             "Choose a PNG or JPEG up to 5,000 pixels per side and 12 megapixels.",
         });
+      if (detectedMediaType !== contentType)
+        return respond(415, { message: "Document bytes do not match the uploaded media type." });
       const rawDetected = words(await recognize(bytes, lang));
       let detected = rawDetected;
       let preprocessed = false;
+      let enhancedPreview;
+      let recognizedDimensions = dimensions;
       const skewed = detectLineSkew(rawDetected);
       if (
         !rawDetected.length ||
@@ -286,14 +294,10 @@ const server = createServer(
       ) {
         try {
           const upscale = dimensions[0] <= 1800 && dimensions[1] <= 1800;
-          const detectedMediaType =
-            bytes.length >= 8 && bytes.readBigUInt64BE(0) === 0x89504e470d0a1a0an
-              ? "image/png"
-              : "image/jpeg";
           const enhanced = await preprocessImage(bytes, detectedMediaType, upscale);
-          const enhancedWords = words(await recognize(enhanced, lang)).map((w) =>
-            upscale ? { ...w, box: w.box.map((v) => Math.round(v / 2)) } : w,
-          );
+          const enhancedDimensions = imageDimensions(enhanced);
+          if (!enhancedDimensions) throw Error("Invalid enhanced image");
+          const enhancedWords = words(await recognize(enhanced, lang));
           if (
             (skewed && enhancedWords.length >= Math.max(4, rawDetected.length - 2) &&
               medianConfidence(enhancedWords) >= medianConfidence(rawDetected) - 1) ||
@@ -302,6 +306,8 @@ const server = createServer(
           ) {
             detected = enhancedWords;
             preprocessed = true;
+            recognizedDimensions = enhancedDimensions;
+            enhancedPreview = enhanced.toString("base64");
           }
         } catch {
           // Keep raw OCR output if preprocessing exceeds resource limits.
@@ -314,7 +320,8 @@ const server = createServer(
         });
       respond(200, {
         digest,
-        dimensions,
+        dimensions: recognizedDimensions,
+        preview: enhancedPreview,
         preprocessed,
         words: detected,
       });

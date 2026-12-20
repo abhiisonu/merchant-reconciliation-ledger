@@ -62,14 +62,14 @@ function handleErr(err: unknown, reply: FastifyReply) {
 }
 
 export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
-  const bankId = z.object({ id: z.string().regex(/^[\w-]{1,64}$/) });
+  const bankId = z.object({ id: z.string().min(1).max(120) });
   app.get("/api/v1/credits", async (req, reply) => {
     try {
       const m = member(req);
       const q = z
         .object({
           filter: z.enum(["all", "open", "settled"]).default("all"),
-          search: z.string().max(64).default(""),
+          search: z.string().max(120).default(""),
           page: z.coerce.number().int().min(0).max(10000).default(0),
         })
         .parse(req.query);
@@ -103,7 +103,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
       const { id } = bankId.parse(req.params);
       const { payout, reason } = z
         .object({
-          payout: z.string().max(64),
+          payout: z.string().min(1).max(120),
           reason: z.string().trim().min(10).max(300),
         })
         .parse(req.body);

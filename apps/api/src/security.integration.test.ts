@@ -395,3 +395,18 @@ describe("Security hardening, RBAC, CSRF, Brute-Force Lockout & Formula Injectio
     expect(analystDelete.statusCode).toBe(403);
   });
 });
+
+it("refuses a stale workspace write after another tab changes the session", async () => {
+  const name = "ana-" + runId;
+  const cookie = await loginAs(name, "strong-synth-pass-1");
+  const logout = (tenant: string, login: string, role: string) => app.inject({
+    method: "POST", url: "/api/v1/logout",
+    headers: {
+      cookie, "x-rupeetrace-client": "local",
+      "x-rupeetrace-session": encodeURIComponent(JSON.stringify([tenant, login, role])),
+    },
+  });
+  expect((await logout("sec-b-" + runId, "oth-" + runId, "analyst")).statusCode).toBe(401);
+  expect((await logout("sec-a-" + runId, name, "admin")).statusCode).toBe(401);
+  expect((await logout("sec-a-" + runId, name, "analyst")).statusCode).toBeLessThan(300);
+});

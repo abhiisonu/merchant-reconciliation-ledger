@@ -67,6 +67,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
   app.post("/api/v1/reconciliation/run-async", async (req, reply) => {
     try {
       const m = member(req);
+      const body = reconciliationOptions.strict().optional().parse(req.body);
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
@@ -74,6 +75,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
         async (client) => ({
           jobId: await enqueueJob(client, "reconciliation.run", {
             trigger: "manual",
+            tolerancePaise: body?.tolerancePaise ?? "0",
           }),
         }),
       );
@@ -146,6 +148,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
       const body = z
         .object({
           key: z.string().min(1).max(120),
+          runId: z.string().uuid(),
           outcome: z.enum(["approved", "rejected"]),
           evidence: z.array(z.string().min(1)).min(1).max(2000),
         })
@@ -154,7 +157,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (client) => reviewProposal(client, body.key, body.outcome, body.evidence),
+        (client) => reviewProposal(client, body.key, body.outcome, body.evidence, body.runId),
       );
     } catch (err) {
       return mapError(err, reply);

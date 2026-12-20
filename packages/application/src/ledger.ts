@@ -10,15 +10,12 @@ import type {
   TrialBalanceRowDto,
 } from "@rupeetrace/contracts";
 import {
-  buildMerkleProof,
-  computeMerkleRoot,
-  merkleLeafHash,
+  isValidIsoDate,
   validateBalancedJournal,
-  verifyMerkleProof,
 } from "@rupeetrace/domain";
 import type { PoolClient } from "pg";
 import { ConflictError, ValidationError } from "./errors.js";
-import { emitOutboxEvent } from "./jobs.js";
+import { emitOutboxEvent, getAuditMerkleSnapshot } from "./jobs.js";
 
 function encodeJournalCursor(journalId: string, account: string): string {
   return Buffer.from(JSON.stringify([journalId, account]), "utf8").toString("base64url");
@@ -31,7 +28,8 @@ function decodeJournalCursor(cursor: string): [string, string] {
       Array.isArray(parsed) &&
       parsed.length === 2 &&
       typeof parsed[0] === "string" &&
-      /^\d+$/.test(parsed[0]) &&
+      /^[1-9]\d{0,18}$/.test(parsed[0]) &&
+      BigInt(parsed[0]) <= 9_223_372_036_854_775_807n &&
       typeof parsed[1] === "string" &&
       parsed[1].length > 0 &&
       parsed[1].length <= 80
@@ -125,6 +123,7 @@ export async function postJournal(
   client: PoolClient,
   input: PostJournalRequest,
 ): Promise<string> {
+  if (!isValidIsoDate(input.bookedOn)) throw new ValidationError("Invalid journal booking date");
   try {
     validateBalancedJournal(
       input.legs.map((l) => ({
@@ -624,30 +623,11 @@ export async function verifyIntegrity(
         : `${driftCount} account(s) show projection drift`,
   });
 
-  const merkleRows = await client.query<{
-    id: string;
-    lamport_ts: string;
-    actor: string;
-    action: string;
-    entity_type: string;
-    entity_id: string;
-    entry_hash: string;
-  }>(
-    `SELECT id::text, lamport_ts::text, actor, action, entity_type, entity_id, entry_hash
-     FROM audit_events
-     ORDER BY lamport_ts ASC, seq ASC
-     LIMIT 10000`,
-  );
-  const leaves = merkleRows.rows.map((r) =>
-    merkleLeafHash(`${r.lamport_ts}|${r.id}|${r.actor}|${r.action}|${r.entity_type}|${r.entity_id}|${r.entry_hash}`),
-  );
-  const root = computeMerkleRoot(leaves);
-  const merkleOk =
-    leaves.length === 0 ? true : verifyMerkleProof(buildMerkleProof(leaves, leaves.length - 1));
+  const snapshot = await getAuditMerkleSnapshot(client);
   checks.push({
     name: "merkle_audit_tree",
-    passed: merkleOk,
-    detail: `Merkle root ${root.slice(0, 16)}… verified over ${leaves.length} audit leaf/leaves`,
+    passed: snapshot.verified,
+    detail: `Merkle root ${snapshot.merkleRoot.slice(0, 16)}... over ${snapshot.leafCount} audit events`,
   });
 
   return {

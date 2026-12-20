@@ -33,6 +33,7 @@ export function CommandPalette({
   const [activeIdx, setActiveIdx] = useState(0);
   const [remoteHits, setRemoteHits] = useState<CommandItem[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -55,6 +56,7 @@ export function CommandPalette({
   // Debounced live tenant-scoped financial search across invoices & payments
   useEffect(() => {
     const q = query.trim();
+    setSearchFailed(false);
     if (!open || q.length < 2 || !onNavigateSearch) {
       setRemoteHits([]);
       setSearching(false);
@@ -88,7 +90,10 @@ export function CommandPalette({
         ];
         setRemoteHits(hits);
       } catch {
-        // Ignore aborted / offline search requests
+        if (!ctrl.signal.aborted) {
+          setRemoteHits([]);
+          setSearchFailed(true);
+        }
       } finally {
         if (!ctrl.signal.aborted) setSearching(false);
       }
@@ -138,6 +143,7 @@ export function CommandPalette({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setRemoteHits([]);
               setActiveIdx(0);
             }}
             onKeyDown={(e) => {
@@ -161,7 +167,9 @@ export function CommandPalette({
         <div className="cmd-list" id="commands" role="listbox" aria-label="Commands">
           {filtered.length === 0 ? (
             <div className="empty-state">
-              {searching ? "Searching workspace records…" : "No matching views, actions, or references."}
+              {searching ? "Searching workspace records…" : searchFailed
+                ? "Could not search workspace records. Try again."
+                : "No matching views, actions, or references."}
             </div>
           ) : (
             filtered.map((item, idx) => (

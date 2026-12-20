@@ -1,7 +1,7 @@
 # Continuation
 
-Start on rupeetrace/foundation and run `git status -sb` and `node scripts/review.mjs --check`. Compare the fingerprint to review.json. The private local refs/local/resume preserves the pre-integration checkout. Do not publish that local backup.
+Check `git status -sb`, both remote branch heads and `node scripts/review.mjs --check`. The private refs/local/resume preserves the pre-integration checkout. Do not publish that backup.
 
-The outstanding independent review is indexed by artifact in manifest.json. Start with transaction retry, worker termination during external OCR, export snapshots under concurrent commits, and restricted service permissions. Record file hash, implementation fingerprint, status and evidence in review.json only after full examination. Regenerate with `pnpm review`. Use `node scripts/review.mjs --release` to see unmet gates. Never mark a file verified solely because it was inventoried.
+Read the [verification log](VERIFICATION_LOG.md) and [directive register](DIRECTIVE.md). Use manifest.json to select NOT_REVIEWED, STALE and PARTIALLY_VERIFIED files. Prioritize unresolved findings and runtime consumers. Review each complete artifact and its interactions before recording a hash, fingerprint, disposition and supporting evidence. Regenerate with `pnpm review` and run `node scripts/review.mjs --release`. An inventory entry alone is insufficient.
 
-Production evidence still requires representative authorized data, operator accessibility sessions, fault and endurance exercises, independent financial and security review and managed deployment infrastructure. See BLOCKERS.md.
+Repeat outage and stale-worker drills only in a disposable rtverify project. Run the upgrade rehearsal before changing any deployment. Long-duration saturation, physical-device accessibility, representative merchant scans and an authorized deployment environment require separate evidence. See [open gates](BLOCKERS.md).

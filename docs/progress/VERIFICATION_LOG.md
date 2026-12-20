@@ -34,3 +34,16 @@ The earlier standalone proof scripts referenced retired import and review routes
 ### Dependency outage drill
 
 The API initially exited when PostgreSQL terminated an idle client. In the corrected build the pool listener recorded only code 57P01 and a fixed message. With COMPOSE_PROJECT_NAME=rtverify, `node scripts/verify-outage.mjs` stopped the disposable database, observed liveness 200, readiness 503 and the open circuit, then started the database again. Readiness recovered to 200 without a restart of either application process. The displaced-lease drill and HTTP end-to-end verification passed again after recovery. All 120 package tests passed on the upgrade cluster after the fix. A separate Redis interruption left login and dashboard at 200 with a healthy ledger. Local rate limiting during fallback does not establish cluster-wide quotas.
+
+### Continuation verification · 20 December 2026
+
+Verified the uncommitted maturation batch on top of `208bb29` against disposable `rtverify` (`127.0.0.1:8098`, PostgreSQL `55438`, `schema_migrations` at `34|033_account_totals`):
+
+- Fixed missing `ruleId`, `ruleVersion`, and `date` fields in the mock proposal fixture in `tests/financial-controls.spec.mjs`.
+- `corepack pnpm -r build` and `corepack pnpm -r typecheck`: passed across all 7 workspace projects (`apps/web` entry bundle `306.08 kB`, `95.16 kB` gzip).
+- `corepack pnpm lint` and `git diff --check`: passed (`0` warnings/errors).
+- `corepack pnpm -r test`: passed (`apps/api` `16` test files, `68` tests).
+- `corepack pnpm audit --prod`: `No known vulnerabilities found`.
+- `corepack pnpm test:e2e`: passed.
+- Playwright (`tests/browser.spec.mjs`, `tests/documents.spec.mjs`, `tests/financial-controls.spec.mjs`): `12/12` passed (`6` browser, `3` documents, `3` financial controls).
+- `node scripts/verify-worker-ocr.mjs`: passed cold-start worker recovery with PostgreSQL stopped and natural 2-minute lease expiry recovery of a `document.ocr` job without storing a preview image.

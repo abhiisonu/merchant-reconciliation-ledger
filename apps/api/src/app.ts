@@ -15,6 +15,8 @@ export function buildApp(
 ) {
   const dbBreaker = getOrCreatePoolBreaker(pool, 5, 15_000);
   const app = Fastify({
+    // Gateway identifiers can be 120 characters, idempotency keys up to 128.
+    routerOptions: { maxParamLength: 128 },
     trustProxy: process.env.TRUST_PROXY === "true",
     logger: {
       serializers: {

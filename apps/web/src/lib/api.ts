@@ -35,19 +35,51 @@ export function makeIdempotencyKey(prefix: string, ...parts: string[]): string {
   return `${safePrefix}-${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
 }
 
+// Run the offline guard immediately instead of deferring writes until reconnect.
+export const mutationDefaults = { networkMode: "always", retry: false } as const;
+
+const publicWrites = new Set(["login", "invitations/redeem", "account-recovery/redeem"]);
+let writeIdentity: string | undefined;
+
+// Bind requests to the identity displayed by this tab. The API checks this
+// against its authenticated cookie, which can change independently in another tab.
+export function setWriteIdentity(user: { tenant: string; login: string; role: string } | null) {
+  writeIdentity = user
+    ? encodeURIComponent(JSON.stringify([user.tenant, user.login, user.role]))
+    : undefined;
+}
+
+export function guardedWriteHeaders(path: string): Record<string, string> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new ApiError("You’re offline. Reconnect and submit again.", 0);
+  }
+  const headers: Record<string, string> = { "X-RupeeTrace-Client": "local" };
+  if (!publicWrites.has(path)) {
+    if (!writeIdentity) throw new ApiError("Sign in again to submit changes.", 401);
+    headers["X-RupeeTrace-Session"] = writeIdentity;
+  }
+  return headers;
+}
+
+export function checkSessionResponse(res: Response) {
+  // Password confirmation also returns 401. Let the shell check the session separately.
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.dispatchEvent(new Event("workspace:check-session"));
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options?: { method?: "GET" | "POST"; body?: unknown; signal?: AbortSignal; idempotencyKey?: string },
 ): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (options?.body !== undefined || options?.method === "POST") {
+  const method = options?.method ?? (options?.body !== undefined ? "POST" : "GET");
+  const headers: Record<string, string> = method === "POST" ? guardedWriteHeaders(path) : {};
+  if (method === "POST") {
     headers["Content-Type"] = "application/json";
-    headers["X-RupeeTrace-Client"] = "local";
   }
   if (options?.idempotencyKey) {
     headers["Idempotency-Key"] = options.idempotencyKey;
   }
-  const method = options?.method ?? (options?.body !== undefined ? "POST" : "GET");
   const res = await fetch(`/api/v1/${path}`, {
     method,
     headers,
@@ -60,10 +92,7 @@ export async function apiFetch<T>(
     signal: options?.signal,
   });
   if (!res.ok) {
-    // Password confirmation also returns 401. Let the shell check the session separately.
-    if (res.status === 401 && path !== "me" && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("workspace:check-session"));
-    }
+    if (path !== "me") checkSessionResponse(res);
     let message = `Request failed (${res.status})`;
     let mfaRequired: boolean | undefined;
     try {

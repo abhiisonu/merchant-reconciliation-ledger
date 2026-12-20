@@ -87,8 +87,8 @@ async function approve(cookie, proposals, prefix, record) {
     (p) => p.key.startsWith(prefix) && p.evidence.includes(record),
   );
   assert.ok(proposal, `Missing ${prefix} proposal for ${record}`);
-  const { key, evidence } = proposal;
-  const body = { key, evidence, outcome: "approved" };
+  const { key, evidence, runId } = proposal;
+  const body = { key, evidence, runId, outcome: "approved" };
   const path = "/api/v1/reconciliation/proposals/review";
   const result = await req(path, cookie, body);
   assert.equal(result.status, 200, JSON.stringify(result.data));

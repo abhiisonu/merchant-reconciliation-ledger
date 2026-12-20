@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { buildSettlementLegs } from "@rupeetrace/domain";
 import { ConflictError, NotFoundError } from "./errors.js";
 import {
+  evaluateReconciliation,
   lockReconciliation,
   reviewProposal,
   resolveException,
@@ -18,6 +19,7 @@ const credits = `WITH linked AS (
  CASE WHEN l.active=0 THEN 'reversed' WHEN l.net=e.amount THEN 'settled'
  WHEN l.active>0 THEN 'difference' ELSE 'unmatched' END AS status
  FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id WHERE e.kind='bank'
+ AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id)
 )`;
 
 export async function listCredits(
@@ -49,7 +51,7 @@ export async function listCredits(
 // Only show unclaimed payouts with a booked receipt and no competing direct reference.
 // The same query runs again inside the locked posting transaction.
 async function candidates(c: PoolClient, bank: string, lock = false) {
-  return (
+  const options = (
     await c.query(
       `SELECT p.id::text AS "payoutId",p.external_id AS payout,p.reference AS payment,
  p.business_date::text AS date,p.amount::text AS gross,p.fee::text AS fee,
@@ -59,8 +61,12 @@ async function candidates(c: PoolClient, bank: string, lock = false) {
  JOIN reconciliation_exceptions bx ON bx.record=b.external_id AND bx.kind='bank' AND bx.category='unmatched_bank' AND bx.status='open'
  JOIN reconciliation_exceptions px ON px.record=p.external_id AND px.kind='payout' AND px.category='missing_bank_settlement' AND px.status='open'
  WHERE b.kind='bank' AND b.external_id=$1
- AND NOT EXISTS(SELECT 1 FROM evidence e WHERE (e.kind='bank' AND e.reference=p.external_id) OR
+ AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE
+ (rb.kind=b.kind AND rb.external_id=b.external_id) OR (rb.kind=p.kind AND rb.external_id=p.external_id)
+ OR (rb.kind='payment' AND rb.external_id=p.reference))
+ AND NOT EXISTS(SELECT 1 FROM evidence e WHERE ((e.kind='bank' AND e.reference=p.external_id) OR
  (e.kind='payout' AND (e.external_id=b.reference OR (e.reference=p.reference AND e.id<>p.id))))
+ AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id))
  AND NOT EXISTS(SELECT 1 FROM settlements s WHERE s.bank_external_id=b.external_id OR s.payout_external_id=p.external_id OR s.payment_external_id=p.reference)
  AND NOT EXISTS(SELECT 1 FROM match_proposals m WHERE m.status IN ('pending','rejected') AND
  (m.evidence ? ('bank/'||b.external_id) OR m.evidence ? ('payout/'||p.external_id)))
@@ -68,6 +74,17 @@ async function candidates(c: PoolClient, bank: string, lock = false) {
       [bank],
     )
   ).rows;
+  if (!options.length || options.length > 20) return options;
+  // An import can create a competing subset after the last reconciliation.
+  // Recheck only actionable credit details and repeat under lock before posting.
+  const { exceptions } = await evaluateReconciliation(c, 0n);
+  if (!exceptions.some(e => e.kind === "bank" && e.record === bank && e.category === "unmatched_bank")) {
+    return [];
+  }
+  const available = new Set(exceptions
+    .filter(e => e.kind === "payout" && e.category === "missing_bank_settlement")
+    .map(e => e.record));
+  return options.filter(option => available.has(option.payout));
 }
 
 export async function traceCredit(c: PoolClient, id: string) {

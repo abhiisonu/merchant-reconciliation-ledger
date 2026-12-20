@@ -1,20 +1,29 @@
 import { z } from "zod";
 
+// Mirror PostgreSQL's signed bigint boundary at the JSON validation layer.
+const MAX_PAISE = 9_223_372_036_854_775_807n;
+const inRange = (value: string) => {
+  if (!/^-?\d{1,19}$/.test(value)) return false;
+  const amount = BigInt(value);
+  return amount >= -MAX_PAISE && amount <= MAX_PAISE;
+};
+
 export const paiseStringSchema = z
   .string()
-  .regex(/^(0|[1-9]\d{0,18})$/, "Must be a non-negative integer paise string");
+  .regex(/^(0|[1-9]\d{0,18})$/, "Must be a non-negative integer paise string")
+  .refine(inRange, "Paise amount out of range");
 
 export const signedPaiseStringSchema = z
   .string()
-  .regex(/^-?(0|[1-9]\d{0,18})$/, "Must be a signed integer paise string");
+  .regex(/^-?(0|[1-9]\d{0,18})$/, "Must be a signed integer paise string")
+  .refine(inRange, "Paise amount out of range");
 
 export const positivePaiseStringSchema = z
   .string()
-  .regex(/^[1-9]\d{0,18}$/, "Must be a positive integer paise string");
+  .regex(/^[1-9]\d{0,18}$/, "Must be a positive integer paise string")
+  .refine(inRange, "Paise amount out of range");
 
-export const isoDateSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Must be YYYY-MM-DD");
+export const isoDateSchema = z.iso.date().refine(value => !value.startsWith("0000"), "Must be a valid calendar date");
 
 export const identifierSchema = z
   .string()
@@ -44,6 +53,11 @@ export const cursorQuerySchema = z.object({
   search: z.string().max(100).optional(),
 });
 export type CursorQuery = z.infer<typeof cursorQuerySchema>;
+
+// Base64url JSON contains a bigint ID and up to 80 escaped account characters.
+export const journalCursorQuerySchema = cursorQuerySchema.extend({
+  cursor: z.string().max(768).optional(),
+});
 
 export interface CursorPage<T> {
   items: T[];
@@ -84,7 +98,7 @@ export interface AccountDto {
 
 export const journalLegInputSchema = z.object({
   account: z.string().trim().min(1).max(80),
-  amountPaise: signedPaiseStringSchema.refine((v) => v !== "0", "Leg cannot be zero"),
+  amountPaise: signedPaiseStringSchema.refine((v) => v !== "0" && v !== "-0", "Leg cannot be zero"),
 });
 
 export const postJournalSchema = z.object({

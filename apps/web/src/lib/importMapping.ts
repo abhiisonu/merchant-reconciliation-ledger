@@ -144,6 +144,17 @@ function jsonLayout(source: string) {
     }
     return record;
   });
+  // Each colon outside a string denotes one member in valid flat JSON.
+  // Compare before mapping so JSON.parse cannot silently discard a repeated key.
+  let members = 0;
+  let quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    if (quoted && source[i] === "\\") i++;
+    else if (source[i] === '"') quoted = !quoted;
+    else if (!quoted && source[i] === ":") members++;
+  }
+  if (members !== records.reduce((total, record) => total + record.size, 0))
+    throw new Error("Remove duplicate JSON keys before importing.");
   const columns = [...names];
   return { ...columnMapping(columns), records };
 }

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as application from "@rupeetrace/application";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { buildApp } from "./app.js";
@@ -41,6 +42,37 @@ describe("Identity lifecycle: TOTP MFA, ownership transfer, and account closure"
     await pool.query("DELETE FROM members WHERE login = ANY($1::text[])", [logins]);
     await app.close();
     await pool.end();
+  });
+
+  it("excludes persisted demo accounts from ownership and last-admin checks", async () => {
+    const hiddenAdmin = `hidden-${randomUUID().slice(0, 8)}`;
+    const restricted = buildApp(pool);
+    registerAccess(restricted, pool, new Set([hiddenAdmin, analystLogin]));
+    await provision(pool, hiddenAdmin, demoPassword, tenant, "admin");
+    try {
+      const signedIn = await restricted.inject({
+        method: "POST", url: "/api/v1/login",
+        headers: { "x-rupeetrace-client": "local" },
+        payload: { login: adminLogin, password: demoPassword },
+      });
+      expect(signedIn.statusCode).toBe(200);
+      const headers = { "x-rupeetrace-client": "local", cookie: cookieOf(signedIn) };
+      const status = await restricted.inject({ url: "/api/v1/identity/status", headers });
+      expect(status.json().workspaceMembers).toEqual([{ login: adminLogin, role: "admin" }]);
+      const transfer = await restricted.inject({
+        method: "POST", url: "/api/v1/identity/ownership/transfer", headers,
+        payload: { targetLogin: analystLogin, password: demoPassword },
+      });
+      expect(transfer.statusCode).toBe(422);
+      const close = await restricted.inject({
+        method: "POST", url: "/api/v1/identity/account/close", headers,
+        payload: { password: demoPassword, confirmation: "CLOSE" },
+      });
+      expect(close.statusCode).toBe(409);
+    } finally {
+      await restricted.close();
+      await pool.query("DELETE FROM members WHERE login = $1", [hiddenAdmin]);
+    }
   });
 
   it("allows one concurrent password rotation and invalidates outstanding recovery grants", async () => {
@@ -156,7 +188,22 @@ describe("Identity lifecycle: TOTP MFA, ownership transfer, and account closure"
     const attempts = await Promise.all([signInWithCode(nextTotp), signInWithCode(nextTotp)]);
     expect(attempts.map((r) => r.statusCode).sort()).toEqual([200, 401]);
 
-    // Login with recovery code succeeds once and cannot be replayed
+    const sessions = async () => (await pool.query(
+      "SELECT id FROM sessions WHERE login = $1 ORDER BY id", [analystLogin],
+    )).rows;
+    const beforeFailure = await sessions();
+    const setupFailure = vi.spyOn(application, "ensureAccounts")
+      .mockRejectedValueOnce(new Error("Synthetic account setup failure"));
+    try {
+      const failed = await signInWithCode(recoveryCodes[0]!);
+      expect(failed.statusCode).toBe(500);
+      expect(failed.headers["set-cookie"]).toBeUndefined();
+      expect(await sessions()).toEqual(beforeFailure);
+    } finally {
+      setupFailure.mockRestore();
+    }
+
+    // The failed setup left this code usable exactly once.
     const withRec = await app.inject({
       method: "POST",
       url: "/api/v1/login",

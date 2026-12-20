@@ -29,7 +29,7 @@ export const CSV_HEADER = "kind,id,reference,date,amount_paise,fee_paise";
 const VALID_KINDS = new Set<string>(["invoice", "payment", "payout", "bank"]);
 
 export function isValidIsoDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith("0000")) return false;
   const parsed = new Date(`${date}T00:00:00.000Z`);
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
@@ -120,9 +120,26 @@ export function parseCsvDocument(csv: string, maxRows = 5000): CsvParseResult {
     }
   }
 
+  // Preview and import must reject the same conflicting identities in either order.
+  const payloads = new Map<string, string>();
+  const conflicts = new Set<string>();
+  const identity = (row: ParsedCsvRow) => `${row.kind}\0${row.externalId}`;
+  for (const row of validRows) {
+    const key = identity(row);
+    if (payloads.has(key) && payloads.get(key) !== row.rawRow) conflicts.add(key);
+    payloads.set(key, row.rawRow);
+  }
+  const accepted = validRows.filter(row => {
+    if (!conflicts.has(identity(row))) return true;
+    errors.push({
+      row: row.rowNumber, rawRow: row.rawRow,
+      message: "Duplicate identifier within same file has conflicting payload",
+    });
+    return false;
+  });
   return {
     totalRows: lines.length,
-    validRows,
-    errors,
+    validRows: accepted,
+    errors: errors.sort((a, b) => a.row - b.row),
   };
 }

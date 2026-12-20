@@ -55,7 +55,7 @@ export default function ExceptionsView({
         body: { status: vars.status, note: vars.note },
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["exceptions", "dashboard"]);
+      void invalidateKeys(qc, ["exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
       setSelected(null);
       setNote("");
       onNotify("Exception updated");
@@ -131,23 +131,27 @@ export default function ExceptionsView({
           {
             key: "action",
             header: "Action",
-            width: "120px",
+            width: "200px",
             align: "right",
-            render: (r) =>
-              r.kind === "bank" ? (
+            render: (r) => (
+              <div className="row-gap">
+              {r.kind === "bank" && (
                 <button
                   className="btn btn-sm"
                   onClick={() => openCredit(r.record)}
                 >
                   Investigate
                 </button>
-              ) : r.status === "open" && !readOnly ? (
-                <button className="btn btn-sm" onClick={() => setSelected(r)}>
+              )}
+              {r.status === "open" && !readOnly && (r.kind !== "bank" || r.category === "rejected_settlement") ? (
+                <button className="btn btn-sm" onClick={() => { setNote(""); setSelected(r); }}>
                   Resolve
                 </button>
-              ) : (
+              ) : r.kind !== "bank" && (
                 <span className="badge badge-success">{r.status}</span>
-              ),
+              )}
+              </div>
+            ),
           },
         ]}
       />
@@ -161,7 +165,7 @@ export default function ExceptionsView({
       )}
       <Modal
         open={selected !== null}
-        onClose={() => setSelected(null)}
+        onClose={() => { if (!resolveMut.isPending) setSelected(null); }}
         label="Resolve exception"
         width="min(460px, 92vw)"
       >
@@ -179,6 +183,8 @@ export default function ExceptionsView({
                 className="textarea"
                 rows={3}
                 value={note}
+                maxLength={300}
+                disabled={resolveMut.isPending}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Document investigation outcome…"
               />
@@ -210,7 +216,7 @@ export default function ExceptionsView({
               >
                 Ignore
               </button>
-              <button className="btn" onClick={() => setSelected(null)}>
+              <button className="btn" disabled={resolveMut.isPending} onClick={() => setSelected(null)}>
                 Cancel
               </button>
             </div>

@@ -43,3 +43,11 @@ To verify the OCR flow against the optional stack, run `pnpm exec playwright tes
 ## Boundaries
 
 The demo assumes a trusted local machine. A production deployment would need independently managed credentials and least-privilege service roles, TLS, secure cookies, external monitoring, a tested backup retention policy and independent accounting and security review. Audit proofs and checkpoints share the database trust boundary. The local relay records delivery digests without sending events to an external broker. The browser suite exercises Chromium and includes an automated accessibility check on the overview. Manual assistive technology testing remains outstanding.
+
+## Upgrading document recognition
+
+Stop older workers before migration 031. Take and verify a protected backup before upgrade. The migration removes legacy raster previews from recognition results and replaces detailed recognition failures with a generic message. It preserves source archives, page order and word geometry. Existing backup copies retain the original data and require a separate retention policy. Restart the matching API and worker builds together.
+
+To exercise recovery, use a disposable loopback Compose project named rtverify, set COMPOSE_PROJECT_NAME and DATABASE_URL to that project, build the packages and install Playwright Chromium or set CHROMIUM_PATH. Run `node scripts/verify-worker-ocr.mjs`. The drill stops PostgreSQL, restarts the worker, pauses recognition, kills the claimant and waits for real lease expiry. Allow at least four minutes. Never run the drill against a shared workspace.
+
+Migration 032 cancels unredeemed invitations without an active administrator issuer in the same workspace. It requires READ COMMITTED for period changes and journal posts so waiting writers can see committed closures. Application writes use this isolation by default. Migration 033 widens cumulative balances to integral numeric(38,0). Journal legs remain bounded bigint paise. Schedule a maintenance window for the account balance table rewrite and verify the trial balance and integrity report before reopening access.

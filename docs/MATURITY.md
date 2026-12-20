@@ -1,6 +1,6 @@
 # Release gates
 
-The intended use is a synthetic merchant reconciliation workspace. The current evidence is recorded in [the verification log](progress/VERIFICATION_LOG.md). The baseline is the local upgrade on top of GitHub commit a106207. No numerical maturity score is assigned.
+The intended use is a synthetic merchant reconciliation workspace. The current evidence is recorded in [the verification log](progress/VERIFICATION_LOG.md). The current review starts at 208bb29. [Coverage by directive](progress/DIRECTIVE.md) links implementation and assurance evidence. No numerical maturity score is assigned.
 
 | Gate | State | Evidence or remaining work |
 | --- | --- | --- |

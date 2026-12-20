@@ -9,7 +9,8 @@ process.chdir(fileURLToPath(new URL("..", import.meta.url)));
 const read = path => readFileSync(path, "utf8").replaceAll("\r\n", "\n");
 const hash = value => createHash("sha256").update(value).digest("hex");
 const manifest = "docs/progress/manifest.json";
-const register = JSON.parse(read("docs/progress/review.json"));
+const ledger = "docs/progress/review.json";
+const register = JSON.parse(read(ledger));
 const files = [...new Set(execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
   { encoding: "utf8" }).split("\0").filter(p => p && existsSync(p) && p !== manifest))].sort();
 const modules = new Map(files.filter(p => /^(apps|packages)\/[^/]+\/package.json$/.test(p))
@@ -63,14 +64,28 @@ const fingerprint = hash(JSON.stringify(Object.entries(artifacts).filter(([p]) =
   .map(([p,r])=>[p,r.hash])));
 const missing = [];
 const ids = new Set();
+const states = new Set([
+  "VERIFIED", "REMEDIATED_AND_VERIFIED", "RETAINED_WITH_JUSTIFICATION",
+  "NOT_APPLICABLE_WITH_JUSTIFICATION", "PARTIALLY_VERIFIED", "BLOCKED", "NOT_REVIEWED", "FAILED",
+]);
+for (const [path, review] of Object.entries(register.reviews)) {
+  if (!artifacts[path] || !states.has(review.status) || !review.evidence?.trim() ||
+      !/^[0-9a-f]{64}$/.test(review.hash) || !/^[0-9a-f]{64}$/.test(review.revision)) missing.push(path);
+}
 for (const finding of register.findings) {
   if (ids.has(finding.id)) missing.push(finding.id);
   ids.add(finding.id);
-  if (!finding.owner || !finding.id || !finding.evidence || !finding.risk) missing.push(finding.id);
+  if (!finding.owner || !finding.id || !finding.evidence || !finding.risk || !finding.cause || !finding.change || !finding.paths.length || !states.has(finding.status)) missing.push(finding.id);
   for (const path of finding.paths) if (!artifacts[path]) missing.push(path);
 }
 for (const [path,row] of Object.entries(artifacts)) {
   row.findings = register.findings.filter(f=>f.paths.includes(path)).map(f=>f.id);
+  if (path === ledger && register.exclusions["review.json"]?.trim()) {
+    // A register cannot attest its own content hash. Validate its structure above.
+    row.review = "NOT_APPLICABLE_WITH_JUSTIFICATION";
+    row.justification = register.exclusions["review.json"];
+    continue;
+  }
   const review = register.reviews[path];
   row.review = !review ? "NOT_REVIEWED" : review.hash !== row.hash || review.revision !== fingerprint ? "STALE" : review.status;
 }

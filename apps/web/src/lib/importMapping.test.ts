@@ -83,3 +83,8 @@ describe("evidence mapping", () => {
     expect(() => layout("abc,".repeat(64) + "xyz")).toThrow(/64/);
   });
 });
+
+it("rejects duplicate JSON members including escaped key aliases", () => {
+  expect(() => layout('[{"amount":"300","\\u0061mount":"1"}]')).toThrow(/duplicate JSON keys/);
+  expect(() => layout('[{"id":"I1","reference":"R1","date":"2026-12-01","amount":"300","note":"ref: \\"a:b\\""}]')).not.toThrow();
+});

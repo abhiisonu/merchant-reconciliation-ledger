@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
-import { ApiError, apiFetch, formatInr, makeIdempotencyKey } from "./api.js";
+import { MutationObserver, QueryClient, onlineManager } from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, apiFetch, formatInr, guardedWriteHeaders, makeIdempotencyKey, mutationDefaults, setWriteIdentity } from "./api.js";
 
 describe("formatInr", () => {
   it("formats positive, zero, and negative paise in Indian locale", () => {
@@ -10,7 +11,68 @@ describe("formatInr", () => {
 });
 
 describe("apiFetch", () => {
+  const user = { tenant: "demo", login: "owner", role: "admin" };
+  afterEach(() => {
+    setWriteIdentity(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("fails immediately offline and never replays a write under a different user", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("navigator", { onLine: false });
+    setWriteIdentity(user);
+    const client = new QueryClient({ defaultOptions: { mutations: mutationDefaults } });
+    const previous = onlineManager.isOnline();
+    client.mount();
+    try {
+      onlineManager.setOnline(false);
+      const mutation = new MutationObserver(client, {
+        mutationFn: () => apiFetch("reconciliation/run", { method: "POST" }),
+      });
+      const attempt = mutation.mutate(undefined);
+      expect(mutation.getCurrentResult().isPaused).toBe(false);
+      await expect(attempt).rejects.toMatchObject({ status: 0 });
+      expect(() => guardedWriteHeaders("documents/archive")).toThrow(/offline/);
+      await expect(apiFetch("login", { body: {} })).rejects.toMatchObject({ status: 0 });
+      setWriteIdentity({ ...user, tenant: "other" });
+      vi.stubGlobal("navigator", { onLine: true });
+      onlineManager.setOnline(true);
+      await client.resumePausedMutations();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      client.unmount();
+      client.clear();
+      onlineManager.setOnline(previous);
+    }
+  });
+
+  it("blocks signed-out workspace writes while allowing login and recovery", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiFetch("imports", { body: {} })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    for (const path of ["login", "account-recovery/redeem", "invitations/redeem"]) {
+      await apiFetch(path, { body: {} });
+      expect(fetchMock.mock.lastCall?.[1].headers).not.toHaveProperty("X-RupeeTrace-Session");
+    }
+  });
+
+  it("requests a session check on a rejected write without retrying it", async () => {
+    setWriteIdentity(user);
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("window", { dispatchEvent });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(apiFetch("imports", { body: {} })).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await expect(apiFetch("me")).rejects.toMatchObject({ status: 401 });
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+    expect(dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: "workspace:check-session" }));
+  });
+
   it("sends valid JSON '{}' and CSRF header on bodyless POST requests", async () => {
+    setWriteIdentity(user);
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ status: "ok" }),
@@ -26,6 +88,7 @@ describe("apiFetch", () => {
           headers: expect.objectContaining({
             "Content-Type": "application/json",
             "X-RupeeTrace-Client": "local",
+            "X-RupeeTrace-Session": encodeURIComponent(JSON.stringify(["demo", "owner", "admin"])),
           }),
         }),
       );

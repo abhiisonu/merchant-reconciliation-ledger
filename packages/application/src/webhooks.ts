@@ -129,6 +129,10 @@ export async function processGatewayWebhook(
   if (!externalId || !reference || !isValidIsoDate(businessDate)) {
     throw new ValidationError("Webhook financial event requires externalId, reference, and valid YYYY-MM-DD businessDate");
   }
+  // Browsers normalize dot segments before sending a credit detail request.
+  if (kind === "bank" && (externalId === "." || externalId === "..")) {
+    throw new ValidationError("Invalid bank credit identifier");
+  }
 
   let amount: bigint;
   let fee: bigint;
@@ -140,6 +144,10 @@ export async function processGatewayWebhook(
   }
   if (amount <= 0n || fee < 0n || fee >= amount) {
     throw new ValidationError("Webhook amountPaise must be positive and feePaise must be non-negative and less than amountPaise");
+  }
+
+  if (kind !== "payout" && fee !== 0n) {
+    throw new ValidationError("Only payouts may specify a nonzero fee");
   }
 
   const previous = await client.query<{ identical: boolean }>(

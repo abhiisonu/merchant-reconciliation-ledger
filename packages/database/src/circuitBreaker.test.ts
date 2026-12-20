@@ -118,4 +118,16 @@ describe("CircuitBreaker", () => {
     expect(await probe).toBe("ok");
     expect(breaker.getState()).toBe("CLOSED");
   });
+  it("does not let an older successful operation close a circuit opened by a later failure", async () => {
+    const breaker = new CircuitBreaker(1, 60_000);
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    const older = breaker.execute(async () => { await gate; return "ok"; });
+    await expect(breaker.execute(async () => {
+      throw Object.assign(new Error("connection refused"), {code:"ECONNREFUSED"});
+    })).rejects.toThrow("connection refused");
+    finish();
+    await expect(older).resolves.toBe("ok");
+    expect(breaker.getState()).toBe("OPEN");
+  });
 });

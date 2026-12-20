@@ -44,6 +44,23 @@ async function workspace(role: "auditor" | "analyst") {
   return { cookie, ctx };
 }
 
+it("queues the requested fee tolerance and defaults omitted options to zero", async () => {
+  const { cookie, ctx } = await workspace("analyst");
+  const queue = (payload: Record<string, unknown>) => app.inject({
+    method: "POST", url: "/api/v1/reconciliation/run-async",
+    headers: { cookie, "x-rupeetrace-client": "local" }, payload,
+  });
+  expect((await queue({ tolerancePaise: "01" })).statusCode).toBe(400);
+  for (const tolerancePaise of [undefined, "17"]) {
+    const response = await queue({ tolerancePaise });
+    expect(response.statusCode).toBe(200);
+    const job = await withTransaction(pool, ctx, { write: false }, async c =>
+      (await c.query("SELECT payload FROM background_jobs WHERE id=$1", [response.json().jobId])).rows[0],
+    );
+    expect(job.payload.tolerancePaise).toBe(tolerancePaise ?? "0");
+  }
+});
+
 it("previews changes for auditors without saving a run or mutating either queue", async () => {
   const { cookie, ctx } = await workspace("auditor");
   await withTransaction(pool, ctx, { write: true }, (c) =>

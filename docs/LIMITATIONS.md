@@ -1,7 +1,7 @@
 # Known Limitations & Scope Boundaries
 
 1. **Synthetic Data Only**: RupeeTrace + LedgerCore is a self-hosted engineering reference platform for Indian merchant workflows (INR paise). It does not connect to live banks, payment gateways, SMTP servers, or tax authorities, and makes no regulatory or PCI/RBI compliance claims.
-2. **Bounded Subset-Sum Cardinality**: `boundedSubsetSum` caps candidate invoices per reference at `12` and search states at `4,096` to guarantee bounded latency. Larger ambiguous groups are routed to the manual Exception Management Queue.
+2. **Matching capacity**. A subset search accepts at most 20 eligible candidates. Grouped bank matching stops before issuing claims if potential pairs or estimated subset states exceed one million. References with over 256 records or 4,096 possible edges in the many-to-many engine require manual investigation. The separate allocation planner accepts at most 200 rows per side. A limit means the engine did not establish uniqueness. Supply independent references before settlement.
 3. **Single-Currency (INR)**: Monetary primitives and schema assume integer INR paise (`BIGINT`). Multi-currency FX conversion is out of scope for V1.
 4. **Host Environment & Hardware Boundaries**:
    - `k6` CLI and native PostgreSQL client (`psql` / `pg_dump`) are absent from Windows host PATH (`pg_dump`/`psql` execute cleanly inside `rupeetrace-db-1`, and load/soak testing uses Node.js `scripts/soak-test.mjs` alongside `tests/load/rupeetrace.k6.js`).

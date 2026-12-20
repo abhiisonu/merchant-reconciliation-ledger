@@ -64,6 +64,9 @@ describe("Domain-Separated Binary Merkle Audit Tree", () => {
       const proof = buildMerkleProof(leaves, i);
       expect(proof.root).toBe(root);
       expect(verifyMerkleProof(proof)).toBe(true);
+      expect(verifyMerkleProof({...proof, leafIndex: i ^ 1})).toBe(false);
+      const badStep = {...proof.steps[0]!, hash: proof.steps[0]!.hash + "00"};
+      expect(verifyMerkleProof({...proof,steps:[badStep,...proof.steps.slice(1)]})).toBe(false);
 
       // Tampering with leaf hash must fail verification
       expect(

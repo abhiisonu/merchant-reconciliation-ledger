@@ -130,7 +130,8 @@ export default function ReconciliationView({
     mutationFn: (tolerance: string) =>
       apiFetch("reconciliation/run", { body: { tolerancePaise: tolerance } }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["proposals", "exceptions", "dashboard"]);
+      setFlowResult(null);
+      void invalidateKeys(qc, ["proposals", "exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
       onNotify("Reconciliation pass completed");
     },
     onError: (e: Error) => onNotify(e.message, true),
@@ -146,8 +147,8 @@ export default function ReconciliationView({
   });
 
   const runAsync = useMutation({
-    mutationFn: () =>
-      apiFetch<{ jobId: string }>("reconciliation/run-async", { method: "POST" }),
+    mutationFn: (tolerance: string) =>
+      apiFetch<{ jobId: string }>("reconciliation/run-async", { body: { tolerancePaise: tolerance } }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["jobs"] });
       onNotify(`Queued background reconciliation job ${r.jobId.slice(0, 8)}`);
@@ -155,15 +156,25 @@ export default function ReconciliationView({
     onError: (e: Error) => onNotify(e.message, true),
   });
 
+  const refreshDecisions = () => {
+    setFlowResult(null);
+    return invalidateKeys(qc, ["proposals", "dashboard", "trial-balance", "journals", "ledger", "accounts",
+      "invoices", "payments", "allocations", "settlements", "credits", "credit", "audit-events",
+      "audit-merkle-summary", "workspace-legacy", "integrity"]);
+  };
   const review = useMutation({
-    mutationFn: (p: { key: string; outcome: "approved" | "rejected"; evidence: string[] }) =>
+    mutationFn: (p: { key: string; runId: string | null; outcome: "approved" | "rejected"; evidence: string[] }) =>
       apiFetch("reconciliation/proposals/review", { body: p }),
     onSuccess: (_d, vars) => {
       setDecision(null);
-      void invalidateKeys(qc, ["proposals", "dashboard", "trial-balance", "journals", "ledger", "accounts", "invoices", "payments", "allocations", "settlements", "credits"]);
+      void refreshDecisions();
       onNotify(`Proposal ${vars.key} ${vars.outcome}`);
     },
-    onError: (e: Error) => onNotify(e.message, true),
+    onError: (e: Error) => {
+      setDecision(null);
+      void qc.invalidateQueries({ queryKey: ["proposals"] });
+      onNotify(e.message, true);
+    },
   });
 
   const exactPending = data.filter((p) =>
@@ -180,7 +191,7 @@ export default function ReconciliationView({
       }),
     onSuccess: ({ approved }) => onNotify(`Approved and posted ${approved} exact proposals`),
     onError: (e: Error) => onNotify(e.message, true),
-    onSettled: () => invalidateKeys(qc, ["proposals", "dashboard", "trial-balance", "journals", "ledger", "accounts", "invoices", "payments", "allocations", "settlements", "credits"]),
+    onSettled: refreshDecisions,
   });
   const bulkBusy = approveExact.isPending;
 
@@ -208,6 +219,7 @@ export default function ReconciliationView({
               <button className="btn btn-accent" disabled={review.isPending || (decision.outcome === "approved" && !journalTotals(decision.proposal.legs).balanced)}
                 onClick={() => review.mutate({
                   key: decision.proposal.key,
+                  runId: decision.proposal.runId,
                   outcome: decision.outcome,
                   evidence: decision.proposal.evidence,
                 })}>
@@ -283,8 +295,8 @@ export default function ReconciliationView({
               )}
               <button
                 className="btn"
-                disabled={runAsync.isPending || bulkBusy}
-                onClick={() => runAsync.mutate()}
+                disabled={!validTolerance || runAsync.isPending || bulkBusy}
+                onClick={() => runAsync.mutate(tolerancePaise)}
               >
                 <Clock size={14} /> Run in background
               </button>
@@ -393,7 +405,7 @@ export default function ReconciliationView({
             )}
             {flowResult.kind === "empty" && (
               <span style={{ color: "var(--text-muted)" }}>
-                No unallocated payment / open invoice capacity remaining.
+                No eligible payment and invoice pairs with remaining balances.
               </span>
             )}
           </div>
@@ -443,7 +455,7 @@ export default function ReconciliationView({
           {!readOnly && filter === "pending" && (
             <button
               className="btn btn-sm btn-accent"
-              disabled={runNow.isPending || bulkBusy || preview.isPending}
+              disabled={!validTolerance || runNow.isPending || bulkBusy || preview.isPending}
               onClick={() => runNow.mutate(tolerancePaise)}
             >
               <Play size={13} /> Run now
@@ -457,15 +469,17 @@ export default function ReconciliationView({
             role="list"
             aria-label="Match proposals"
             onKeyDown={(e) => {
-              if (!data.length) return;
-              const curIdx = data.findIndex((p) => p.id === activeProposal?.id);
+              if (!data.length || e.altKey || e.metaKey || e.ctrlKey) return;
+              const focused = (e.target as HTMLElement).closest<HTMLElement>(".split-item");
+              if (!focused) return;
+              const curIdx = data.findIndex((p) => p.id === focused.dataset.proposalId);
               if (e.key === "ArrowDown" || e.key === "j") {
                 e.preventDefault();
                 const nextIdx = (Math.max(0, curIdx) + 1) % data.length;
                 if (nextIdx >= visibleLimit) setVisibleLimit(nextIdx + 40);
                 setSelectedId(data[nextIdx]!.id);
                 requestAnimationFrame(() => {
-                  document.querySelector(".split-item.active")?.scrollIntoView({ block: "nearest" });
+                  document.querySelector<HTMLElement>(".split-item.active .split-item-select")?.focus();
                 });
               } else if (e.key === "ArrowUp" || e.key === "k") {
                 e.preventDefault();
@@ -473,7 +487,7 @@ export default function ReconciliationView({
                 if (prevIdx >= visibleLimit) setVisibleLimit(prevIdx + 40);
                 setSelectedId(data[prevIdx]!.id);
                 requestAnimationFrame(() => {
-                  document.querySelector(".split-item.active")?.scrollIntoView({ block: "nearest" });
+                  document.querySelector<HTMLElement>(".split-item.active .split-item-select")?.focus();
                 });
               }
             }}
@@ -484,6 +498,7 @@ export default function ReconciliationView({
                 <div
                   key={p.id}
                   role="listitem"
+                  data-proposal-id={p.id}
                   className={`split-item ${selected ? "active" : ""}`}
                 >
                   <button

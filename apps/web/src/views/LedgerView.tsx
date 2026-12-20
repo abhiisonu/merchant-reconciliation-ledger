@@ -4,7 +4,9 @@ import { Download, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
-import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
+import { apiFetch, formatInr } from "../lib/api.js";
+
+const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 interface JournalDetail {
   id: string;
@@ -44,13 +46,14 @@ export default function LedgerView({
   const [search, setSearch] = useState("");
   const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
   const [showAdj, setShowAdj] = useState(false);
+  const [adjustmentKey, setAdjustmentKey] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
   const currentCursor = cursorStack[cursorStack.length - 1] ?? null;
   const [adj, setAdj] = useState({
     account: "Processing fees",
     counterAccount: "Bank",
-    amountPaise: "1000",
-    bookedOn: new Date().toISOString().slice(0, 10),
+    amountPaise: "",
+    bookedOn: today(),
     reason: "",
   });
 
@@ -98,21 +101,17 @@ export default function LedgerView({
       apiFetch<JournalDetail>(`ledger/journals/${detailId}`, { signal }),
   });
 
+  const validAccounts = !accountsQuery.isError && !accountsQuery.isFetching && adj.account !== adj.counterAccount &&
+    accountsQuery.data?.some(a => a.name === adj.account) && accountsQuery.data.some(a => a.name === adj.counterAccount);
+  const validAmount = /^[1-9]\d{0,18}$/.test(adj.amountPaise) && BigInt(adj.amountPaise) <= 9223372036854775807n;
   const adjMut = useMutation({
     mutationFn: () =>
       apiFetch("adjustments", {
         body: adj,
-        idempotencyKey: makeIdempotencyKey(
-          "adj",
-          adj.bookedOn,
-          adj.account,
-          adj.counterAccount,
-          adj.amountPaise,
-          adj.reason,
-        ),
+        idempotencyKey: adjustmentKey,
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["trial-balance", "journals", "ledger", "accounts", "dashboard", "integrity"]);
+      void invalidateKeys(qc, ["trial-balance", "journals", "ledger", "accounts", "dashboard", "integrity", "audit-events", "audit-merkle-summary"]);
       setShowAdj(false);
       onNotify("Adjustment journal posted");
     },
@@ -133,7 +132,11 @@ export default function LedgerView({
             <Download size={14} /> Export CSV
           </a>
           {!readOnly && (
-            <button className="btn btn-primary" onClick={() => setShowAdj(true)}>
+            <button className="btn btn-primary" onClick={() => {
+              setAdjustmentKey("adj-" + crypto.getRandomValues(new Uint32Array(4)).join("-"));
+              setAdj(current => ({ ...current, amountPaise: "", reason: "", bookedOn: today() }));
+              setShowAdj(true);
+            }}>
               <Plus size={14} /> Post Adjustment
             </button>
           )}
@@ -207,7 +210,7 @@ export default function LedgerView({
               key: "id",
               header: "Journal",
               width: "90px",
-              sortValue: (r) => Number(r.journalId),
+              sortValue: (r) => BigInt(r.journalId),
               render: (r) => (
                 <button
                   className="btn btn-sm mono"
@@ -284,11 +287,15 @@ export default function LedgerView({
 
       <Modal
         open={showAdj}
-        onClose={() => setShowAdj(false)}
+        onClose={() => { if (!adjMut.isPending) setShowAdj(false); }}
         label="Post Financial Adjustment"
         width="min(480px, 92vw)"
       >
         <h3 style={{ marginTop: 0 }}>Post Financial Adjustment</h3>
+        {accountsQuery.isError ? <p role="alert">Could not load accounts. <button className="btn" onClick={() => void accountsQuery.refetch()}>Retry</button></p>
+          : accountsQuery.isFetching ? <p role="status">Loading accounts…</p>
+          : !validAccounts && <p role="alert">Choose two different accounts.</p>}
+        <fieldset disabled={adjMut.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div className="form-grid" style={{ marginBottom: 12 }}>
           <label className="field">
             Debit Account
@@ -312,7 +319,7 @@ export default function LedgerView({
           </label>
           <label className="field">
             Amount (paise)
-            <input className="input" value={adj.amountPaise} onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })} />
+            <input className="input" inputMode="numeric" maxLength={19} value={adj.amountPaise} onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })} />
           </label>
           <label className="field">
             Booked On
@@ -321,17 +328,19 @@ export default function LedgerView({
         </div>
         <label className="field" style={{ marginBottom: 12 }}>
           Reason
-          <input className="input" value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="Audit-traceable reason…" />
+          <input className="input" maxLength={240} value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} placeholder="Audit-traceable reason…" />
         </label>
+        </fieldset>
+        {adj.amountPaise && !validAmount && <p role="alert">Enter 1 to 9223372036854775807 whole paise.</p>}
         <div className="row-gap">
           <button
             className="btn btn-primary"
-            disabled={adj.reason.trim().length < 5 || adjMut.isPending}
+            disabled={!validAccounts || !validAmount || !adj.bookedOn || adj.reason.trim().length < 5 || adjMut.isPending}
             onClick={() => adjMut.mutate()}
           >
             Post Balanced Journal
           </button>
-          <button className="btn" onClick={() => setShowAdj(false)}>Cancel</button>
+          <button className="btn" disabled={adjMut.isPending} onClick={() => setShowAdj(false)}>Cancel</button>
         </div>
       </Modal>
     </>

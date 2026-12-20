@@ -1,3 +1,4 @@
+import { streamLedgerCsv } from "./routes/exports.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
@@ -8,6 +9,8 @@ import {
   getAuditMerkleSnapshot,
   getTrialBalance,
   importCsv,
+  previewReconciliation,
+  listAuditEvents,
   listAccounts,
   listInvoicesCursor,
   listJournalsCursor,
@@ -16,6 +19,7 @@ import {
   postJournal,
   reviewProposal,
   rollbackImportBatch,
+  computeOptimalAllocationFlow,
   runReconciliation,
   setAccountingPeriodStatus,
   unallocatePayment,
@@ -674,5 +678,135 @@ describe("LedgerCore PostgreSQL invariants, RLS & concurrency", () => {
     await expect(
       withTransaction(pool, rbCtx, { write: true }, (c) => rollbackImportBatch(c, postedBatchId)),
     ).rejects.toThrow(ConflictError);
+  });
+});
+
+it("quarantines both conflicting occurrences regardless of input order and rejects stale run identity", async () => {
+  const header = "kind,id,reference,date,amount_paise,fee_paise\n";
+  const lines = ["invoice,I,ORDER,2026-12-01,100,0", "invoice,I,ORDER,2026-12-01,200,0"];
+  for (const rows of [lines, [...lines].reverse()]) {
+    const ctx = {tenant:"csv-conflict-"+randomUUID(),actor:"reviewer"};
+    const result = await withTransaction(pool,ctx,{write:true},c=>importCsv(c,{
+      filename:"conflict.csv",csv:header+rows.join("\n"),autoReconcile:false,
+    }));
+    expect(result.inserted).toBe(0);
+    expect(result.duplicates).toBe(0);
+    expect(result.errors).toHaveLength(2);
+    const valid = await withTransaction(pool,ctx,{write:true},c=>importCsv(c,{
+      filename:"correct.csv",csv:header+lines[0],autoReconcile:false
+    }));
+    expect(valid.inserted).toBe(1);
+    await withTransaction(pool,ctx,{write:true},runReconciliation);
+    const [old] = await withTransaction(pool,ctx,{write:false},c=>listProposals(c,"pending"));
+    await withTransaction(pool,ctx,{write:true},runReconciliation);
+    const [current] = await withTransaction(pool,ctx,{write:false},c=>listProposals(c,"pending"));
+    expect(current!.runId).not.toBe(old!.runId);
+    await expect(withTransaction(pool,ctx,{write:true},c=>reviewProposal(c,old!.key,"approved",old!.evidence,old!.runId!))).rejects.toThrow("newer run");
+    await withTransaction(pool,ctx,{write:true},c=>reviewProposal(c,current!.key,"approved",current!.evidence,current!.runId!));
+  }
+});
+
+it("refuses a partial allocation-flow result when the workspace exceeds the search limit", async () => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      CREATE TEMP TABLE payments AS
+      SELECT g::text AS id, g::text AS external_id, 'R'::text AS reference,
+             100::bigint AS amount_paise, 0::bigint AS allocated_paise,
+             0::bigint AS returned_paise, 'unallocated'::text AS status,
+             CURRENT_DATE AS business_date FROM generate_series(1,201) g;
+      CREATE TEMP TABLE invoices AS
+      SELECT 'I'::text AS id, 'I'::text AS external_id, 'R'::text AS reference,
+             100::bigint AS amount_paise, 0::bigint AS allocated_paise,
+             'open'::text AS status, CURRENT_DATE AS business_date;
+    `);
+    await expect(computeOptimalAllocationFlow(client)).rejects.toThrow("200-record limit");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+it("pins one export snapshot and releases cancelled readers", async () => {
+  const ctx = { tenant: `export-${runId}`, actor: "reviewer" };
+  const reader = () => streamLedgerCsv(pool, { tenant: ctx.tenant, login: ctx.actor });
+  const post = (source: string) => withTransaction(pool, ctx, { write: true }, c =>
+    postJournal(c, {
+      source, bookedOn: "2026-12-01", eventType: "test",
+      legs: [
+        { account: "Receivables", amountPaise: "50000" },
+        { account: "Revenue", amountPaise: "-50000" },
+      ],
+    }));
+  await post("before-export");
+  const csv = reader();
+  expect((await csv.next()).value).toContain("journal_id");
+  await post("during-export");
+  let body = "";
+  for await (const chunk of csv) body += chunk;
+  expect(body).toContain("before-export");
+  expect(body).not.toContain("during-export");
+  const next = reader();
+  await next.next();
+  expect((await next.next()).value).toContain("during-export");
+  await next.return(undefined);
+  expect(pool.idleCount).toBe(pool.totalCount);
+});
+
+it("proves the actual requested audit event past 10,000 and rejects missing leaves", async () => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`CREATE TEMP TABLE audit_events ON COMMIT DROP AS
+      SELECT i AS id, i AS chain_index, i AS seq, i AS lamport_ts,
+        'actor' AS actor, 'action' AS action, 'entry' AS entity_type,
+        i::text AS entity_id, md5(i::text) AS entry_hash, '' AS prev_hash,
+        now() AS created_at, '{}'::jsonb AS detail FROM generate_series(1,10001) i`);
+    expect((await listAuditEvents(client, 1))[0]?.chainIndex).toBe("10001");
+    const snapshot = await getAuditMerkleSnapshot(client, 10000);
+    expect(snapshot.leafCount).toBe(10001);
+    expect(snapshot.maxLamportTs).toBe("10001");
+    expect(snapshot.sampleProof?.leafIndex).toBe(10000);
+    expect(snapshot.verified).toBe(true);
+    await expect(getAuditMerkleSnapshot(client, 10001)).rejects.toThrow("Audit event not found");
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
+
+it("compares all pending proposals beyond the display page", async () => {
+  const ctx = { tenant: `preview-large-${runId}`, actor: "reviewer" };
+  await withTransaction(pool, ctx, {write: true}, async client => {
+    await client.query("SAVEPOINT large_preview");
+    const csv = ["kind,id,reference,date,amount_paise,fee_paise",
+      ...Array.from({length: 2001}, (_, i) => `invoice,INV-${i},REF-${i},2026-12-01,100,0`)].join("\n");
+    await importCsv(client, { csv, filename: "large.csv", autoReconcile: false });
+    await runReconciliation(client);
+    const preview = await previewReconciliation(client);
+    expect(preview.proposals).toMatchObject({before: 2001, after: 2001, added: 0, updated: 0, removed: 0});
+    await client.query("ROLLBACK TO SAVEPOINT large_preview");
+  });
+});
+
+it("preserves exact lifetime balances larger than a single journal leg", async () => {
+  const ctx = { tenant: "wide-" + runId, actor: "reviewer" };
+  await withTransaction(pool, ctx, { write: true }, async client => {
+    await client.query("SAVEPOINT wide_balance");
+    for (const amount of ["9223372036854775807", "1"]) {
+      await postJournal(client, {
+        source: "wide-" + amount, bookedOn: "2026-12-01", eventType: "test",
+        legs: [
+          { account: "Receivables", amountPaise: amount },
+          { account: "Revenue", amountPaise: "-" + amount },
+        ],
+      });
+    }
+    const trial = await getTrialBalance(client);
+    expect(trial.find(r => r.account === "Receivables")?.debitPaise).toBe("9223372036854775808");
+    expect(trial.find(r => r.account === "Revenue")?.creditPaise).toBe("9223372036854775808");
+    expect((await verifyIntegrity(client)).healthy).toBe(true);
+    await client.query("ROLLBACK TO SAVEPOINT wide_balance");
   });
 });

@@ -1,10 +1,79 @@
 import { describe, expect, it } from "vitest";
 import {
   boundedSubsetSum,
+  MAX_PAISE,
   parseCsvDocument,
   runDeterministicReconciliation,
   type EvidenceRecord,
 } from "./index.js";
+
+function evidence(kind: EvidenceRecord["kind"], id: string, reference: string, amount: bigint): EvidenceRecord {
+  return { kind, id, externalId: id, reference, amountPaise: amount.toString(), feePaise: "0", businessDate: "2026-12-01" };
+}
+
+it.each([[65, 65], [2, 255]])("holds oversized %i by %i allocation graphs for review", (payments, invoices) => {
+  const rows = [
+    ...Array.from({ length: payments }, (_, i) => evidence("payment", "p"+i, "order", 1n)),
+    ...Array.from({ length: invoices }, (_, i) => evidence("invoice", "i"+i, "order", 2n)),
+  ];
+  const result = runDeterministicReconciliation(rows, new Map(rows.map(r => ["book/"+r.id, "approved"])));
+  expect(result.proposals).toEqual([]);
+  expect(result.ambiguousCount).toBe(1);
+  expect(result.exceptions[0]?.reason).toContain("Allocation graph limit exceeded");
+});
+
+it("explains conditional flow uniqueness and bounds individual legs even when total flow exceeds MAX_PAISE", () => {
+  const rows = [MAX_PAISE, 1n].flatMap((amount, i) => [
+    evidence("payment", "p"+i, "order", amount),
+    evidence("invoice", "i"+i, "order", amount),
+  ]);
+  const result = runDeterministicReconciliation(rows, new Map(rows.map(r => ["book/"+r.id, "approved"])));
+  expect(result.proposals.map(p => p.legs[0]?.[1])).toEqual([MAX_PAISE.toString(), "1"]);
+  expect(result.proposals.every(p => p.explanation.includes("exact-amount preference"))).toBe(true);
+});
+
+it("withholds a batch whose net fits but whose gross would overflow a journal leg", () => {
+  const rows = [
+    evidence("payment", "p0", "ord0", MAX_PAISE),
+    evidence("payment", "p1", "ord1", 1n),
+    { ...evidence("payout", "s0", "p0", MAX_PAISE), feePaise: "1" },
+    evidence("payout", "s1", "p1", 1n),
+    evidence("bank", "batch", "unknown", MAX_PAISE),
+  ];
+  const result = runDeterministicReconciliation(rows, new Map([["book/p0", "approved"], ["book/p1", "approved"]]));
+  expect(result.proposals).toEqual([]);
+  expect(result.exceptions.find(e => e.kind === "bank")?.reason).toContain("maximum journal leg");
+});
+
+it("keeps rejected single and grouped settlements visible without releasing their credits", () => {
+  const rows = [1n, 2n, 4n].flatMap((amount, i) => [
+    evidence("payment", "p"+i, "order"+i, amount),
+    evidence("payout", "s"+i, "p"+i, amount),
+  ]);
+  rows.push(evidence("bank", "direct", "s0", 1n), evidence("bank", "batch", "unknown", 6n));
+  const result = runDeterministicReconciliation(rows, new Map([
+    ["book/p0", "approved"], ["book/p1", "approved"], ["book/p2", "approved"],
+    ["settle/s0", "rejected"], ["settle-batch/batch", "rejected"],
+  ]));
+  expect(result.proposals).toEqual([]);
+  expect(result.exceptions.filter(e => e.kind === "bank").map(e => [e.record, e.category]))
+    .toEqual([["direct", "rejected_settlement"], ["batch", "rejected_settlement"]]);
+});
+
+it("holds even a unique small batch when other credits exceed the cumulative subset state budget", () => {
+  const rows = Array.from({ length: 20 }, (_, i) => {
+    const amount = 1n << BigInt(i);
+    return [evidence("payment", "p"+i, "order"+i, amount), evidence("payout", "s"+i, "p"+i, amount)];
+  }).flat();
+  const decided = new Map<string, string>(rows.map(r => ["book/"+r.id, "approved"]));
+  rows.push(evidence("bank", "small", "unknown", 3n));
+  for (let i = 0; i < 500; i++) rows.push(evidence("bank", "b"+i, "unknown", 2n ** 20n));
+  for (const sequence of [rows, [...rows].reverse()]) {
+    const result = runDeterministicReconciliation(sequence, decided);
+    expect(result.proposals).toEqual([]);
+    expect(result.exceptions.filter(e => e.category === "ambiguous_bank_settlement")).toHaveLength(501);
+  }
+});
 
 describe("boundedSubsetSum", () => {
   it("finds a unique matching subset", () => {
@@ -52,11 +121,12 @@ describe("parseCsvDocument", () => {
       "invoice,INV-1,ORD-1,2026-12-01,100000,0",
       "invoice,INV-BAD,ORD-1,2026-12-01,100000,500",
       "bank,BNK-1,SET-1,2026-02-30,100000,0",
+      "bank,BNK-2,SET-2,0000-01-01,100000,0",
     ].join("\n");
     const parsed = parseCsvDocument(csv);
-    expect(parsed.totalRows).toBe(3);
+    expect(parsed.totalRows).toBe(4);
     expect(parsed.validRows).toHaveLength(1);
-    expect(parsed.errors).toHaveLength(2);
+    expect(parsed.errors).toHaveLength(3);
   });
 });
 
@@ -178,4 +248,19 @@ it("excludes date-inverted payments from M:N Edmonds-Karp allocation", () => {
   const res = runDeterministicReconciliation(rows, decided);
   expect(res.exceptions.some((e) => e.record === "PAY-1" && e.category === "date_inversion")).toBe(true);
   expect(res.proposals.some((p) => p.key.startsWith("allocate-flow/p1/"))).toBe(false);
+});
+
+it("withholds every grouped claim when the global search budget is exhausted", () => {
+  const rows: EvidenceRecord[] = [];
+  for (let i = 0; i < 1001; i++) {
+    const base = { businessDate: "2026-12-01", amountPaise: "10000", feePaise: "0" };
+    rows.push(
+      { ...base, kind: "payment", id: "p"+i, externalId: "P"+i, reference: "O"+i },
+      { ...base, kind: "payout", id: "s"+i, externalId: "S"+i, reference: "P"+i },
+      { ...base, kind: "bank", id: "b"+i, externalId: "B"+i, reference: "U"+i, amountPaise: "20000" },
+    );
+  }
+  const result = runDeterministicReconciliation(rows, new Map());
+  expect(result.exceptions.filter(e => e.reason === "Payout subset search limit exceeded")).toHaveLength(1001);
+  expect(result.proposals.some(p => p.key.startsWith("settle-batch/"))).toBe(false);
 });

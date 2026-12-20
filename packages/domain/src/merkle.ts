@@ -51,7 +51,7 @@ export function computeMerkleRoot(leafHashes: string[]): string {
 }
 
 export function buildMerkleProof(leafHashes: string[], leafIndex: number): MerkleProof {
-  if (leafIndex < 0 || leafIndex >= leafHashes.length) {
+  if (!Number.isSafeInteger(leafIndex) || leafIndex < 0 || leafIndex >= leafHashes.length) {
     throw new RangeError("Merkle leafIndex out of range");
   }
   const steps: MerkleProofStep[] = [];
@@ -86,12 +86,18 @@ export function buildMerkleProof(leafHashes: string[], leafIndex: number): Merkl
 }
 
 export function verifyMerkleProof(proof: MerkleProof): boolean {
+  const validHash = (hash: string) => /^[a-f0-9]{64}$/.test(hash);
+  if (!validHash(proof.root) || !validHash(proof.leafHash) ||
+      !Number.isSafeInteger(proof.leafIndex) || proof.leafIndex < 0) return false;
   let current = proof.leafHash;
+  let index = proof.leafIndex;
   for (const step of proof.steps) {
+    if (!validHash(step.hash) || step.position !== (index % 2 ? "left" : "right")) return false;
+    index = Math.floor(index / 2);
     current =
       step.position === "left"
         ? merkleNodeHash(step.hash, current)
         : merkleNodeHash(current, step.hash);
   }
-  return current === proof.root;
+  return index === 0 && current === proof.root;
 }

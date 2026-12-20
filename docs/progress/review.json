@@ -1,5 +1,5 @@
 {
-  "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
+  "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
   "requirements": {
     "FR-01": [
       "apps/api/src/access.ts",
@@ -154,6 +154,36 @@
       "revision": "9599526d24a7c8adadbf40fd8d62c8e98aaed1bdd141dd7d731853bbe043aeae",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Isolated loopback Compose exercise passed on rtverify, including process continuity and readiness assertions."
+    },
+    "apps/api/migrations/031_ocr_previews.sql": {
+      "hash": "52023a3b1a9e6d2c7852d650889a4a2eb54975437a0733177bbc3577bb6468a6",
+      "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
+      "status": "VERIFIED",
+      "evidence": "Inspected line by line; verified in rtverify migration 34|033_account_totals and verify-worker-ocr.mjs (no retained preview images)."
+    },
+    "apps/api/migrations/032_period_and_return_guards.sql": {
+      "hash": "41f5c5a3ba0299aae051cd0a6aea29bc5706892fa480a2a21096f3ca24e6975e",
+      "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
+      "status": "VERIFIED",
+      "evidence": "Inspected line by line; verified in rtverify migrations and apps/api/src/periodAndReturns.integration.test.ts."
+    },
+    "apps/api/migrations/033_account_totals.sql": {
+      "hash": "19411631fe4c96a1a0c22ff66c778d6036bf810ba9cf833da11de3737ea2769a",
+      "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
+      "status": "VERIFIED",
+      "evidence": "Inspected line by line; verified numeric(38,0) lifetime totals via rtverify migration and full API suite."
+    },
+    "tests/financial-controls.spec.mjs": {
+      "hash": "bb38fbb82bc78c3e448856836805f2f43ee7ec5c0d2d5916e496bb5f1fc0526e",
+      "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
+      "status": "VERIFIED",
+      "evidence": "Fixed missing ruleId/ruleVersion/date mock fixture fields; all 3 Playwright tests passed."
+    },
+    "scripts/verify-worker-ocr.mjs": {
+      "hash": "b2ffb66a8ad9cb4f19a4a7ea9de943a9824e9dc40eff18569fec7d928d1751a5",
+      "revision": "f9215acbfb8a06172d33ccc228f4f013a2e6f1fc248411e060a0b1bee8936618",
+      "status": "VERIFIED",
+      "evidence": "Inspected and executed against rtverify: cold-start DB-down recovery and natural 2-minute lease expiry passed."
     }
   },
   "findings": [

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldAlert, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
+import { invalidateKeys } from "../lib/queryKeys.js";
 
 interface IdentityStatus {
   mfaEnabled: boolean;
@@ -87,7 +88,7 @@ export function IdentityLifecyclePanel({
       setMfaPassword("");
       setMfaCode("");
       setMfaMessage("Two-factor authentication enabled.");
-      void qc.invalidateQueries({ queryKey: ["identity-status"] });
+      void invalidateKeys(qc, ["identity-status", "sessions", "security-events"]);
     },
     onError: (e: Error) => setMfaMessage(e.message),
   });
@@ -102,7 +103,7 @@ export function IdentityLifecyclePanel({
       setMfaCode("");
       setRecoveryCodes(null);
       setMfaMessage("Two-factor authentication disabled.");
-      void qc.invalidateQueries({ queryKey: ["identity-status"] });
+      void invalidateKeys(qc, ["identity-status", "sessions", "security-events"]);
     },
     onError: (e: Error) => setMfaMessage(e.message),
   });

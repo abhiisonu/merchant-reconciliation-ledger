@@ -83,6 +83,10 @@ export default function SubledgerView({
     }
   }, [initialSubtab, initialSearch]);
   const [allocTarget, setAllocTarget] = useState<PaymentRow | null>(null);
+  const [allocationKey, setAllocationKey] = useState("");
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [undoTarget, setUndoTarget] = useState<AllocationRow | null>(null);
+  const [undoReason, setUndoReason] = useState("");
   const [invoiceId, setInvoiceId] = useState("");
   const [allocPaise, setAllocPaise] = useState("");
 
@@ -125,13 +129,33 @@ export default function SubledgerView({
     queryFn: ({ signal }) => apiFetch<AllocationRow[]>("allocations", { signal }),
   });
 
+  const targets = useQuery({
+    queryKey: ["invoices", "allocation-options", invoiceSearch],
+    enabled: !!allocTarget,
+    staleTime: 0,
+    queryFn: ({ signal }) => {
+      const qs = new URLSearchParams({ limit: "200", search: invoiceSearch.trim() });
+      return apiFetch<{ items: InvoiceRow[]; hasMore: boolean }>(`invoices?${qs}`, { signal });
+    },
+  });
+  const eligible = (targets.data?.items ?? []).filter(i =>
+    allocTarget && i.businessDate <= allocTarget.businessDate && BigInt(i.remainingPaise) > 0n);
+  const invoice = eligible.find(i => i.id === invoiceId);
+  const amount = /^[1-9]\d{0,18}$/.test(allocPaise) ? BigInt(allocPaise) : 0n;
+  const canAllocate = !!allocTarget && !!invoice && !targets.isError && !targets.isFetching &&
+    amount > 0n && amount <= BigInt(invoice.remainingPaise) && amount <= BigInt(allocTarget.unallocatedPaise);
+  const refreshAllocation = () => invalidateKeys(qc, [
+    "allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts",
+    "proposals", "credit", "audit-events", "workspace-legacy", "integrity", "audit-merkle-summary",
+  ]);
   const unallocMut = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`allocations/${id}/unallocate`, {
-        body: { reason: "Operator unallocation from Subledger" },
+        body: { reason: undoReason.trim() },
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts"]);
+      void refreshAllocation();
+      setUndoTarget(null);
       onNotify("Allocation reversed and compensating journal posted");
     },
     onError: (e: Error) => onNotify(e.message, true),
@@ -144,10 +168,10 @@ export default function SubledgerView({
           paymentId: allocTarget!.id,
           allocations: [{ invoiceId, amountPaise: allocPaise }],
         },
-        idempotencyKey: `alloc-${allocTarget!.id}-${invoiceId}-${allocPaise}`,
+        idempotencyKey: allocationKey,
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts"]);
+      void refreshAllocation();
       setAllocTarget(null);
       onNotify("Payment allocated and posted to ledger");
     },
@@ -291,8 +315,9 @@ export default function SubledgerView({
                     onClick={() => {
                       setAllocTarget(r);
                       setAllocPaise(r.unallocatedPaise);
-                      const firstOpen = (invoices.data?.items ?? []).find((i) => BigInt(i.remainingPaise) > 0n);
-                      setInvoiceId(firstOpen?.id ?? "");
+                      setInvoiceSearch("");
+                      setInvoiceId("");
+                      setAllocationKey("alloc-" + crypto.getRandomValues(new Uint32Array(4)).join("-"));
                     }}
                   >
                     Allocate
@@ -337,7 +362,7 @@ export default function SubledgerView({
                   <button
                     className="btn btn-sm"
                     disabled={unallocMut.isPending}
-                    onClick={() => unallocMut.mutate(r.id)}
+                    onClick={() => { setUndoTarget(r); setUndoReason(""); }}
                   >
                     Unallocate
                   </button>
@@ -364,10 +389,24 @@ export default function SubledgerView({
             { key: "gross", header: "Gross", width: "120px", align: "right", render: (r) => <span className="mono">{formatInr(r.grossPaise)}</span> },
             { key: "fee", header: "Fee", width: "100px", align: "right", render: (r) => <span className="mono">{formatInr(r.feePaise)}</span> },
             { key: "net", header: "Net", width: "120px", align: "right", render: (r) => <span className="mono">{formatInr(r.netPaise)}</span> },
+            { key: "status", header: "Status", width: "110px", render: (r) => r.status },
           ]}
         />
       )}
 
+      {undoTarget && <Modal open label="Reverse allocation" onClose={() => { if (!unallocMut.isPending) setUndoTarget(null); }}>
+        <h3>Reverse allocation?</h3>
+        <p>Post a compensating journal for {formatInr(undoTarget.amountPaise)} from payment {undoTarget.paymentExternalId} to invoice {undoTarget.invoiceExternalId}.</p>
+        <label className="field">Reason for reversal
+          <input className="input" maxLength={200} value={undoReason} disabled={unallocMut.isPending}
+            onChange={e => setUndoReason(e.target.value)} />
+        </label>
+        <div className="row-gap" style={{ marginTop: 12 }}>
+          <button className="btn" disabled={unallocMut.isPending} onClick={() => setUndoTarget(null)}>Cancel</button>
+          <button className="btn btn-danger" disabled={undoReason.trim().length < 3 || unallocMut.isPending}
+            onClick={() => unallocMut.mutate(undoTarget.id)}>Confirm reversal</button>
+        </div>
+      </Modal>}
       <Modal
         open={allocTarget !== null}
         onClose={() => { if (!allocMut.isPending) setAllocTarget(null); }}
@@ -381,11 +420,20 @@ export default function SubledgerView({
               Unallocated balance: <strong className="mono">{formatInr(allocTarget.unallocatedPaise)}</strong>
             </p>
             <label className="field" style={{ marginBottom: 10 }}>
+              Search invoices by ID or reference
+              <input className="input" value={invoiceSearch} maxLength={100} disabled={allocMut.isPending}
+                onChange={e => { setInvoiceSearch(e.target.value); setInvoiceId(""); }} />
+            </label>
+            {targets.isError ? <p role="alert">Could not load invoices. <button className="btn btn-sm" onClick={() => void targets.refetch()}>Retry</button></p>
+              : targets.isFetching ? <p role="status">Loading invoices…</p>
+              : targets.data?.hasMore ? <p role="status">Showing eligible invoices among the first 200 results. Narrow the search to find more.</p>
+              : !eligible.length && <p role="status">No matching open invoices dated on or before {allocTarget.businessDate}.</p>}
+            <label className="field" style={{ marginBottom: 10 }}>
               Target Invoice
-              <select className="select" value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
+              <select className="select" disabled={targets.isError || targets.isFetching || allocMut.isPending}
+                value={invoice?.id ?? ""} onChange={(e) => setInvoiceId(e.target.value)}>
                 <option value="">Select open invoice…</option>
-                {(invoices.data?.items ?? [])
-                  .filter((i) => BigInt(i.remainingPaise) > 0n)
+                {eligible
                   .map((i) => (
                     <option key={i.id} value={i.id}>
                       {i.externalId} (Remaining {formatInr(i.remainingPaise)})
@@ -395,12 +443,15 @@ export default function SubledgerView({
             </label>
             <label className="field" style={{ marginBottom: 14 }}>
               Allocation Amount (paise)
-              <input className="input" value={allocPaise} onChange={(e) => setAllocPaise(e.target.value)} />
+              <input className="input" inputMode="numeric" maxLength={19} disabled={allocMut.isPending}
+                value={allocPaise} onChange={(e) => setAllocPaise(e.target.value)} />
             </label>
+            {invoice && !canAllocate && !targets.isFetching && !targets.isError &&
+              <p role="alert">Enter a positive whole number of paise within both balances.</p>}
             <div className="row-gap">
               <button
                 className="btn btn-primary"
-                disabled={!invoiceId || !allocPaise || allocMut.isPending}
+                disabled={!canAllocate || allocMut.isPending}
                 onClick={() => allocMut.mutate()}
               >
                 Confirm Allocation

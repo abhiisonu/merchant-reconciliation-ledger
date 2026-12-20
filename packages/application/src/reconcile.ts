@@ -19,7 +19,7 @@ export async function lockReconciliation(client: PoolClient) {
 
 // Both paths use these exact inputs. The caller supplies a repeatable-read snapshot
 // for previews or holds the tenant reconciliation lock for persisted runs.
-async function evaluateReconciliation(client: PoolClient, tolerancePaise: bigint) {
+export async function evaluateReconciliation(client: PoolClient, tolerancePaise: bigint) {
   const evRes = await client.query<{
     id: string;
     kind: EvidenceRecord["kind"];
@@ -127,7 +127,7 @@ function exceptionEntry(e: Pick<ExceptionDto, "record" | "kind" | "category" | "
 
 export async function previewReconciliation(client: PoolClient, tolerancePaise = 0n) {
   const result = await evaluateReconciliation(client, tolerancePaise);
-  const pending = await listProposals(client, "pending");
+  const pending = await queryProposals(client, "pending", null);
   // Match the exception upsert below. Only a system resolution may be reopened.
   const { rows } = await client.query<{
     record: string; kind: string; category: string; reason: string; status: string;
@@ -280,11 +280,16 @@ export async function listProposals(
   client: PoolClient,
   status?: string,
 ): Promise<(MatchProposalDto & { runId: string | null })[]> {
-  const params: unknown[] = [];
+  return queryProposals(client, status, 2000);
+}
+
+// The review screen is bounded. The preview compares the entire tenant queue.
+async function queryProposals(client: PoolClient, status: string | undefined, limit: number | null) {
+  const params: unknown[] = [limit];
   let where = "";
   if (status) {
     params.push(status);
-    where = "WHERE status = $1";
+    where = "WHERE status = $2";
   }
   const res = await client.query<{
     id: string;
@@ -306,7 +311,7 @@ export async function listProposals(
      FROM match_proposals
      ${where}
      ORDER BY created_at DESC, key
-     LIMIT 2000`,
+     LIMIT $1`,
     params,
   );
   return res.rows.map((r) => ({
@@ -331,9 +336,10 @@ export async function reviewProposal(
   key: string,
   outcome: "approved" | "rejected",
   expectedEvidence: string[],
+  expectedRunId?: string,
 ): Promise<{ outcome: "approved" | "rejected"; journalId?: string }> {
   await lockReconciliation(client);
-  return reviewLockedProposal(client, key, outcome, expectedEvidence);
+  return reviewLockedProposal(client, key, outcome, expectedEvidence, undefined, expectedRunId);
 }
 
 export const MAX_EXACT_APPROVALS = 50;
@@ -363,6 +369,7 @@ async function reviewLockedProposal(
   outcome: "approved" | "rejected",
   expectedEvidence: string[],
   exactReview?: { runId: string },
+  expectedRunId?: string,
 ) {
   const propRes = await client.query<{
     id: string;
@@ -386,6 +393,9 @@ async function reviewLockedProposal(
   const proposal = propRes.rows[0];
   if (!proposal || proposal.status !== "pending") {
     throw new ConflictError("Proposal already decided or no longer pending");
+  }
+  if (expectedRunId !== undefined && proposal.run_id !== expectedRunId) {
+    throw new ConflictError("A newer run replaced this proposal. Review the updated list.");
   }
   if (exactReview) {
     if (!proposal.run_id || proposal.run_id !== exactReview.runId) {

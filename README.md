@@ -15,8 +15,7 @@ With Docker Compose v2 running, use the following commands.
 ```sh
 git clone https://github.com/abhiisonu/merchant-reconciliation-ledger.git
 cd merchant-reconciliation-ledger
-git switch rupeetrace/foundation
-docker compose --profile demo up -d --build --wait
+docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build --wait
 ```
 
 Open [localhost:8080](http://localhost:8080). Sign in as `analyst` with `synthetic-demo`. The same password works for `auditor` (read only) and `admin` (period controls). Use synthetic data only. The app and database bind to loopback. Set `RX_PORT` or `RX_DB_PORT` to change the default host ports 8080 and 55432.
@@ -27,7 +26,7 @@ Open [localhost:8080](http://localhost:8080). Sign in as `analyst` with `synthet
 4. Inspect the journal and trial balance. In **Exceptions**, investigate `NEFT-HDFC-UNMATCHED`. The ₹450 credit has no supporting payout.
 5. Reverse the allocation under **Invoices & Payments** and the settlement under **Audit & Reversals** before reversing the original bookings. Each reversal preserves the original entries.
 
-Stop with `docker compose --profile demo down`. The database volume persists.
+Stop with `docker compose -f compose.yaml -f compose.ocr.yaml --profile demo down`. The database volume persists.
 
 ![Reviewing proposed postings alongside their source evidence](docs/images/review.png)
 

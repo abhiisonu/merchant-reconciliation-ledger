@@ -22,6 +22,7 @@ import {
   allocatePaymentSchema,
   createAccountSchema,
   cursorQuerySchema,
+  journalCursorQuerySchema,
   postJournalSchema,
 } from "@rupeetrace/contracts";
 import { withTransaction } from "@rupeetrace/database";
@@ -141,7 +142,7 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
   app.get("/api/v1/ledger/journals", async (req, reply) => {
     try {
       const m = member(req);
-      const query = cursorQuerySchema.parse(req.query);
+      const query = journalCursorQuerySchema.parse(req.query);
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
@@ -156,7 +157,9 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
   app.get("/api/v1/ledger/journals/:id", async (req, reply) => {
     try {
       const m = member(req);
-      const { id } = z.object({ id: z.string().regex(/^\d+$/) }).parse(req.params);
+      const { id } = z.object({
+        id: z.string().refine(value => /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n),
+      }).parse(req.params);
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
@@ -325,7 +328,7 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
         return reply.code(403).send({ message: "Admin role required to close or open periods" });
       }
       const { period } = z
-        .object({ period: z.string().regex(/^\d{4}-\d{2}$/) })
+        .object({ period: z.string().regex(/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/) })
         .parse(req.params);
       const { status } = z
         .object({ status: z.enum(["open", "closed"]) })
