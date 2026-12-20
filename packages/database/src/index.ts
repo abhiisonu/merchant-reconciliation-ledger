@@ -3,7 +3,9 @@ import { Pool } from "pg";
 export {
   CircuitBreaker,
   CircuitOpenError,
+  encodeResp,
   getOrCreatePoolBreaker,
+  MAX_RESP_BYTES,
   type CircuitState,
 } from "./circuitBreaker.js";
 export {

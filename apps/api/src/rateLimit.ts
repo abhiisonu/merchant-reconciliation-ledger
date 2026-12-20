@@ -1,3 +1,4 @@
+import { encodeResp, MAX_RESP_BYTES } from "@rupeetrace/database";
 import { createConnection } from "node:net";
 import type { FastifyInstance } from "fastify";
 
@@ -90,17 +91,6 @@ redis.call('EXPIRE', key, ttl_sec)
 return {1, math.floor(tokens), 0}
 `;
 
-function encodeRespArray(args: string[]): Buffer {
-  const parts = [`*${args.length}\r\n`];
-  for (const arg of args) {
-    const byteLen = Buffer.byteLength(arg, "utf8");
-    parts.push(`$${byteLen}\r\n${arg}\r\n`);
-  }
-  return Buffer.from(parts.join(""), "utf8");
-}
-
-const MAX_RESP_BYTES = 16_384;
-
 function parseRespIntArray(buf: string, skipOkPrefix: boolean): [number, number, number] | "error" | null {
   let payload = buf;
   if (payload.startsWith("-")) return "error";
@@ -159,9 +149,9 @@ export class RedisLuaRateLimitStore implements RateLimitStore {
       let raw = "";
       socket.on("connect", () => {
         const cmds: Buffer[] = [];
-        if (this.password) cmds.push(encodeRespArray(["AUTH", this.password]));
+        if (this.password) cmds.push(encodeResp(["AUTH", this.password]));
         cmds.push(
-          encodeRespArray([
+          encodeResp([
             "EVAL",
             TOKEN_BUCKET_LUA,
             "1",

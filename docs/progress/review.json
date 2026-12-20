@@ -1,5 +1,5 @@
 {
-  "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+  "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
   "requirements": {
     "FR-01": [
       "apps/api/src/access.ts",
@@ -61,1711 +61,1711 @@
   "reviews": {
     "apps/api/src/static.ts": {
       "hash": "76abb757b310c68430c110f3305ff4ff8c5397468606e01fa0a3e7dd89abe73f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked strict PUBLIC_ORIGIN validation, conditional robots.txt/sitemap.xml/canonical rendering, and allowlisted immutable asset serving preventing path traversal."
     },
     "apps/api/src/publicOrigin.test.ts": {
       "hash": "00b1e2fac78f02c85674875b8f07d47fb471f0a56d2e246a380169794c593f3c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked test ensuring sitemap.xml and canonical tags use only configured PUBLIC_ORIGIN when DEMO_MODE is false and workspace query URLs stay noindex."
     },
     "apps/api/src/routes/webhooks.ts": {
       "hash": "4c0d8c6d3cc6aaeae9416d60ead9add793e06c5286a8a89fab13bad3e9d76465",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked encapsulated raw-body JSON parser (64 KiB, fatal UTF-8), disabled-by-default WEBHOOK_SECRET/WEBHOOK_TENANT guard, HMAC/timestamp verification, tenant header match check, and transactional ingestion."
     },
     "apps/api/src/operations.ts": {
       "hash": "ce3309fba458a5dee454213ad55c2a034ba74512efdd78fec284d18ab739ad6f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked onRoute OpenAPI 3.1 metadata capture for API/health/metrics routes accurately modeling session cookie, webhook signature, and CSRF header requirements."
     },
     "apps/api/src/csvPagination.integration.test.ts": {
       "hash": "86c04447627db08cf0a5d49045409a82e8f61341fb0c50d3f74e5dc7d2899667",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration test verifying keyset pagination of ledger CSV batches across bigint width boundaries and formula-injection escaping."
     },
     "apps/api/migrations/018a_workspace_role.sql": {
       "hash": "aa40d4d43eeb096986cf8daf76455155bbe542bff64fddabd14eeb1b4a8f636b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified OID-preserving rename guard from legacy reconcilex_workspace to rupeetrace_workspace with conflict abort."
     },
     "scripts/verify-restore.mjs": {
       "hash": "1f1c02277ef6632afde6aee10161287c29d4c9f5ce0873e9ef84386f34bb9cc0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified dump/restore parity test comparing posting sums/fingerprints, audit chain digest, preserved doc hashes, subledger sums, and RLS isolation."
     },
     "deploy/nginx.conf": {
       "hash": "6aeebbe6ad52c5fb9499ace9cb3455fd53c66709a3f3ae8909a17da86fa6f85b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified TLSv1.2/1.3, security headers, minimal non-PII access log format, /metrics 404 block, 6m body limit, and proxy headers/timeouts."
     },
     "apps/api/migrations/029_ocr_retention.sql": {
       "hash": "1e3478fcea46e372bcceb9cd37d9648a77ab9ef19474387663080020f1642426",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified cleanup of orphaned pre-upgrade document.ocr jobs and partial index on (tenant, payload->>'digest')."
     },
     "apps/api/migrations/030_totp_replay.sql": {
       "hash": "5127c118176b099b31ad15eddf51e67f908827f19bcacdb5c513ddb676e941ec",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified non-negative last_accepted_step column on member_mfa for TOTP replay prevention."
     },
     "compose.ocr.yaml": {
       "hash": "c67549993d77b7bb9a0fbd4481a47956fe6aee1d7a42d546843447a7ad9e66de",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified OCR container isolation with 256m memory, 1 CPU, 32 pids, read_only rootfs, noexec tmpfs, cap_drop ALL, and internal document network."
     },
     "scripts/access-proof.mjs": {
       "hash": "fbf19304a1b57f201fe1d589cfe554590f2b43b9b6e035f4549ab15b8b2554e2",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified API proof script checking 401/403 RBAC, dependent reversal rejection, compensation, duplicate reversal 409, tenant isolation, and logout."
     },
     "scripts/demo-proof.mjs": {
       "hash": "833f93fbc2c6c1f3562a7bc06f4e12e54b0dae2d3ddd492dd6c91436beca10cf",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified synthetic API proof importing 6 rows, checking duplicate idempotency, racing 5 approval pairs for [200,409], and verifying all 6 trial balance accounts."
     },
     "scripts/verify-lease.mjs": {
       "hash": "b384c39d711b83e64c8dc63e5167701add10489a100b22c9e3eb94888d8c8040",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified loopback-only advisory-lock test proving displaced worker rolls back while replacement completes exactly one reconciliation."
     },
     "apps/api/src/server.ts": {
       "hash": "04d484b622782f435c77a69fe7d7c2c428e920220cb78a8c313ad2edfda34f2a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked startup config, pool error listener preventing secret leaks, demo configuration, route/static registration order, and graceful SIGINT/SIGTERM shutdown."
     },
     "scripts/verify-outage.mjs": {
       "hash": "31086c8248034c61dd031daccf7f1247aa1453ea8236cca86a0423f811bc2b9b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified rtverify-scoped DB outage drill asserting live 200, ready 503, circuit OPEN, and automatic recovery without restarts."
     },
     "apps/api/migrations/031_ocr_previews.sql": {
       "hash": "52023a3b1a9e6d2c7852d650889a4a2eb54975437a0733177bbc3577bb6468a6",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected line by line; verified in rtverify migration 34|033_account_totals and verify-worker-ocr.mjs (no retained preview images)."
     },
     "apps/api/migrations/032_period_and_return_guards.sql": {
       "hash": "41f5c5a3ba0299aae051cd0a6aea29bc5706892fa480a2a21096f3ca24e6975e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected line by line; verified in rtverify migrations and apps/api/src/periodAndReturns.integration.test.ts."
     },
     "apps/api/migrations/033_account_totals.sql": {
       "hash": "19411631fe4c96a1a0c22ff66c778d6036bf810ba9cf833da11de3737ea2769a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected line by line; verified numeric(38,0) lifetime totals via rtverify migration and full API suite."
     },
     "tests/financial-controls.spec.mjs": {
       "hash": "bb38fbb82bc78c3e448856836805f2f43ee7ec5c0d2d5916e496bb5f1fc0526e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Fixed missing ruleId/ruleVersion/date mock fixture fields; all 3 Playwright tests passed."
     },
     "scripts/verify-worker-ocr.mjs": {
       "hash": "b2ffb66a8ad9cb4f19a4a7ea9de943a9824e9dc40eff18569fec7d928d1751a5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected and executed against rtverify: cold-start DB-down recovery and natural 2-minute lease expiry passed."
     },
     "apps/api/migrations/001_organizations.sql": {
       "hash": "bb7d7bdcffde8b3e9337fc1188df719fbc0e218632f5df34befcc5913c8457f1",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified organizations table schema with UUID primary key and name length check constraint."
     },
     "apps/api/migrations/002_workbench.sql": {
       "hash": "bfe7105b64b73950988c54664b7a66d2152d1a1fc424b7cdbcb7f4c279950112",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified evidence, journals, postings, and decisions schemas plus deferred check_journal constraint trigger enforcing >=2 legs and zero sum."
     },
     "apps/api/migrations/003_immutable.sql": {
       "hash": "36ac6898912520403d1d90dbc126c64c6d8cc96b4ba5bd3a7d296ba39ba1fed1",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified append-only forbid_history_change statement triggers on core ledger tables and sealed_journal xid8 trigger on postings."
     },
     "apps/api/migrations/004_access.sql": {
       "hash": "606970d953ffe34b01a26dfa5c57006ffdfebffcd3ec0ffa503c7b9d23ce2b30",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified members/sessions tables, rupeetrace_workspace NOLOGIN role, RLS tenant_scope policies, and tenant-scoped unique/FK constraints."
     },
     "apps/api/migrations/005_audit.sql": {
       "hash": "6ce5723dc09e6f610587076d061d0fba46934430173ae624f1201c4a8dc73dbb",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified actor column default from app.actor and tenant/time index on decisions."
     },
     "apps/api/migrations/006_ledgercore.sql": {
       "hash": "5000885d8ac59e78929bd9060142f8ae3fb21764f5259f2402157f21cbc9e8ee",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified accounts, idempotency_keys, invoices, payments, allocations, and settlements tables with RLS and initial post_journal validation."
     },
     "apps/api/migrations/007_reconciliation_and_jobs.sql": {
       "hash": "144be2e2e490c84cd012d33b8b5367414f81b43bf48f58d885987a4494d8b85d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified import, reconciliation, background_jobs, and append-only audit_events tables with RLS policies and job polling partial index."
     },
     "apps/api/migrations/008_enterprise_ledger.sql": {
       "hash": "cf59678e066e6a75b4942abf23bc171f89626463a441839903a8c836bc1aad0c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified accounting_periods closure check in post_journal, sha256 audit hash chaining under advisory lock, and UPDATE grant on import_batches."
     },
     "apps/api/migrations/009_fix_audit_chain.sql": {
       "hash": "7324432c52687c217f53d2c286b287c813b51b8c409c36df16680f199bcca253",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified chain_index column and updated chain_audit_event ordering to eliminate seq vs commit-order hash chain races."
     },
     "apps/api/migrations/010_elite_backend.sql": {
       "hash": "1bd324009735d61987dc65e49257c59379a48db09714459db7bc9b6b3463512c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified account_balances projection table, backfill, synchronous AFTER INSERT trigger on postings, and composite query indexes."
     },
     "apps/api/migrations/011_cs_foundations.sql": {
       "hash": "c2b764930441f8c8f8b02ed628528543f8c24b3bf5bd0c4d977b7b0eebc735c1",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified journals covering index and per-tenant tenant_clocks Lamport clock trigger on audit_events."
     },
     "apps/api/migrations/012_grant_tenant_clocks.sql": {
       "hash": "c1ec9b58569beac0e0f1680161c5e337635bd7fdcd24326f09db8fcca12fa2a4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified RLS policy and SELECT/INSERT/UPDATE grants for rupeetrace_workspace on tenant_clocks."
     },
     "apps/api/migrations/013_full_spectrum_cs.sql": {
       "hash": "4d290b999565ce00261f179f9c98554fd3be3afa0c8d5dda2969cc7ce427ba1a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified deterministic account-sorted leg insertion and duplicate check in post_journal, locked Lamport clock trigger, outbox_events, merkle_checkpoints, worker_heartbeats, and auth_lockouts."
     },
     "apps/api/migrations/014_credit_investigation.sql": {
       "hash": "ca61842e6275aa8ee12384ed55f3c42890a47b3adeaa06751215fafda78d4356",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified settlement, evidence reference, payout net amount partial, and match_proposals GIN indexes."
     },
     "apps/api/migrations/015_tenant_foreign_keys.sql": {
       "hash": "a9e4dd0850f012359214aea6fd61382044db5638582851e0a474a4c6c1366c9f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified replacement of ID-only foreign keys with composite (tenant, id) foreign keys across ledger and reconciliation tables."
     },
     "apps/api/migrations/016_session_management.sql": {
       "hash": "7665135ddd069ccdbfd0cf474b23bf4b78760baca8b7894b8d2fcfac2e16fff8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified session UUID id, backfilled issued_at, and (login, expires_at) index."
     },
     "apps/api/migrations/017_workspace_invitations.sql": {
       "hash": "162904afeab141ef4d25158735c9ebef556723555e21632032f07bd40330da20",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified workspace_invitations schema with SHA-256 token_hash format, role whitelist, expiry, and paired redemption check."
     },
     "apps/api/migrations/018_runtime_roles.sql": {
       "hash": "ff48249ef21dcac2aed49895622e68d5ab53fbe5216a6ded1980d011433530a2",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified merchant_api/merchant_worker NOINHERIT roles, explicit SET-only workspace membership, column-scoped worker grants, and expiry-constrained cleanup RLS policies."
     },
     "apps/api/migrations/019_account_recovery.sql": {
       "hash": "e48cbd02016b15387ea13287fc172af71894476b2107c79ebd4d8febb98d27f3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified account_recovery_codes table and SECURITY DEFINER recovery functions with search_path pinned, advisory locking, and PUBLIC execute revoked."
     },
     "apps/api/migrations/020_payment_returns.sql": {
       "hash": "c2ca7456096421c749bad3ac3dd96ab92214cf415e3eb67c7a93b8d7d2513290",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified payment_returns immutable ledger table, capacity check on payments, and apply_payment_return trigger validating reversal and journal legs."
     },
     "apps/api/migrations/021_return_write_boundaries.sql": {
       "hash": "87a96d9c4905864f5c82f25a6eed82d14b7482c1d3e93134313ec32027a00eb5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified payments.returned_paise revoked from direct workspace UPDATE, SECURITY DEFINER hardening on apply_payment_return, and return-guard triggers on settlements/payments."
     },
     "apps/api/migrations/022_document_archive.sql": {
       "hash": "3d3bd45d3d0f6f2a525d74b98466f65abff9f22fb98fe5cf6091d661eb4d8129",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified preserved_documents schema with SHA-256 digest, media type whitelist, 5 MB bytea cap, RLS, and workspace grants."
     },
     "apps/api/migrations/023_identity_lifecycle.sql": {
       "hash": "5656e73e09fac252f5b895ae4e9cd76f7c636a4c278a582ff22b4a4ddfd35256",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified members.disabled_at, member_mfa table, and initial ownership transfer/account closure functions (hardened in 026 and 028)."
     },
     "apps/api/migrations/024_import_rollback.sql": {
       "hash": "1626f20e0b14f60581362bf66301d3e0171d824a5e53cbd9d2d3ff5fe00708e8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified rolled_back batch status, rolled_back_evidence RLS table with composite FK."
     },
     "apps/api/migrations/025_webhooks_and_streaming.sql": {
       "hash": "499015142c1cff5ffd9461ea26a5518c91815c9c52922fe073d630c70beb0b37",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified webhook_events table with tenant/provider/event_id uniqueness and RLS, plus audit_events chain partial index."
     },
     "apps/api/migrations/026_security_and_constraints_hardening.sql": {
       "hash": "72058d1041bfafa5b45a784b5cfac1c496a62f0bb8413c0ec84caee18116581b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified TOCTOU post-lock re-checks and PUBLIC execute revocations on transfer_workspace_ownership and close_member_account plus MFA grants (members UPDATE narrowed in 028)."
     },
     "apps/api/migrations/027_performance_indexes.sql": {
       "hash": "fb05856e6fabb2936739b9534d79af94e72f4250f064582b39570a6e86bb4f96",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified composite indexes on reconciliation_exceptions, import_errors, and evidence(tenant, file_hash)."
     },
     "apps/api/migrations/028_identity_authority.sql": {
       "hash": "87973baf0a91b90871318dee5873b9941a4ec263d71acfe85ede1e98eb35ba9d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified members UPDATE narrowed to (salt, digest), revoke_pending_access invalidation trigger, revoke_invitation function, and FOR SHARE/FOR UPDATE row locking in recovery functions."
     },
     "apps/worker/src/worker.ts": {
       "hash": "58a9bdde8bee296015e945bbe83a41b61aee5c5d3bbaee39528a262dc9aea7ab",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified lease-based job claiming with SKIP LOCKED, OCR concurrency cap (<2), lease extender, outbox SHA-256 relay, state pruning, bounded shutdown within 60s grace, and sanitized OCR errors."
     },
     "services/ocr/server.mjs": {
-      "hash": "1cd2d2e79e526d85ebd9f73d0733bb36ef5970bd7f894c8295c8f156e02c4efd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "hash": "e307f02e2864a90c68b71e98df65db674f18f123d9dc75ab718fa33d017cda7b",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
-      "evidence": "Independent red-team remediation: tracked spawned OCR child processes in activeChildren Set and terminated them on shutdownOcr(). Verified via rtverify rebuild (ocr healthy) and live e2e-verify.mjs."
+      "evidence": "Wired per-request AbortController triggered by res.once('close') when response has not ended to SIGKILL active OCR child processes immediately on client abort. Verified via rtverify rebuild and live e2e-verify.mjs."
     },
     "services/ocr/Dockerfile": {
       "hash": "6e58244d43fb669815c05f459fa4a863ac39e8f37eddcd69d8405c1c96c53145",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified pinned node:24.22.3-bookworm-slim base, no-install-recommends apt install, OMP_THREAD_LIMIT=1, and non-root USER node."
     },
     ".dockerignore": {
       "hash": "d204cadfc3a4c34e451129bd19a7ff86b5faf730b6c54734ddce135ec3997dc3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified exclusion of .env, .env.*, .secrets, .git, docs, backups, dumps, logs, and node_modules/dist artifacts."
     },
     ".editorconfig": {
       "hash": "78dc11bb60364cbb65afecce40c965fa2e395491632a96a5be330a37fe8daad8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified UTF-8, LF line endings, final newline, and 2-space indentation defaults."
     },
     ".env.example": {
       "hash": "5a50e953b76caf29b8cf9e8cf2aa9c26e9dab320cd2c869cf9e3eb264bf3f304",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified local-only synthetic placeholder credentials, safe cookie/proxy defaults, and commented optional webhook settings."
     },
     ".gitignore": {
       "hash": "2dc479038e64bd64d3e8785e807d913ee5e477ed9ad1a5b86c1e5487705725e3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified ignore rules for secrets, .env files (preserving .env.example), build outputs, and test artifacts."
     },
     "Dockerfile": {
       "hash": "017fb8535efaf34a83778023dcb770e527fc56cc9ad6cc4a57e7926f27f78d77",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified multi-stage build pinned to node:24.22.3-bookworm-slim and pnpm@11.25.0 with frozen lockfile, prod prune, and non-root USER node."
     },
     "compose.yaml": {
       "hash": "b42de73b0afb5581fbd9f0d0d9662ef4e59d576a6aea10d93b694813ec9f0f09",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified local demo stack services, postgres:17.9/redis:7-alpine healthchecks, no-new-privileges, and 60s worker stop_grace_period."
     },
     "compose.runtime.yaml": {
       "hash": "12a5bbe169b6f29ff5bd60228e555508a5bdc363fac771fbc5afa328dff8c627",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified hardened runtime stack with Docker secrets, internal storage network, DEMO_MODE=false, COOKIE_SECURE=true, TRUST_PROXY=true, and digest-pinned nginx:1.28-alpine proxy."
     },
     ".github/workflows/ci.yml": {
       "hash": "7f935a2ba7742c58392462e85c769abf3222d173b06041044e5d0e36be9fb040",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified contents:read permission, SHA-pinned GitHub Actions, frozen install, pnpm audit --prod, compose demo stack bring-up, verify, e2e, and Playwright checks."
     },
     "package.json": {
       "hash": "d3a7d4d778c4b2a170c2243459d3796f60e5e7bce5da599ea330ab178691f64f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Node 24 engine constraint, pinned pnpm@11.25.0, devDependencies, and verify/lint/test script wiring."
     },
     "pnpm-workspace.yaml": {
       "hash": "ad121215ea1cf83584c122779b9704381d3d2c782f60af7a425950e258799bd5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified workspace globs, esbuild allowBuilds entry, and vite@8.4.3 minimumReleaseAgeExclude."
     },
     "tsconfig.base.json": {
       "hash": "696152e28296035dd98c90d4fa4960f35fb56eaf3597437f482586450ec77dc9",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified strict, noUncheckedIndexedAccess, ES2022 target, and NodeNext module resolution."
     },
     "packages/domain/src/accounting.ts": {
       "hash": "44393fceb470da1b686a91a9ab1b00286fdbf51c313e83061c2386b973e87227",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked double-entry leg builders and validateBalancedJournal enforcing >=2 unique non-empty accounts, non-zero legs, MAX_PAISE bounds, positive directional amounts, and zero-sum balance."
     },
     "packages/domain/src/anomaly.ts": {
       "hash": "fe19818c883bc6729c2521109a863bef5bc563514e095569f9852354319a6f26",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked Welford StreamingStats variance/z-score math and detectFeeAnomalies baseline gating (N>=5, z>=2.5, delta>=50 bps) over exact bigint basis points."
     },
     "packages/domain/src/bloom.ts": {
       "hash": "6c89a1a9c83e3cde03cc6eec8ae9b8ede6e383bc3f0a705c042f964a6ab23a98",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked BloomFilter sizing bounds, Kirsch-Mitzenmacher double hashing over Uint32Array bitset, and normalizeReference whitespace/case folding."
     },
     "packages/domain/src/cs-foundations.test.ts": {
       "hash": "f0bcc7eae962f16debf431f3d427bebe78fb1192bb03d93d08ea992e8f9ae010",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked unit tests for Edmonds-Karp max-flow uniqueness/ambiguity, domain-separated Merkle proofs and tampering, FSM guards, BloomFilter, and Welford anomaly detection."
     },
     "packages/domain/src/csv.ts": {
       "hash": "ae6f567033c85fc557039da80f5b2517ad0a4cd7b795224a02d73bdd9e33f9e6",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked CSV header/column validation, ISO calendar date checks, canonical paise/fee rules, payout-only fee enforcement, case preservation for settlement IDs, and order-independent conflict rejection."
     },
     "packages/domain/src/defect-oracle.test.ts": {
       "hash": "550c7c1c84dfc68618c7e5c9492abf756ce2f3e42dc77a241667becc359ba70c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked ground-truth defect-injection oracle covering exact, partial, ambiguous subset, missing settlement, orphan bank, and date-inversion scenarios."
     },
     "packages/domain/src/financial-guards.test.ts": {
       "hash": "e28d88bf492b316df4aa93b8fac677f3ec25575eedc0821f49aaf9a6a4efc32e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked regression tests for negative directional leg rejection, subset-sum truncation ambiguity, residual slack flow ambiguity, and tolerance bank-over-gross rejection."
     },
     "packages/domain/src/graphMatching.ts": {
       "hash": "35660ff4fe25c9abf0e8583917761183c6de76669bb63ac0bb8abd334e201ffa",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked Edmonds-Karp exact bigint max-flow solver and hasAlternativeFlow residual contraction plus topological cycle check for allocation uniqueness."
     },
     "packages/domain/src/gstin.test.ts": {
       "hash": "2e422de53995eb4a48a822ec40c8def1b807ebcb40476f71641f2d658fd3d120",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked tests for mod-36 GSTIN check digit computation, checksum mismatch detection, and deduplicated text extraction."
     },
     "packages/domain/src/gstin.ts": {
       "hash": "c63ec1ec2c428d8585afad890e4cf28d20579166575b259f1750e66d54d27d3c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked GSTIN regex format, state code bounds (01-38), mod-36 check digit calculation, and deduplicated extractGstinsFromText."
     },
     "packages/domain/src/index.ts": {
       "hash": "9ee03ff3fc9e46378182f7d66a44afcc058647e6efb7e2fa87b8816828ac922e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked MAX_PAISE boundary, exact regex/bigint parsePaise/parseInr/formatInr/paiseJson helpers, and domain module re-exports."
     },
     "packages/domain/src/ledger.property.test.ts": {
       "hash": "14e55d6c5d83afc41fd31fa5a64a4302f7d18bc1f8e1d173b1f7ecf55fcc9b1b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked fast-check property tests asserting zero-sum trial balance and exact sub-ledger conservation across invoices, payments, allocations, settlements, adjustments, and reversals."
     },
     "packages/domain/src/merkle.ts": {
       "hash": "e8a5a5526278f410b0183ecfad6fb2db4455a4c8209eed2c6905fb6c01192b49",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked domain-separated SHA-256 leaf (0x00) and node (0x01) hashing, empty-tree root, proof generation bounds, and verifyMerkleProof hex/position/root validation."
     },
     "packages/domain/src/money.test.ts": {
       "hash": "0db97bd9e15874a77cb0d5050e74a34bdc9ee3adfaf9fba9ded48a4977da6c26",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked unit tests for exact INR/paise parsing, formatting, MAX_PAISE handling, and rejection of malformed or out-of-range strings."
     },
     "packages/domain/src/reconciliation.test.ts": {
       "hash": "609fde153dadc265efab73219890551c8ae7cbe49780b4d6aac8cf52162a9d12",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked tests for flow graph limits, MAX_PAISE leg/batch overflow guards, rejected settlement visibility, subset budget preflight, competing batch claims, grossAmountPaise, and date inversions."
     },
     "packages/domain/src/reconciliation.ts": {
       "hash": "a740f11f51aaa7a8a25ef2340f2bf509532bf70e79422c57f0764d602c7e9eaf",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked boundedSubsetSum (DFS + MitM with truncation safety) and all 9 passes of runDeterministicReconciliation including Bloom dedup, M:N flow, tolerance-aware settlement, batch preflight budgets, and Welford anomalies."
     },
     "packages/domain/src/stateMachine.ts": {
       "hash": "734d8ba5ed32cd5c127079c50b23cdda111ceb6f83d4fcbf17ac055028e14f69",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked FSM transition tables for invoice, payment, proposal, and job lifecycles plus canTransition/assertTransition guards."
     },
     "packages/database/src/circuitBreaker.test.ts": {
       "hash": "a06b6a867e5fab08b16596eb853834e387add06b2f6384cd217a597b5c1819f7",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Independent red-team remediation: added regression test covering malformed negative/non-integer RESP2 bulk string lengths ($-4, $-5, $1.5), null bulk ($-1), and valid mixed frames. Verified via corepack pnpm -r test."
     },
     "packages/database/src/circuitBreaker.ts": {
-      "hash": "f8bb5f104eefdde40ec5d28edd048d4de4b2bb5801ba54b0ff93fed71a2a897d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "hash": "ad125f7181716369f6863fc0c43f081d7a9cbf085096cd6a18787a6023246a0e",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
-      "evidence": "Independent red-team remediation: capped RESP2 response buffer at MAX_RESP_BYTES=16384, exported countCompleteRespFrames, rejected non-integer or < -1 bulk string lengths returning -2, failed fast on invalid/oversized frames. Verified via build, typecheck, lint, unit tests, rtverify rebuild, and live e2e-verify.mjs."
+      "evidence": "Exported encodeResp and MAX_RESP_BYTES for reuse by apps/api/src/rateLimit.ts so RESP2 encoding and bounds are not duplicated. Verified via build, typecheck, lint, tests, rtverify rebuild, and live e2e-verify.mjs."
     },
     "packages/database/src/idempotency.ts": {
       "hash": "fd258022cf417dc73d7ef2f6dc0b72e4516b88816c4ab0e02bbd5018f5eefe9e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked canonicalRequestHash stable serialization, claimIdempotency INSERT ON CONFLICT + FOR UPDATE replay/conflict/in-flight handling, and completeIdempotency status update."
     },
     "packages/database/src/index.ts": {
-      "hash": "3a08793fffbdf12d955222213a02ad0685471b2e007b7242e03648d5cd19ea70",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
-      "status": "VERIFIED",
-      "evidence": "Checked createPgPool timeout/pool defaults and exports for circuit breaker, transactions, and idempotency utilities."
+      "hash": "443de2b14f9fa87d45ef70ba2ea582980d7bcc51e4cf243b1eed823de14383c3",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
+      "status": "REMEDIATED_AND_VERIFIED",
+      "evidence": "Re-exported encodeResp and MAX_RESP_BYTES from circuitBreaker.ts."
     },
     "packages/database/src/tx.test.ts": {
       "hash": "5642092a34835082054e790377ffa20dd77d885f789fec80705456166645e666",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked test verifying client release before retry backoff and discarding clients whose ROLLBACK fails."
     },
     "packages/database/src/tx.ts": {
       "hash": "da5009b9566ac046cb15ca14a69116361df13766894f0a060e5da34b8165bd56",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked withTransaction isolation/READ ONLY mode, statement_timeout, SET LOCAL ROLE, tenant/actor/trace GUC setup, retryable SQLSTATE backoff outside pool slot, and circuit breaker wrapping."
     },
     "packages/contracts/src/index.ts": {
       "hash": "9069964b0142699b897c363991ed4d3c07b83dd447cf99c4db06097525184b9f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked Zod schemas for signed/unsigned/positive paise within PostgreSQL bigint bounds, ISO dates, identifiers, cursors, auth, journals, imports, and DTO interfaces."
     },
     "packages/application/src/credits.ts": {
       "hash": "f66e7e3a9388040f947453697b9a69810507c75785d99b8a3b9d5d48c0e2994f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked listCredits/traceCredit aggregation, eligible payout candidate filtering with live evaluateReconciliation recheck, and locked settleCredit proposal creation and resolution."
     },
     "packages/application/src/errors.ts": {
       "hash": "47c532f250b52a527d0a426778508869824c4f17e848e1904673f2b1a37b5e2b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked ConflictError, NotFoundError, and ValidationError definitions."
     },
     "packages/application/src/index.ts": {
       "hash": "7c8eb6e84ae8d613a1298ecd8e7b7d6ac239a90d7c9a5c52260113847d5d71dd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked application package barrel exports."
     },
     "packages/application/src/ingestion.ts": {
       "hash": "bd4dcce8e8fc2ab14fc2a8bcb3026e3c448867998dff88c9edad03fc89e59380",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked previewCsv, vectorized UNNEST importCsv with conflict quarantine/50k limit/auto-reconcile job/audit/outbox, rollbackImportBatch safety checks, and formula-safe keyset exportLedgerCsv."
     },
     "packages/application/src/jobs.ts": {
       "hash": "5486ef35847af78ef6ccfe81563464dd39493e8e2b48737279c3e972dc1b10dc",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked emitOutboxEvent, enqueueJob, listJobs, retryDeadLetterJob OCR guard, listAuditEvents, cursor-bounded getAuditMerkleSnapshot with 100k limit, and listOutboxSummary."
     },
     "packages/application/src/ledger.ts": {
       "hash": "9384efa9e5210c77003af4aa87c528e355d1fe139b90961c27072a398638509e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked journal cursor validation, account CRUD, postJournal period/balance/audit/outbox handling, keyset journal listing, verifySubledger document-level invariants, and verifyIntegrity audit chain/projection/Merkle checks."
     },
     "packages/application/src/paymentReturns.ts": {
       "hash": "1b21dc499aa3579030a7fdda3d145170db5ae2e33724b3fc5d09149d71c85404",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked listPaymentReturns, UUID validation, advisory-locked recordPaymentReturn/reversePaymentReturn journal postings with direction sign, proposal staleness, and DB constraint error mapping."
     },
     "packages/application/src/reconcile.ts": {
       "hash": "cb4cf2aa9611064908b138bc391a4d904c22161e367768b60b69d76ce91ca0fd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked tenant advisory lock, evaluateReconciliation inputs, previewReconciliation diffing, runReconciliation UNNEST upserts, and reviewLockedProposal/approveExactProposals sub-ledger sync and tolerance fee adjustment."
     },
     "packages/application/src/webhooks.ts": {
       "hash": "43625a3bde01ea5fd1f30045d6182b0f7bcccb55c69d34bb1b488cd7811bc3dd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked constant-time HMAC-SHA256 verifyWebhookSignature with timestamp skew window and idempotent advisory-locked processGatewayWebhook with dot-segment, canonical paise, and conflict checks."
     },
     "packages/application/src/workflows.ts": {
       "hash": "83107f9e6f773ab479833444030a4997afacdbbb9a96175e496ea3811e2d2b23",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked cursor listings, deadlock-free lock-ordered allocatePayment/unallocatePayment with FSM checks and proposal invalidation, postAdjustment, and 200-record bounded computeOptimalAllocationFlow."
     },
     "packages/application/test/reconcile.test.mjs": {
       "hash": "74b90d04f222b1fb54aa32d4987987150f9bba44f7d448349bc66d4961aa48fe",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked mocked reviewProposal tests asserting tolerance fee persistence and abort-before-decision on payout settlement conflict."
     },
     "apps/api/src/access.ts": {
       "hash": "602cc9eb0280f279a744cea3a2597a62469688b38f96fce7328add35370413e0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked onRequest CSRF/Origin/session/stale-tab/auditor gates, login lockout, advisory-locked credential/MFA checks, session listing/revocation, logout, and demo account disabling."
     },
     "apps/api/src/app.test.ts": {
       "hash": "e4245e02d23fced1d627a398b14922c043df39f8dd5ddebffd50c22cba65c981",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked unit test verifying /health/live noindex header, /health/ready DB circuit breaker tripping to 503/OPEN, and /metrics circuit state gauge."
     },
     "apps/api/src/app.ts": {
       "hash": "112d376df9c2ab7b45150a108053e2dae8dd41b67be1d7917a78cca9bcd705d0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Independent red-team remediation: added dedicated /api/v1/account-recovery/redeem rate-limit prefix before /api/v1/account-recovery so unauthenticated redeem traffic cannot starve admin issuance. Verified via build, typecheck, lint, unit tests, rtverify rebuild, and live e2e-verify.mjs."
     },
     "apps/api/src/config.ts": {
       "hash": "1f63723b20d293cdb6d8ab7ec1066f8cc77c8829bff12c5e0cb5fe25a1e30291",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked Zod validation for postgres/postgresql DATABASE_URL (including DATABASE_URL_FILE), HOST default, and coerced PORT bounds."
     },
     "apps/api/src/credentials.ts": {
       "hash": "bdeb6b215b72344b1c9763c33506ea0674b5c8afc15241d241090649f96bfdc0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked scrypt password derivation with 24-byte random salt, timingSafeEqual comparison with dummy salt fallback, and synthetic demo account constants."
     },
     "apps/api/src/credits.integration.test.ts": {
       "hash": "c7776a3bf94f2be29b670c08710aba390a1440ab6dd38af32c31444d4661d000",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for competing credit batches, allocation date gating, concurrent manual settlement uniqueness, return/chargeback reversal idempotency, and rollback isolation."
     },
     "apps/api/src/deployment.test.ts": {
       "hash": "3e86dcd0fc4eb25c4e576d6d318137c5291a76fdd569ca7476094a418c2be401",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked tests for bundled WOFF2 font serving/404 no-cache behavior, recovery refusal for seeded demo credentials, and disabling persisted demo sessions while keeping independent accounts."
     },
     "apps/api/src/documentArchive.ts": {
       "hash": "e3df012218012cf5883de5cba2fa545724cc9d2134941fcd8ffe069c4f1c409e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked magic-byte media detection, SHA-256 digest and content-type matching, filename control-char rejection, advisory-locked quota enforcement, attachment downloads, and admin-only removal invalidating OCR jobs."
     },
     "apps/api/src/documents.ts": {
       "hash": "5c3e954047d4205454db27a892a27bfa41f08ec354757d5c509b886869d1591b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked 5 MB binary content-type parsers, sync OCR proxy timeout/redirect/digest verification, and admin-only tenant-scoped async OCR job queueing and polling with preview stripping."
     },
     "apps/api/src/exactApproval.integration.test.ts": {
       "hash": "8fcaf7a765e22da284249b829bc01945e78ce6b66cdba703a9c8b7caf958f208",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for reconciliation run-async tolerance validation, auditor dry-run immutability, atomic exact-batch approval rollback on stale rows, and idempotent replay."
     },
     "apps/api/src/identityLifecycle.integration.test.ts": {
       "hash": "dbd391fc39c24d50d65fb660c360d9470193100668c728e569deb0e73d006528",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for demo-account exclusion, concurrent password rotation races, TOTP/recovery MFA single-use enforcement and rollback safety, last-admin close protection, and ownership transfer."
     },
     "apps/api/src/identityLifecycle.ts": {
-      "hash": "33661075a2d4a4bbbd4b66a9b6c587728768a8018571eed82ed4595a5f09fbd3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
-      "status": "VERIFIED",
-      "evidence": "Checked TOTP generation/verification with timingSafeEqual and replay-step locking, recovery code hashing, advisory-locked identity mutations, session invalidation, admin-gated ownership transfer, and last-admin close guards."
+      "hash": "5bda4fe3657aa197f273e094defca78d9276b093beaecaa4ae249e6ea5c327f2",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
+      "status": "REMEDIATED_AND_VERIFIED",
+      "evidence": "Added getLockoutRetrySeconds, recordAuthFailure, and auth_lockouts enforcement across /password/change, /mfa/enable, /mfa/disable, /ownership/transfer, and /account/close (including TOCTOU recheck under advisory lock and clearing lockouts on success). Verified via build, typecheck, lint, integration tests, rtverify rebuild, and live e2e-verify.mjs."
     },
     "apps/api/src/invitations.integration.test.ts": {
       "hash": "f29d4083419682519afe0f0e9e55601e27235881e02b7d6e7c2f99e7287b14da",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for admin-only tenant-bound invitation issuance, 24h TTL, CSRF check on redeem, duplicate login 409, concurrent redemption race safety, and expiry rejection."
     },
     "apps/api/src/invitations.ts": {
       "hash": "1c26d13aac748eb753f9fa8d6c101bebc3dc58b91b2780c2d4ecf5e1af39857c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked admin-only list/revoke/create routes with strict Zod payloads, hashed 24h tokens, pre-scrypt availability check, and FOR UPDATE CTE atomic redemption."
     },
     "apps/api/src/ledgercore.integration.test.ts": {
       "hash": "a93c9f385b46ab427e65dc13d46bcc1e6bc906d7bc5de8efd146982b0b562279",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests covering ledger immutability, RLS isolation, idempotency conflicts, concurrent allocation/unallocation races, period locks, 2000-row CSV ingestion, deadlock/SSI retries, rollback guards, streaming snapshots, Merkle proofs, and wide balances."
     },
     "apps/api/src/member.ts": {
       "hash": "8c870e3cecfbd49673a5a191fe54c28c37c8aca749f3ae2d08c737468be69a8f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked CLI provisioning script validating role allowlist and required MEMBER_PASSWORD before calling provision and closing the pool."
     },
     "apps/api/src/migrate.ts": {
       "hash": "fada5277864fc75dc9a2129c0f2ad37c0ae6e9b2a125e2b8b6b3adc52e03f016",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked transactional migration runner with advisory lock, legacy role rename ordering, and rollback on failure."
     },
     "apps/api/src/ocrLifecycle.integration.test.ts": {
       "hash": "64239933413d363141834874b71294c2d6389eaa989375265ec06487644f3c77",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for OCR digest mismatch rejection, admin/tenant scoping on async OCR jobs, preview stripping, removal revoking in-flight worker completion, and migration 031 cleanup."
     },
     "apps/api/src/periodAndReturns.integration.test.ts": {
       "hash": "5bb023d9d2a101014f04c8cb3d2ad77665296586e75435e5efc29daac77a1ef3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for advisory-locked serialization between period closure and journal posting, READ COMMITTED requirement, and exact bigint chargeback fee validation."
     },
     "apps/api/src/projection.integration.test.ts": {
       "hash": "586b54d6233213a09d3f4d20612a7c3ad58be69dbbcc5576a24093c51a179f2a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests verifying integrity checks detect allocation/balance/settlement/journal drift and composite foreign keys reject cross-tenant parent IDs."
     },
     "apps/api/src/rateLimit.ts": {
-      "hash": "709b9ec697cc1f3bea7e291fe751efb5996a3a7c384ad320b272003428e19d98",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "hash": "99ad228ebe403fc143d0e9dbb391136b88da9e7c03f673cde7ae33cb7843aa83",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
-      "evidence": "Independent red-team remediation: O(1) LRU eviction in evictIfNeeded, LRU refresh on denied buckets (tokens < 1), MAX_RESP_BYTES=16384 cap, and immediate \"error\" return on Redis - error replies in parseRespIntArray. Verified via build, typecheck, lint, unit tests, rtverify rebuild, and live e2e-verify.mjs."
+      "evidence": "Reused shared encodeResp and MAX_RESP_BYTES from @rupeetrace/database instead of duplicating encodeRespArray and buffer limit constants. Verified via build, typecheck, lint, tests, rtverify rebuild, and live e2e-verify.mjs."
     },
     "apps/api/src/recover-admin.ts": {
       "hash": "7a9cc57ea047402a0461f157093d4bf701e547f2f063e3eafce830f80b7932e4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked CLI owner recovery script validating tenant/username args, calling issueRecoveryCode via owner principal, and returning generic error messages."
     },
     "apps/api/src/recovery.integration.test.ts": {
       "hash": "d42ebfd074c6ccc9a82854c4986bcf31cd887b8b50a16c798b2c64c2536fe5f4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for admin-only recovery issuance, replacement/expiry/single-use redemption, lockout clearing, session revocation, merchant_api denial on owner function, and concurrent old-password login race."
     },
     "apps/api/src/recovery.ts": {
       "hash": "428a11fdeb04fe87968fdf5700138e577f7caed341f1339ea6703f7025495821",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked admin-gated recovery issuance, demo-credential refusal, pre-scrypt token validity check, and atomic redeem_member_recovery flow with strict Zod schemas."
     },
     "apps/api/src/routes.ts": {
       "hash": "f15143e5428827388b60673d228642d082f8e3348c4ef8b2661ea532c6a2173a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked /api/v1/me, authenticated OpenAPI endpoint, and registration of ledger, ingestion, reconciliation, export, and webhook route modules."
     },
     "apps/api/src/runtimeRoles.integration.test.ts": {
       "hash": "2467eb5e7bf30ff2fe4c0e0e0c1b80ec3fd3139c4f519b73d14104adf8f1ec3e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked PostgreSQL role tests verifying merchant_api and merchant_worker lack superuser/bypassrls/login, cannot access each other's privileges, and respect tenant RLS under rupeetrace_workspace."
     },
     "apps/api/src/security.integration.test.ts": {
       "hash": "c37a37b89f259aa037fc992f134271d302149e9ba34aeb8c8cb8b0961177e2f2",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for auditor session revocation, CSP/CSRF/Fetch-Metadata headers, RBAC/tenant isolation, SQLi-safe search, CSV formula escaping, brute-force lockouts, upload validation, and stale-tab header checks."
     },
     "apps/api/src/webhooksAndStreaming.integration.test.ts": {
       "hash": "ebd898870c27915071931904103690ce400a2b3378bc89f90e85ac20af56e766",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked integration tests for HMAC-SHA256 webhook verification, replay window, tenant mismatch 403, deduplication/conflict handling, fee-only validation, Unicode cursors, CSV streaming, and LRU eviction."
     },
     "apps/api/src/workbench.ts": {
       "hash": "bf29cdfa339df4733c29001333d70f28e9b3be1461a28400ddeaaf9354617855",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked credit tracing/settlement, payment returns/reversals, workspace snapshot, worked example loader, and locked /api/v1/reverse compensating-journal checks with sanitized error handling."
     },
     "apps/api/src/routes/exports.ts": {
       "hash": "e26db2da7a2a3d31353174892053677da534f4c9c8df7cd28eb7314be7b54953",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked REPEATABLE READ read-only streaming ledger CSV generator with bounded timeouts, RLS tenant context, keyset pagination, client-close stream destroy, and safe pool release."
     },
     "apps/api/src/routes/ingestionRoutes.ts": {
       "hash": "e8581cc7f30383d0f7ca4755179ac9a92f4d1250d36cce8040fa5dcad70e31a0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked CSV preview size bound, idempotent import transaction, batch listing, error listing, and UUID-validated batch rollback routes under RLS."
     },
     "apps/api/src/routes/ledgerRoutes.ts": {
       "hash": "cd783382307eaf00c1f8681cb856bc3c569542c6bb998969eb6592b956cd50d5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked dashboard, accounts, trial balance, cursor-paginated journals/invoices/payments, bigint journal ID check, idempotent posts/allocations/adjustments, unallocation, and admin-only period status routes."
     },
     "apps/api/src/routes/reconciliationRoutes.ts": {
       "hash": "540838b692f7962e22adaced7f29f5da24c6a180e321e9e2d2826adfbb9173ab",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Checked dry-run/sync/async reconciliation, flow-solve, proposals/exact-batch/review, exceptions, jobs/retry, integrity, audit/Merkle, tenant-scoped idempotency lookup, and telemetry routes."
     },
     "apps/api/src/routes/shared.ts": {
       "hash": "7033ef5c09e4e4332e0f2c95b0307429618293c82b24122457227b985345e01d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Remediated silent 500 path by adding reply.log.error without leaking internals; verified withIdempotency header check, request hashing, claim, replay, and completion."
     },
     "apps/web/index.html": {
       "hash": "76e971f5d1fa9f950b6b78766f9620a64209d83983db8281baabc41113ebaba0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified static metadata, noindex directive, JSON-LD, inline SVG favicon, and #root module mount without inline executable scripts."
     },
     "apps/web/src/main.tsx": {
       "hash": "d7c69d782c06e443bd854e922478b021eba308ebdbdf18c39afeea35b5c2dfbe",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified AppShell auth/session BroadcastChannel sync, lazy views, keyboard shortcuts, theme/density prefs, mobile drawer dialog, toast portal, and ErrorBoundary wiring."
     },
     "apps/web/src/style.css": {
       "hash": "4afd904944564d1c76fb13e9d8dbe25bb2bd110a2a72a2d8c99a187c23dc461b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified layout, focus-visible outlines, dialog backdrop, reduced-motion media query, and responsive rules."
     },
     "apps/web/src/vite-env.d.ts": {
       "hash": "05c50ec918b9468dc230bb1916c70ee1b8043a8ec2457cf957af7b507e05745e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vite client types and __WORKSPACE_MODULES__ feature flag ambient declarations."
     },
     "apps/web/src/components/AccountRecovery.tsx": {
       "hash": "a7d8674a11337a312253f0bacc186f88fc877552466f7f008bb9f67eeb50c33d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified RecoveryPanel and ResetPassword modal form validation, readOnly recovery code output, busy guards, and alert/status roles."
     },
     "apps/web/src/components/BrandMark.tsx": {
       "hash": "cb67c87397e69a5cc1326707137cf328f1d323585808275add5893ec1fcd3e58",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified pure decorative aria-hidden SVG brand mark component."
     },
     "apps/web/src/components/CashflowChart.tsx": {
       "hash": "d8dfd0ba5021c736ee97aad2dea39996840597d500dde903d584d7f45fe935d8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified BigInt debit/credit bar scaling, keyboard focusable rows with aria-label, balance badge, and zero-division guards."
     },
     "apps/web/src/components/CommandPalette.tsx": {
       "hash": "84bc26f84bf2f52dc80f16c64b34c0f5e37b98aae855663d3314c0036a1e6ff0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified native dialog modal, combobox/listbox ARIA wiring, debounced abortable invoice/payment search, and keyboard navigation."
     },
     "apps/web/src/components/CopyButton.tsx": {
       "hash": "1804c8255c1f3d9fc296bad5f68a79ebbebea36afcaff29cb18bc3f3ab049e42",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified clipboard copy handler with non-secure fallback catch, timer cleanup, and descriptive aria-label."
     },
     "apps/web/src/components/credits.css": {
       "hash": "cc548edb778a0b2ebd5b18c3819fe063995f6a90647b63b3c22b6b0e64c9b975",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified responsive grid and overflow-wrap styling for CreditTrace modal."
     },
     "apps/web/src/components/Credits.tsx": {
       "hash": "6cbc22865ed5314d6fadd625f498e4f8f5cb19ea70e99b7f6f6046e64b19dcaa",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Credits list/summary filtering, debounced search, pagination, and CreditTrace settlement confirmation flow with URL-encoded IDs."
     },
     "apps/web/src/components/DocumentReview.tsx": {
       "hash": "1e0c939c188eafdeb39dfb3b6b17a9f4f05f39eb187c7016ca71d066f946688b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified OCR upload limits/type checks, abortable batch processing, retryable errors, word pagination, safe CSV draft export, and archive preserve/remove flows."
     },
     "apps/web/src/components/documents.css": {
       "hash": "8258fbdea55aef40ce230b4439d37b328fc0710ffe3646262674a596c4495011",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified document preview toolbar, viewport scroll, highlight overlay, word button pressed state, and mobile grid breakpoint."
     },
     "apps/web/src/components/ErrorBoundary.tsx": {
       "hash": "8105c118fa7b4f5436d2112c9da7640e27f878be8581e42d1d9da0242bed3ced",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified React error boundary catches render exceptions, logs component stack, and offers recovery reset."
     },
     "apps/web/src/components/IdentityLifecycle.tsx": {
       "hash": "75a7fdb98e85e5494b23402958e5c804ccb072dc9209698f7134fac6a5e5369b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Remediated missing ARIA live roles on MFA/ownership/closure feedback; verified MFA setup/enable/disable, password change, ownership transfer, security events, and closure flows."
     },
     "apps/web/src/components/Invitations.tsx": {
       "hash": "480162ccf98bf8ec3ed8e1c5c4892a352603ee651a3014bc86740669a0b1c1d2",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified admin invitation creation, SHA-256 prefix matching on revoke, list pagination, and JoinWorkspace modal validation."
     },
     "apps/web/src/components/LoginScreen.tsx": {
       "hash": "fd4f341f81f5564dfb1348b0ab06212370a798fbbc13254ebe0454052a1c4a20",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified login form, password visibility toggle, MFA challenge fallback, invitation/recovery modals, and demo-gated role fill buttons."
     },
     "apps/web/src/components/Modal.tsx": {
       "hash": "e52263cfc23f8eedb3005ec322cfe53ca8f408aa808d8a6c4ccd264476e40ab4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified native HTMLDialogElement showModal/close lifecycle, Escape onCancel interception, and backdrop click-to-close."
     },
     "apps/web/src/components/PaymentReturns.tsx": {
       "hash": "90eeb69c0a3d7c18ac1f89edca9a793296f220e0d1c883d240b80f3588a4c2ce",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified refund/chargeback/reversal forms using BigInt bounds against unallocated balance, confirmation step, and cache invalidation."
     },
     "apps/web/src/components/VirtualTable.tsx": {
       "hash": "472ead04a2d88f4992867f612a23988dcd2822d5cb1c0b7b12ea48c65d5fbe01",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified TanStack virtualized grid with table/row/columnheader/aria-sort ARIA roles, BigInt-aware sorting, density height observer, and narrow-screen card fallback."
     },
     "apps/web/src/components/document/ArchiveRecognition.tsx": {
       "hash": "b382b1e8c55e58b846a118fba8bc252e4085931296881e9ae32ad9f7f5255549",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified async OCR queueing, polling interval cleanup, gcTime:0 discard on close, and plain-text line reconstruction without HTML injection."
     },
     "apps/web/src/components/document/documentUtils.test.ts": {
       "hash": "07fcb761976409ca7729077c08917396462678958c918cc1e79c01f5806ebb76",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest unit tests for OCR field extraction, leap-year dates, conflicting suggestions, and malformed amount rejection."
     },
     "apps/web/src/components/document/documentUtils.ts": {
       "hash": "e367f4f794cfb13e5ed6b4f0471601c72e163ff836f8f97a071bd44b04ea3814",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified strict calendar date validation, positive INR amount parsing, and unambiguous word-to-field extraction helpers."
     },
     "apps/web/src/components/document/DocumentViewport.tsx": {
       "hash": "bec433cc1640e90dd02dd30d60b745191537c9db5893b04673ff612c795bf240",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified zoom (75%-200%), rotate, reset controls, image preview alt text, and percentage-based bounding-box overlay."
     },
     "apps/web/src/lib/api.test.ts": {
       "hash": "7ff89f985011b326428c8b43b0b56c7a6acb753d86b5241aff226d25af97a4da",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for INR formatting, offline fail-fast mutations, signed-out write guards, 401 session checks, MFA errors, and idempotency keys."
     },
     "apps/web/src/lib/api.ts": {
       "hash": "519b234e27bcb4f70d45c30a73baf1e7eecca1c94822cb7ba87d63b0b4b4c6b6",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified BigInt en-IN currency formatting, deterministic ASCII idempotency key hash, offline/session header guards, and typed ApiError parsing."
     },
     "apps/web/src/lib/importMapping.test.ts": {
       "hash": "887b0572a1831d9ed5f8033e8db7b905ae967e3e33e3a34347b41f1d9fae3fc0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for canonical passthrough, TSV/CSV/JSON mapping, exact numeric lexemes, duplicate JSON key detection, and safety limits."
     },
     "apps/web/src/lib/importMapping.ts": {
       "hash": "532559a14d78255be5a8d27cf374d8b8be5a1cec3d2a5e06c6a97a5777f11a70",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified bounded CSV/TSV/JSON parser rejecting debit columns, non-INR currencies, duplicate JSON keys, unsafe numbers, line breaks, and >2 MB/5,000-row payloads."
     },
     "apps/web/src/lib/importMappingProfiles.test.ts": {
       "hash": "c1ad30a8863d06e0cd755cf054a59b03415455e7f0edab127691cee5ff949f46",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for label-only mapping profile round-trip, reordered JSON columns, and tenant/login storage scoping."
     },
     "apps/web/src/lib/importMappingProfiles.ts": {
       "hash": "2f92912feaf3515d454362c4e8bc1af1486d5cbff5188910ca2bd3349e68f5ec",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified bounded localStorage mapping profile schema validation, tenant+login key scoping, and header-label prefix encoding."
     },
     "apps/web/src/lib/preferences.test.ts": {
       "hash": "8fdbd8cd28d316c11ce64719673bec5f2b04235d2a52557d59a4c94876574a40",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for explicit theme overrides, OLED/Petrol cycling, and system fallback."
     },
     "apps/web/src/lib/preferences.ts": {
       "hash": "373711ad91ceff37bcb0c787c96fb864c0ce7e1763398ca6f89edc13222127f9",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified safe localStorage load/save with legacy fallback, theme-color meta sync, and data attribute application."
     },
     "apps/web/src/lib/queryKeys.ts": {
       "hash": "6fcfd91100612ba5d005b27a2100f48bc93b1918e277fad195ebcaa852ba074d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified scoped TanStack Query cache invalidation helper."
     },
     "apps/web/src/lib/router.test.ts": {
       "hash": "35c196711a1089a80dd377ba6d00b5483aa7f8c432edc540662d36bf139a8f92",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for route parsing, __proto__ fallback safety, and clean URL serialization."
     },
     "apps/web/src/lib/router.ts": {
       "hash": "b1ff28247719ec14a12b93e65d3bc4199d70bb847769742c381d374558e42ca9",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified allowlist-validated view routing and history push/replace helpers."
     },
     "apps/web/src/lib/statement.test.ts": {
       "hash": "0a9909730cd8b8acf077b1113ac5618ed4f13c2083005b6cfcad91572e8aee08",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for BigInt creditBalance, signed paise difference, and journalTotals balancing."
     },
     "apps/web/src/lib/statement.ts": {
       "hash": "a0bb488a49a61f90474b92fc8492e0922bf1febbd76fdfa1b9a985fc9187328d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified exact BigInt helpers for trial balance credit sign, difference calculation, and debit/credit equality."
     },
     "apps/web/src/lib/xlsx.test.ts": {
       "hash": "ffc67f5ff64c02eb9796f2ac7e40a3750997ee80cd83d7d6111148dd24537d27",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Vitest tests for UTF-16/Windows-1252 decoding, deflated xlsx extraction, sparse/formula rejection, 1904 epoch, inflation bounds, and hidden sheets."
     },
     "apps/web/src/lib/xlsx.ts": {
       "hash": "2e552789c1ec2ac749a94d94100e6910a7ae1f8d9bede3a2791c859a67df45fb",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified bounded ZIP/DecompressionStream xlsx parser with aggregate 10 MB inflation cap, duplicate entry/cell guards, formula rejection, and 2 MB output cap."
     },
     "apps/web/src/styles/press.css": {
       "hash": "c40098ed77991766bc81191fa3ddb2bd65202760c62e6fe38b47fb6803bcc199",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified editorial ledger theme styles, responsive nav/statement/credit-row layouts, tabular numerals, OLED/Petrol overrides, and dialog typography."
     },
     "apps/web/src/styles/tokens.css": {
       "hash": "2f1c6acedcb8e768c1f78dd41b584b5ba9cb26c2a610cd8cb3a750ef5fd9d3a7",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified CSS custom properties, typography scale, z-index layers, density rules, and Light/Dark/OLED/Petrol color-scheme tokens."
     },
     "apps/web/src/styles/workspace.css": {
       "hash": "b73db1e2a25d9a972aa2bcb55c92995459bee4bb048be6aae3f250066532111d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified shared surface overrides, sidebar/drawer styling, login card layout, skip-nav focus rule, and mobile responsive adaptations."
     },
     "apps/web/src/views/AccountsView.tsx": {
       "hash": "5f38bf0d339530fe07bf40e7612af2076eb3df9fbdcef94d9a5e97be1c3e9582",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Chart of Accounts VirtualTable and readOnly-gated New Account modal with idempotency key and cache invalidation."
     },
     "apps/web/src/views/AuditView.tsx": {
       "hash": "ca9d001a35fb54da650d5ff4df007d345c03b998be389edcd9db8c567774b5a4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Audit events VirtualTable, compensating reversal form excluding non-reversible keys, and Merkle inclusion proof modal."
     },
     "apps/web/src/views/DashboardView.tsx": {
       "hash": "ea1ea637aaa8ba03e3a8f104fa4d6f12b8a988cf940ffc99a218de31b7157140",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified overview KPIs, integrity banner, demo-only bootstrap card, Credits panel, reconciliation queue links, CashflowChart, and recent runs list."
     },
     "apps/web/src/views/ExceptionsView.tsx": {
       "hash": "1fde43f32c380f099514fd3506f3a8d722218980bb7cb7930d40781f2f498c21",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified status-filtered exceptions VirtualTable, CreditTrace launch for bank rows, and readOnly-gated resolution modal."
     },
     "apps/web/src/views/ImportView.css": {
       "hash": "e3e5b200e1c917a7bca98d65110e2449d14c671372123c496e892d4019bd7794",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified step indicator, dropzone, preview table scroll region, mapping grid, and mobile form input sizing."
     },
     "apps/web/src/views/ImportView.tsx": {
       "hash": "7a62997a9963e0633bf4af81eb95164a753a8b0e06e4f413ac9a56829e75b7f4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified 3-step file/paste/OCR import workflow, SHA-256 idempotency key generation, duplicate batch detection, preview validation, and background job polling."
     },
     "apps/web/src/views/IntegrityView.tsx": {
       "hash": "525ee5b6ec3f1a814a61185ab8fb1f84ee5a3c40663a2160288d6b9a1025b954",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified invariant checks display, Merkle root summary, 5s-polled runtime/outbox telemetry, and readOnly-gated checkpoint creation."
     },
     "apps/web/src/views/JobsView.tsx": {
       "hash": "cb20ce66ce7a1d0b44f5fbc5f991e0b0628dbd796ab8d79bab1dc07c85c990ef",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified background jobs VirtualTable with 5s polling, IST formatting, removed-document handling, and readOnly-gated dead-letter retry."
     },
     "apps/web/src/views/LedgerView.tsx": {
       "hash": "0c57013b081ed98c88f42e0674798fdbbeda6efc23f505e60da8988d1c066bfd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified trial balance, keyset-paginated journal lines, journal detail modal, CSV export link, and validated adjustment posting modal."
     },
     "apps/web/src/views/ReconciliationView.tsx": {
       "hash": "c7f21b5364777af201aa301d619fa57f70f9c4a6ba79b47091f9b6d47f9c6b7c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified proposal queue with arrow/j/k keyboard navigation, tolerance validation, dry-run modal, Edmonds-Karp preview, balanced-leg approval guard, and capped exact batch approval."
     },
     "apps/web/src/views/SettingsView.tsx": {
       "hash": "1a0860e01bd100fcea4ac1be8112a138d31cfbb3ac613287d7d9ea0a588ebe34",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified section rail, theme/density pickers, admin-gated invite/recovery panels, identity lifecycle section, session revocation, and YYYY-MM period locks."
     },
     "apps/web/src/views/SubledgerView.tsx": {
       "hash": "329e0b328fdd4d495cd4a4a2ee3d2169d7589e899429271bd5c14480e573f7b7",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Invoices/Payments/Allocations/Settlements tabs, keyset pagination, date/balance-checked allocation modal, unallocate reversal modal, and payment returns trigger."
     },
     "apps/web/src/views/import/ImportBatchHistory.tsx": {
       "hash": "fcdf4d5dce99305aa42f22582023f58acdd7feac5afd76ef51a07ae63aee3325",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified import history table, quarantined row error inspection modal, and readOnly-gated unposted batch rollback."
     },
     "apps/web/src/views/import/ImportMappingPanels.tsx": {
       "hash": "5fcbdcb73ac68e9aead27bed0cf3558430f4cb3221b18375a7b230a253660df6",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified ColumnMapping selects, scoped MappingProfiles CRUD with duplicate-name check, and Preview error/valid row tables."
     },
     "tests/browser.spec.mjs": {
       "hash": "e2c0fa20fdb778a6f49426c37a73c6029a10693a10bc2281ade8b16f3e1a84e8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Playwright E2E + axe-core WCAG 2.1 AA scan across desktop/mobile navigation, RBAC, invites, imbalanced-journal guard, themes, and cross-tab sign-out."
     },
     "tests/documents.spec.mjs": {
       "hash": "88d27bae29d11ac87a3c2e68b9a4ba35db9e43ee7296159539ef121ce1727eda",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Playwright OCR tests covering blank/photo/crisp images, PDF multi-page batch error isolation, archive download headers, and worker async extraction."
     },
     "tests/load/rupeetrace.k6.js": {
       "hash": "8f27e50b5955d8ac90076fa067538602d6ac70159736b2f04c089cbf6e44ea7b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified k6 10-VU 20s read mix checking /health/ready, ledger journals, and Merkle verification with p95<200ms threshold."
     },
     "scripts/backup.ps1": {
       "hash": "02cf285af72e1d462052eb8233d25ad83a64cbdb7bd845b982ee3220e945afb4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified binary stream pg_dump backup script writing to a unique temp file before atomic Move with finally cleanup."
     },
     "scripts/benchmark.mjs": {
       "hash": "e9d4efed39d056dd08adc1b2642d312ecf23161d1bfe06387c32e5d3787bd2c5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified HTTP concurrency benchmark and direct DB recon/cursor/trial-balance/EXPLAIN ANALYZE script failing on any HTTP errors."
     },
     "scripts/bootstrap-runtime.sql": {
       "hash": "38b0f045185e6fb27792cec74baaa30fe4a785bb7aed01ac911e5a2ab0ee2e55",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified transactional least-privilege merchant_api_login/merchant_worker_login SCRAM role creation script with interactive \\password prompts."
     },
     "scripts/check-boundaries.mjs": {
       "hash": "3e64f2393b4ba3d2851bd2da8170249136ecb8089da2d67972180e5f1e257abc",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified static import scanner enforcing architectural layer rules across all 7 workspace packages/apps."
     },
     "scripts/check-unicode-hygiene.mjs": {
       "hash": "de1e60c5939c6e731738ac63f1c98bad21527985217436834b742708a121edbb",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified static scanner blocking zero-width, bidi override, and unexpected BOM characters across source/config directories."
     },
     "scripts/e2e-verify.mjs": {
       "hash": "c226808ef15383c852d4aa70c145585f3db277d95e9e1f1c203146c5c028fea5",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified full API E2E suite covering health, RBAC, CSV import, worker job/outbox relay, settlement fees, refunds/chargebacks races, reversals, Merkle, Edmonds-Karp, OpenAPI, and metrics."
     },
     "scripts/ocr-benchmark.mjs": {
       "hash": "8c2c2ec807f347e8c510120432b13ea196f6f715aa60cf1a47f915f48f869390",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified Playwright-generated 6-case OCR recall benchmark (80% threshold) plus SVG-polyglot/truncated-PDF adversarial rejection checks."
     },
     "scripts/restore.ps1": {
       "hash": "2c31e81516b70e6912ab380a0ef00ea0532128d964440abadab50e40f5470d84",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified restore script validating target DB regex, refusing system DBs, checking PGDMP magic header, and using createdb + single-transaction pg_restore."
     },
     "scripts/review.mjs": {
       "hash": "0d5ce180180b05ce625bf79cd9b126854f3fc8998a90b01c02b134c4a914597a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified AST/hash manifest generator and --check/--release gate validating dependencies, review entries, findings, and PRD requirements."
     },
     "scripts/seed-scale.mjs": {
       "hash": "de0247263325526e8bee972dca168662b957af346f1bd36b2a3660c2f0f07a43",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified synthetic CSV generator producing balanced 4-row invoice/payment/payout/bank groups for virtualization/scale testing."
     },
     "scripts/soak-test.mjs": {
       "hash": "2dc470210b6dd819ff67685bf9ce40725b6abd91fd432ce6936d1dfa9aeec767",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Remediated empty latencies array edge case; verified concurrent read/write soak test with optional worker restart recovery and integrity check."
     },
     "scripts/verify-runtime.mjs": {
       "hash": "9e7c3572019430b850119be42dc0218467c325fe4336ff0053df986d991b0aaf",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified HTTPS runtime probe checking HSTS, X-Robots-Tag, no-store, Secure/HttpOnly/SameSite=Strict cookies, /metrics 404, invite revocation, and worker job completion."
     },
     "apps/web/vite.config.ts": {
       "hash": "f008e99004c29d8ab38a935a5ff77ed315324a96e7cfd052446ea27f34b86fee",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected Vite config: local API/health dev proxy, React/Tailwind plugins, and build-time module presence flags without leaking secrets."
     },
     "apps/api/package.json": {
       "hash": "23e1dcf20f52c25b8937aff47df63e19f1842deb29d4880ba9703506f1e3f01a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace dependencies, scripts, and test configuration."
     },
     "apps/web/package.json": {
       "hash": "b8ce6eb521533bfd969283475ebc359b2532d8fe543ce69dae503eb2cbedfb31",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace dependencies, scripts, and test configuration."
     },
     "apps/worker/package.json": {
       "hash": "1c617c2fdf27a481a28cfd0576a95f10021cd8e64570dccb01b43fd9a8b52f28",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace dependencies, scripts, and test configuration."
     },
     "packages/application/package.json": {
       "hash": "298b3d6a8bd3e0e2449221f8359f0cadb0c17f769469d46b0dfe06d34bf72007",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace exports, dependencies, and scripts."
     },
     "packages/contracts/package.json": {
       "hash": "3896b2ee87187c1ec64762c3a2d7f34d49b90a40b438f5e5fdafb2ba79773159",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace exports, dependencies, and scripts."
     },
     "packages/database/package.json": {
       "hash": "94045d2dbb0643fc33d9a19cf701bf92ca79f2520b7b888cf5dcd030212f5aa8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace exports, dependencies, and scripts."
     },
     "packages/domain/package.json": {
       "hash": "963b5f7d136dcc393a5214434db2993f72496f72f87267cce0bc71fb74a379f9",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace exports, dependencies, and scripts."
     },
     "AGENTS.md": {
       "hash": "28f5c7f5df50fe2b778c83be212292bc39a30fa3999922a7a245d7b4a69b34d7",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "States core engineering rules: read STATUS/NEXT first, synthetic INR paise bigint only, no float math, pure domain, parameterized SQL, stay on rupeetrace/foundation, and no unreviewed upstream code copying."
     },
     "DECISIONS.md": {
       "hash": "bc475c0e05c4b32f4367f465315cf2e708b10159ea184a6f309fccd3761e7c95",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Records ADR-001 through ADR-009 plus dated 2026-12-16/17 and integrated review decisions covering post_journal lock sorting, RLS, Merkle proofs, runId locking, bounded matching, snapshot CSV exports, and transient OCR previews."
     },
     "README.md": {
       "hash": "b359d96f376bea125403556cc0e154b99987c2e69aeacdb42bb568446c6bd3c8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Top-level setup, walkthrough, architecture summary, refunds/chargebacks, OCR overlay instructions, and verification commands for the local synthetic RupeeTrace demo."
     },
     "THIRD_PARTY_NOTICES.md": {
       "hash": "cc473712cf81f678ff6aeadfc555ab92bda78b2e19c2f812d68274c2a48a0169",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Lists pinned runtime and dev dependencies with licenses including Fastify, pg, Zod, React, TanStack, Lucide, IBM Plex Sans Variable, JetBrains Mono Variable, Playwright, axe-core, and optional Tesseract."
     },
     "docs/ACCOUNTING.md": {
       "hash": "47205459cb445d4a7a4961431e578a0a3057466b29ac917aafc4f27c82060a4f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Updated outdated V1 refund/reversal restriction to reference RETURNS.md; defines accrual basis, signed integer paise journal rules, and worked ₹10,000 example."
     },
     "docs/ARCHITECTURE.md": {
       "hash": "e7e8d618e0ef2d7d0ac8ad1389bda9861da3c14b9d2452ed71572d5d41c71b34",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Documents the layered TypeScript monorepo, Mermaid topology, bigint/post_journal/RLS/circuit-breaker guarantees, trust boundaries, webhook HMAC rules, snapshot exports, and recovery matrix."
     },
     "docs/BENCHMARKS.md": {
       "hash": "312ec81dc7369a4895c065a3e4fa20d53f1b0a83edf7857c45e48e87451fa67d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical baseline reporting the 15-minute soak test (40,198 requests, 44.7 req/s, 0 errors), earlier micro-benchmarks, covering-index EXPLAIN ANALYZE, and pre-overhaul 289.84 kB bundle size."
     },
     "docs/DEPLOYMENT.md": {
       "hash": "b67adee03fe743cb953eae2869baf4d48e06e0c3aa566d82ba6b7c41f6ccb635",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Runbook for compose.runtime.yaml separating migrate, API, worker, and Nginx HTTPS proxy with per-service PostgreSQL login roles, mounted secrets, PUBLIC_ORIGIN rules, and operational checks."
     },
     "docs/ENGINEERING_GUIDE.md": {
       "hash": "4d6e18bbac07a30b873f47a01f54da2d7c54e4b0ecf80819a057e8a945c05172",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Educational overview of bigint money, deferred triggers, canonical lock ordering, circuit breaker, transactional outbox, security controls, algorithms, and worker concurrency."
     },
     "docs/INTERVIEW_PREP.md": {
       "hash": "cc5365649b7a31ff71b8a35d8d884fda05cbf0a0f4fdb8124187d2f49deebdf1",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Ten Q&A talking points summarizing deferred triggers, deadlock prevention, Edmonds-Karp uniqueness proofs, Welford variance, Bloom+Set pairing, Merkle domain separation, outbox, security, Redis breaker, and modular monolith rationale."
     },
     "docs/LIMITATIONS.md": {
       "hash": "8ccb7b3a54b5b16ac96581f4cb096a072d7a564cba7cc2baa02354c3ca9c3d34",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "REMEDIATED_AND_VERIFIED",
       "evidence": "Added section 6 documenting three financial semantic trade-offs confirmed by independent financial/concurrency red-team review."
     },
     "docs/MATURITY.md": {
       "hash": "3e2fd8a133d280999c5f3e9af522a59b4416e77e00ff8fc586e6de899a8cd5e2",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Release gate table from commit 208bb29 marking installation VERIFIED, financial integrity REMEDIATED_AND_VERIFIED, and public infrastructure BLOCKED."
     },
     "docs/OCR_EVALUATION.md": {
       "hash": "72f6fa2d47880219726bb14902b8b323b25feef591d0a143567cbf5a20b76d5b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Compares Tesseract 5+ImageMagick against RapidOCR/PaddleOCR, documents skew detection and adaptive thresholding pipeline, and logs 30/30 recall across six synthetic fixtures."
     },
     "docs/OPERATIONS.md": {
       "hash": "9dde853f3f39ccc211b8dd7073bf36918a944b4811fa83b1d0ca1232e3d72305",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Operational guide covering local Compose stack, migrations 018a/028/031/032/033, outage/lease/restore drills, k6 snapshot, OCR limits, and security boundaries."
     },
     "docs/PRD.md": {
       "hash": "9f9f3631745e4134b5cb0cfad87764fde6349c7784928ecb9bd3442c725e44ab",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Defines synthetic INR scope, source identity provenance, FR-01..FR-08/NFR-01..NFR-03/SEC-01/INV-01..INV-02 acceptance criteria, spreadsheet import bounds, and single-decision review contract."
     },
     "docs/RETURNS.md": {
       "hash": "492d7569ad7adf58c1fb3ff09a3260f9760708c693a293d3df675b0e11e80e35",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Specifies statement-based accounting for refunds, chargebacks with fees, and compensating bank credit reversals, including uniqueness, capacity/reversal guards, and worked ₹123.45 example."
     },
     "docs/TRACEABILITY.md": {
       "hash": "8aec108462a441746ad1f9f7ec162b412fd1488eccabf10c48137b3818e94e63",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical baseline matrix mapping directive areas 1–24 to source/test evidence and BLOCKED/EXCLUDED labels."
     },
     "docs/frontend/ACCESSIBILITY.md": {
       "hash": "658b7de50066a0fdff42ab0d9b9359f0ee4cce3e48a22118026867f62d0f1061",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Reports automated axe-core WCAG 2.1 AA results, native dialog/landmark semantics, keyboard shortcuts, reduced motion, and manual screen-reader boundary."
     },
     "docs/frontend/BROWSER_COMPATIBILITY.md": {
       "hash": "3574c7948e2f814c966c1de33d722718a6b74ae379b8e5057ec6bfaefa560571",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Compatibility matrix for Edge/Chromium, Firefox 162, and Playwright WebKit 27.2 on Windows; notes physical Apple Safari and mobile device hardware remain untested."
     },
     "docs/frontend/CONCEPTS_AND_RATIONALE.md": {
       "hash": "6fc8c607c57a042e2c86feb36a9af840596a9366fe02408b2c114f5ba5b27295",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical concept evaluation for Concepts A/B/C."
     },
     "docs/frontend/DESIGN_SYSTEM.md": {
       "hash": "bf7ff0356f339e62433e038639883800399f61efa6f04b56cbb5780392644fa3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical design system note (live tokens are in apps/web/src/styles/tokens.css)."
     },
     "docs/frontend/FRONTEND_AUDIT.md": {
       "hash": "cfaa025f015ed3cec70b68a4fa2e04012c03d82434fba60f23b8a4416336fdda",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Pre-overhaul forensic baseline documenting initial JS bundle, axe/console results, and UX gaps."
     },
     "docs/frontend/FRONTEND_TRACEABILITY.md": {
       "hash": "55c6c1d9a761a0ea88b51c02ee7ecf01ad81fb45ba6ed8a592a8423bfe866712",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical frontend scorecard (live tokens are in apps/web/src/styles/tokens.css)."
     },
     "docs/frontend/INDEPENDENT_UX_REVIEW.md": {
       "hash": "0e75353160e1cf95eadcc47e0e0ea1a2ebc36c1745014a1331be9fce652b4824",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical heuristic/browser audit note noting no live human testing."
     },
     "docs/frontend/MEMORY_PROFILE.md": {
       "hash": "94599c0320800da6175297fc41bfdea1cbd59ce03c622b0e6bcfc3349fdd4ed0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical Chromium heap profile across six views."
     },
     "docs/frontend/PERFORMANCE.md": {
       "hash": "0e3edce65e70d0d8246be6da9bd6a5c667084164451837b84fd734274b89d03f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical production vite build metrics and LCP/CLS/heap observations."
     },
     "docs/frontend/TYPOGRAPHY.md": {
       "hash": "de4753d004b534c9dd4631878c3759f9d97ae47cb56d0e3734e0f831792c74b3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Specifies the actual IBM Plex Sans Variable + JetBrains Mono Variable stack, 4px scale, tabular numerals, and WCAG AA contrast across Light, Dark, OLED, and Petrol themes."
     },
     "docs/frontend/UX_ARCHITECTURE.md": {
       "hash": "48ea87e3e25da0be0649716311dedaa39d65555c73d9b8c52743b7f1dc55ac9b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Outlines Operations/Accounting/Governance navigation across 11 views, query-based History routing, collapsible sidebar, and debounced AbortController CommandPalette search."
     },
     "docs/frontend/VISUAL_VERIFICATION.md": {
       "hash": "c2d6fc28500d81885b346466f4889e8356226f5a9f5417874db35b8603a3444e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Links captured desktop and mobile screenshots under docs/images/."
     },
     "docs/frontend/WORKFLOW_MATRIX.md": {
       "hash": "3eafdf09f481ef9a312a5d51cb0b652eecee877b722e2f29bef8e5c14fbdefa9",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Summarizes UI entry points, verified states, and guardrails across login/MFA, overview, OCR DocumentReview, CSV/XLSX import, reconciliation workbench, subledger/ledger, and settings."
     },
     "docs/frontend/concepts/concept-a-studio.html": {
       "hash": "ffbc1d1972faf3bf6ad3eb64d27f1769563f8ecf0c9048b6cb8d9cb7c5b11a9a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Static HTML prototype for Concept A (Financial Investigation Studio)."
     },
     "docs/frontend/concepts/concept-b-editorial.html": {
       "hash": "ff87964a054415a35da4633069e0affe99985cf643d239a8559455942b78b902",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Static HTML prototype for Concept B (Morning Brief editorial ledger)."
     },
     "docs/frontend/concepts/concept-c-flow.html": {
       "hash": "91ce1f75f5c459a36459d17ec694f2bd2b3351f1de2637b7825d85c13324fea8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Static HTML prototype for Concept C (Cash & Clearing Pipeline)."
     },
     "docs/progress/AGENT_REPORTS.md": {
       "hash": "b48b19188d4c66ff1e84cf91bd482b8db7657ac8a3c3a889935bc487a81dc055",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical 2026-12-14 resumption audit."
     },
     "docs/progress/BLOCKERS.md": {
       "hash": "0612360ffd267acb44c10dca87e25943a4899c8525ccae381734608da1c0104c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Lists open external/manual release gates honestly."
     },
     "docs/progress/DIRECTIVE.md": {
       "hash": "cb75ee2bfb268e60988c93290da9b0782ec12343341567cc74321f726d9df2bb",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Maps directive sections 1–32 to implementation artifacts, verification records, and remaining assurance gaps."
     },
     "docs/progress/FINANCE.md": {
       "hash": "8a73a33c481fbbd2a11b4b6b39d8b498f01ea00995c2b72a64c999fcda8f5ebc",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Tracks FIN-01..FIN-04 and DOC-01 root causes, fixes, residual risks, and reproduction commands."
     },
     "docs/progress/IDENTITY.md": {
       "hash": "000fe4b3424764518b3fbd507adb219715ffa8c4db34198aff6c97d8e4d83cd4",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Tracks ID-01..ID-06 identity/security fixes and integration test evidence."
     },
     "docs/progress/INTERFACE.md": {
       "hash": "47c5f0c02b6a2a047160cd8aae19cad6b58c5a3f72c31983cc342835dfa738e8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Tracks UI-01..UI-05 browser fixes and Edge axe/overflow scan results."
     },
     "docs/progress/NEXT.md": {
       "hash": "bc69999940dd09f626f082a04e0863af99b38625af244395890e9dca2252cbd3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Continuation instructions linking STATUS, VERIFICATION_LOG, DIRECTIVE, and BLOCKERS."
     },
     "docs/progress/RELEASE_CHECKLIST.md": {
       "hash": "a0293907c742645b64542287fd7299ca98e99e237f96097bbaf838173e97491a",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical checklist superseded by active gates in MATURITY.md and STATUS.md."
     },
     "docs/progress/RUNTIME.md": {
       "hash": "3782d9f47936185ff473aa229bace77c297c2087e0401fe01bb2b8d69f07c5a0",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Documents the RT-01..RT-03 loopback HTTPS rehearsal and teardown."
     },
     "docs/progress/STATUS.md": {
       "hash": "122bc9b9b5d7e3ef245872802e8b9538d4ed89a26c0ede31af98e9a2699951d8",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Release candidate summary noting local synthetic demo verification, open release gate, fixed areas, and upgrade pointers."
     },
     "docs/progress/TASK_BOARD.md": {
       "hash": "834e693e13925858c53b22a77135346594489c2e74b28c801426378ee1117eac",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Concise 10-row engineering status board linking scopes to their evidence docs."
     },
     "docs/progress/VERIFICATION_LOG.md": {
       "hash": "52004c3503f9138420b0fb233279a8dc5ab7de49216e618c5248275481d2bd4e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Logs 19 Dec 2026 and 20 Dec 2026 verification runs including migrations 031-033, 68 API tests, 12/12 Playwright tests, and verify-worker-ocr.mjs."
     },
     "docs/research/FINDINGS.md": {
       "hash": "e1b0c0aa6ca61b6b5c3ad0a23708a381b31f2f2e0059ed27ccf1f22785f67774",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Source-read notes on 12 reference ledger/reconciliation/queue repositories plus official node-postgres and PostgreSQL locking docs."
     },
     "docs/research/INVENTORY.md": {
       "hash": "3d5df72e4bb28b0c22ff5b2bf8340e34862f53bcc5928e215f2ee4d458b61954",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Deduplicated inventory of 36 GitHub URLs distinguishing metadata-only vs. targeted source inspection."
     },
     "docs/research/REFERENCE_MATRIX.md": {
       "hash": "b901eef457999a2dac53314bc70a2eafe4c7331be45dbe5475c8b28fbe4035b3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Historical early-phase technique matrix."
     },
     "docs/research/REUSE_PLAN.md": {
       "hash": "06693005c6434f974aaede7a45dc23a27d7dc15e44f04b7263a2b561f48a15a3",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Confirms zero runtime code copied from studied repos and records root license checks."
     },
     "docs/research/UNVERIFIED.md": {
       "hash": "8988e1e414c72aaccddaabe0dfec860c299f8d68b5a3054609ee93652eea306f",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Queues unverified source-pack claims and metadata-only reference repos."
     },
     "apps/api/tsconfig.json": {
       "hash": "fc260cbe86688e06932291129be27acbf84fb4b0744efa4cefa4544de09f6f59",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist and rootDir src."
     },
     "apps/web/tsconfig.json": {
       "hash": "fc72d16a88577a6fa0d33babaea85a86c97261a6e7947e416b1f6219a062f4dd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with Bundler resolution, react-jsx, DOM libs, and noEmit."
     },
     "apps/worker/tsconfig.json": {
       "hash": "1a9f0873fec04475a675b9b11b9402a9eca94c930c65a199019538b9f521b861",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist and rootDir src."
     },
     "packages/application/tsconfig.json": {
       "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
     },
     "packages/contracts/tsconfig.json": {
       "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
     },
     "packages/database/tsconfig.json": {
       "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
     },
     "packages/domain/tsconfig.json": {
       "hash": "fdb359bd2ab2c403acfb83fd34a70f7b4802a2a13c55e97a41335b92627b8e97",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, declaration output, and node types."
     },
     "fixtures/indian-merchant-worked.csv": {
       "hash": "7d14cfcefe5bc43571f43f4e09da207c425f1286a022ac7f879ec6a86c5dee45",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified 12-row worked synthetic INR fixture covering exact, fee-adjusted, grouped, partial, and unmatched bank credit cases."
     },
     "fixtures/scale-2000.csv": {
       "hash": "52fb4109fb9a14059e8f998a7a749fdc3eee9e9b64abfeb4d440a2aac65d851d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified 2001-line (header + 2000 rows) synthetic scale test CSV fixture."
     },
     "docs/ibm-plex-sans-LICENSE.txt": {
       "hash": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified SIL Open Font License 1.1 text for IBM Plex Sans."
     },
     "docs/jetbrains-mono-LICENSE.txt": {
       "hash": "403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified SIL Open Font License 1.1 text for JetBrains Mono."
     },
     "pnpm-lock.yaml": {
       "hash": "60c9a797e64ed2297daa9fb035d0a277e357a420b7f852d9539e521397398292",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified frozen lockfile installs cleanly and passes pnpm audit --prod with 0 known vulnerabilities."
     },
     "docs/frontend/concepts/concept-a-studio.png": {
       "hash": "9f18e21c10853cf98fbf62a479771b5318d794b6b6f24bfddae228d656911082",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (80,021 bytes) for Concept A prototype screenshot."
     },
     "docs/frontend/concepts/concept-b-editorial.png": {
       "hash": "4f8c8bb13c4c54334fb97d969f104d5d22c9fd617412acc9a6d42c357639ff3e",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (75,450 bytes) for Concept B prototype screenshot."
     },
     "docs/frontend/concepts/concept-c-flow.png": {
       "hash": "1ec180bcb809ab339595a1b42c9811fb0277e8bc5ebde2e7d9d41ce53b28343d",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (58,258 bytes) for Concept C prototype screenshot."
     },
     "docs/images/import-steps.png": {
       "hash": "4015e0aa175f1a4d86d630d563dca8bd199fc83f7f2d4e52d24e95f40ca07886",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (25,278 bytes)."
     },
     "docs/images/ledger.png": {
       "hash": "220113c6f583d811b27c78a3ca786a37b25f435976b7daaf4de07671b204b8fe",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (50,245 bytes)."
     },
     "docs/images/login.png": {
       "hash": "be14b0b27f57b5b23e6d57f5d1ad71f33b8d88daf476db0385d0d5c6872a3b78",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (312,905 bytes)."
     },
     "docs/images/mobile-dark.png": {
       "hash": "56375d5662c6e0ed117a877cea4d3d6e46dc34a7e86247e8869d991271eb1d0c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (55,674 bytes)."
     },
     "docs/images/overview-dark.png": {
       "hash": "b6391465f2ae73bf3213378fbbc4f7f652628b59eb83a42ebe5360dc2d226b4b",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (119,030 bytes)."
     },
     "docs/images/overview.png": {
       "hash": "ae2ff3ae044fcbcb86b43c6eba56e59992a60d0f467ceebe9635208efa51766c",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (136,470 bytes)."
     },
     "docs/images/review-dark.png": {
       "hash": "bf9c71afc624117b0538af8d574c53aca49ccc735ca95f952ed650b363eb5124",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (123,671 bytes)."
     },
     "docs/images/review.png": {
       "hash": "ac76e98ece5b7209fdf63087b540ee830e9dc809e2d7d4c35eaf22905f465250",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (122,822 bytes)."
     },
     "docs/images/settings.png": {
       "hash": "766073332b46b8b0d5cffcc03d8eed2d1c7a1ead365d5d4c142ead19cd398d98",
-      "revision": "5cd212d97a31b09401f140f4489505101845f0203fc846555904e1ffba400e29",
+      "revision": "89e59362b8627a27f08c06236651eb835b5f0e51a90cc3f21cedb1f51523a97d",
       "status": "VERIFIED",
       "evidence": "Verified valid PNG header (25,492 bytes)."
     }
@@ -1990,7 +1990,7 @@
       "cause": "parseRespIntArray waited for timeout on Redis - error replies, buffered unbounded bytes, evictIfNeeded performed linear scans, denied buckets were not refreshed in LRU order, and /api/v1/account-recovery/redeem shared the admin issuance bucket.",
       "change": "Returned \"error\" immediately on Redis - replies, capped buffer at 16,384 bytes, switched to O(1) LRU eviction with touch on deny, and split /api/v1/account-recovery/redeem rate-limit key.",
       "evidence": "corepack pnpm -r test (apps/api 16 files, 68 tests), build, lint, rtverify rebuild, and E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e.",
-      "risk": "Two hand-rolled RESP2 parsers still coexist between circuitBreaker.ts and rateLimit.ts.",
+      "risk": "Shared encodeResp/MAX_RESP_BYTES reused from @rupeetrace/database; frame parsing stays specialized per reply shape.",
       "status": "REMEDIATED_AND_VERIFIED"
     },
     {
@@ -2002,7 +2002,19 @@
       "cause": "Spawned OCR child processes (tesseract/pdftoppm/convert) were not tracked or terminated during graceful shutdown.",
       "change": "Tracked spawned child processes in activeChildren Set and killed them in shutdownOcr().",
       "evidence": "rtverify-ocr-1 rebuilt and healthy; live E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e passed.",
-      "risk": "Client-abort mid-request still waits for child completion or timeout rather than immediately killing the child.",
+      "risk": "Active OCR child processes are SIGKILLed on both server shutdown and client disconnect.",
+      "status": "REMEDIATED_AND_VERIFIED"
+    },
+    {
+      "id": "RT-04",
+      "owner": "security",
+      "paths": [
+        "apps/api/src/identityLifecycle.ts"
+      ],
+      "cause": "Authenticated re-auth endpoints (/password/change, /mfa/enable, /mfa/disable, /ownership/transfer, /account/close) did not check or increment auth_lockouts on failed password/MFA verification.",
+      "change": "Added getLockoutRetrySeconds and recordAuthFailure helpers, enforced lockout checks before credential verification and inside the advisory-locked transaction, recorded failed password and MFA attempts (persisting MFA failure counts across rollback), and cleared auth_lockouts on success.",
+      "evidence": "corepack pnpm -r build, typecheck, lint, corepack pnpm -r test (apps/api 16 files / 68 tests), rtverify rebuild, and E2E_BASE_URL=http://127.0.0.1:8098 corepack pnpm test:e2e.",
+      "risk": "Shares the 5-failure/10-minute auth_lockouts budget with /api/v1/login.",
       "status": "REMEDIATED_AND_VERIFIED"
     }
   ],

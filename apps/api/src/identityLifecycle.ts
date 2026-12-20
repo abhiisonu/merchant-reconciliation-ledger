@@ -115,6 +115,44 @@ export async function verifyAndConsumeMfa(
   return { required: true, verified: false };
 }
 
+export async function getLockoutRetrySeconds(
+  db: Pool | PoolClient,
+  login: string,
+): Promise<number | null> {
+  const row = (
+    await db.query<{ retrySec: number }>(
+      `SELECT ceil(extract(epoch FROM locked_until - now()))::int AS "retrySec"
+       FROM auth_lockouts WHERE login = $1 AND locked_until > now()`,
+      [login],
+    )
+  ).rows[0];
+  return row ? Math.max(1, row.retrySec) : null;
+}
+
+export async function recordAuthFailure(
+  db: Pool | PoolClient,
+  login: string,
+): Promise<boolean> {
+  const failure = await db.query<{ locked_until: Date | null }>(
+    `INSERT INTO auth_lockouts (login, failed_attempts, last_failed_at, locked_until)
+     VALUES ($1, 1, now(), NULL)
+     ON CONFLICT (login) DO UPDATE
+     SET failed_attempts = CASE
+           WHEN auth_lockouts.locked_until IS NOT NULL
+             OR auth_lockouts.last_failed_at <= now() - interval '10 minutes' THEN 1
+           ELSE auth_lockouts.failed_attempts + 1 END,
+         last_failed_at = now(),
+         locked_until = CASE
+           WHEN auth_lockouts.locked_until IS NULL AND auth_lockouts.failed_attempts >= 4
+             AND auth_lockouts.last_failed_at > now() - interval '10 minutes'
+           THEN now() + interval '10 minutes' END
+     WHERE auth_lockouts.locked_until IS NULL OR auth_lockouts.locked_until <= now()
+     RETURNING locked_until`,
+    [login],
+  );
+  return !failure.rows[0] || Boolean(failure.rows[0].locked_until);
+}
+
 export function registerIdentityLifecycle(
   app: FastifyInstance,
   pool: Pool,
@@ -122,7 +160,28 @@ export function registerIdentityLifecycle(
   currentTokenHash: (req: FastifyRequest) => string,
   disabled: ReadonlySet<string>,
 ) {
-  type Rejection = { status: number; message: string };
+  type Rejection = { status: number; message: string; retryAfterSec?: number; countAuthFailure?: boolean };
+  async function checkLockout(
+    login: string,
+    reply: { header: (k: string, v: string) => unknown; code: (n: number) => { send: (body: unknown) => unknown } },
+  ) {
+    const retrySec = await getLockoutRetrySeconds(pool, login);
+    if (!retrySec) return undefined;
+    reply.header("retry-after", String(retrySec));
+    return reply.code(423).send({ message: `Account temporarily locked; retry in ${retrySec}s` });
+  }
+  async function rejectInvalidCredential(
+    login: string,
+    reply: { header: (k: string, v: string) => unknown; code: (n: number) => { send: (body: unknown) => unknown } },
+    status: number,
+    message: string,
+  ) {
+    if (await recordAuthFailure(pool, login)) {
+      reply.header("retry-after", "600");
+      return reply.code(423).send({ message: "Too many failed attempts; account locked for 10 minutes" });
+    }
+    return reply.code(status).send({ message });
+  }
   // Credential derivation happens outside the critical section. Recheck the
   // credentials and session under the same lock as login and password reset.
   async function changeIdentity(
@@ -138,6 +197,11 @@ export function registerIdentityLifecycle(
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(9281734, hashtext($1))", [m.login]);
+      const lockedSec = await getLockoutRetrySeconds(client, m.login);
+      if (lockedSec) {
+        await client.query("ROLLBACK");
+        return { status: 423, message: `Account temporarily locked; retry in ${lockedSec}s`, retryAfterSec: lockedSec };
+      }
       const current = await client.query(
         `SELECT 1 FROM members m JOIN sessions s USING(login)
          WHERE m.login = $1 AND m.tenant = $2 AND m.digest = $3 AND m.disabled_at IS NULL
@@ -151,8 +215,12 @@ export function registerIdentityLifecycle(
       const failure = await mutate(client);
       if (failure) {
         await client.query("ROLLBACK");
+        if (failure.countAuthFailure && (await recordAuthFailure(pool, m.login))) {
+          return { status: 423, message: "Too many failed attempts; account locked for 10 minutes", retryAfterSec: 600 };
+        }
         return failure;
       }
+      await client.query("DELETE FROM auth_lockouts WHERE login = $1", [m.login]);
       if (action === "password_changed" || action === "mfa_enabled" || action === "mfa_disabled") {
         await client.query("DELETE FROM sessions WHERE login = $1 AND token <> $2", [m.login, token]);
       }
@@ -231,6 +299,8 @@ export function registerIdentityLifecycle(
     if (!parsed.success) {
       return reply.code(400).send({ message: "New password must be 12–200 characters." });
     }
+    const locked = await checkLockout(m.login, reply);
+    if (locked) return locked;
     const creds = (
       await pool.query<{ salt: string; digest: string }>(
         "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
@@ -238,7 +308,7 @@ export function registerIdentityLifecycle(
       )
     ).rows[0];
     if (!(await matchesPassword(parsed.data.currentPassword, creds))) {
-      return reply.code(401).send({ message: "Current password is incorrect" });
+      return rejectInvalidCredential(m.login, reply, 401, "Current password is incorrect");
     }
     const nextCreds = await passwordCredentials(parsed.data.newPassword);
     const failure = await changeIdentity(req, creds!.digest, "password_changed", async (client) => {
@@ -247,7 +317,10 @@ export function registerIdentityLifecycle(
       ]);
       return undefined;
     });
-    if (failure) return reply.code(failure.status).send({ message: failure.message });
+    if (failure) {
+      if (failure.retryAfterSec) reply.header("retry-after", String(failure.retryAfterSec));
+      return reply.code(failure.status).send({ message: failure.message });
+    }
     return { changed: true };
   });
 
@@ -274,6 +347,8 @@ export function registerIdentityLifecycle(
     if (!parsed.success) {
       return reply.code(400).send({ message: "Provide password, base32 secret, and 6-digit code." });
     }
+    const locked = await checkLockout(m.login, reply);
+    if (locked) return locked;
     const creds = (
       await pool.query<{ salt: string; digest: string }>(
         "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
@@ -281,11 +356,11 @@ export function registerIdentityLifecycle(
       )
     ).rows[0];
     if (!(await matchesPassword(parsed.data.password, creds))) {
-      return reply.code(401).send({ message: "Invalid password" });
+      return rejectInvalidCredential(m.login, reply, 401, "Invalid password");
     }
     const enrolledStep = matchingStep(parsed.data.secret, parsed.data.code);
     if (enrolledStep === undefined) {
-      return reply.code(422).send({ message: "Invalid 6-digit verification code" });
+      return rejectInvalidCredential(m.login, reply, 422, "Invalid 6-digit verification code");
     }
     const recoveryCodes = Array.from({ length: 8 }, () =>
       randomBytes(12).toString("hex").toUpperCase(),
@@ -303,7 +378,10 @@ export function registerIdentityLifecycle(
       if (!inserted.rowCount) return { status: 409, message: "Disable the current authenticator before replacing it." };
       return undefined;
     });
-    if (failure) return reply.code(failure.status).send({ message: failure.message });
+    if (failure) {
+      if (failure.retryAfterSec) reply.header("retry-after", String(failure.retryAfterSec));
+      return reply.code(failure.status).send({ message: failure.message });
+    }
     return { enabled: true, recoveryCodes };
   });
 
@@ -318,6 +396,8 @@ export function registerIdentityLifecycle(
     if (!parsed.success) {
       return reply.code(400).send({ message: "Password and verification code required." });
     }
+    const locked = await checkLockout(m.login, reply);
+    if (locked) return locked;
     const creds = (
       await pool.query<{ salt: string; digest: string }>(
         "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
@@ -325,15 +405,18 @@ export function registerIdentityLifecycle(
       )
     ).rows[0];
     if (!(await matchesPassword(parsed.data.password, creds))) {
-      return reply.code(401).send({ message: "Invalid password" });
+      return rejectInvalidCredential(m.login, reply, 401, "Invalid password");
     }
     const failure = await changeIdentity(req, creds!.digest, "mfa_disabled", async (client) => {
       const mfa = await verifyAndConsumeMfa(client, m.login, parsed.data.code);
-      if (!mfa.required || !mfa.verified) return { status: 422, message: "Invalid MFA or recovery code." };
+      if (!mfa.required || !mfa.verified) return { status: 422, message: "Invalid MFA or recovery code.", countAuthFailure: true };
       await client.query("DELETE FROM member_mfa WHERE login = $1", [m.login]);
       return undefined;
     });
-    if (failure) return reply.code(failure.status).send({ message: failure.message });
+    if (failure) {
+      if (failure.retryAfterSec) reply.header("retry-after", String(failure.retryAfterSec));
+      return reply.code(failure.status).send({ message: failure.message });
+    }
     return { enabled: false };
   });
 
@@ -351,6 +434,8 @@ export function registerIdentityLifecycle(
     if (!parsed.success) {
       return reply.code(400).send({ message: "Valid target username and password required." });
     }
+    const locked = await checkLockout(m.login, reply);
+    if (locked) return locked;
     const creds = (
       await pool.query<{ salt: string; digest: string }>(
         "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
@@ -358,7 +443,7 @@ export function registerIdentityLifecycle(
       )
     ).rows[0];
     if (!(await matchesPassword(parsed.data.password, creds))) {
-      return reply.code(401).send({ message: "Invalid password" });
+      return rejectInvalidCredential(m.login, reply, 401, "Invalid password");
     }
     const failure = await changeIdentity(req, creds!.digest, "ownership_transferred", async (client) => {
       if (disabled.has(parsed.data.targetLogin)) {
@@ -371,7 +456,10 @@ export function registerIdentityLifecycle(
       if (!result.rows[0]?.ok) return { status: 422, message: "Target must be an active member in your workspace." };
       return undefined;
     }, parsed.data.targetLogin);
-    if (failure) return reply.code(failure.status).send({ message: failure.message });
+    if (failure) {
+      if (failure.retryAfterSec) reply.header("retry-after", String(failure.retryAfterSec));
+      return reply.code(failure.status).send({ message: failure.message });
+    }
     return { transferredTo: parsed.data.targetLogin };
   });
 
@@ -386,6 +474,8 @@ export function registerIdentityLifecycle(
     if (!parsed.success) {
       return reply.code(400).send({ message: "Enter your password and type CLOSE to confirm." });
     }
+    const locked = await checkLockout(m.login, reply);
+    if (locked) return locked;
     const creds = (
       await pool.query<{ salt: string; digest: string }>(
         "SELECT salt, digest FROM members WHERE login = $1 AND disabled_at IS NULL",
@@ -393,7 +483,7 @@ export function registerIdentityLifecycle(
       )
     ).rows[0];
     if (!(await matchesPassword(parsed.data.password, creds))) {
-      return reply.code(401).send({ message: "Invalid password" });
+      return rejectInvalidCredential(m.login, reply, 401, "Invalid password");
     }
     const failure = await changeIdentity(req, creds!.digest, "account_closed", async (client) => {
       if (disabled.size) {
@@ -418,7 +508,10 @@ export function registerIdentityLifecycle(
       if (outcome !== "closed") return { status: 404, message: "Account not found." };
       return undefined;
     });
-    if (failure) return reply.code(failure.status).send({ message: failure.message });
+    if (failure) {
+      if (failure.retryAfterSec) reply.header("retry-after", String(failure.retryAfterSec));
+      return reply.code(failure.status).send({ message: failure.message });
+    }
     const secureFlag = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
     reply.header("set-cookie", `rx=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureFlag}`);
     return { closed: true };

@@ -15,7 +15,7 @@ export interface CircuitBreakerCoordinator {
   notifyClosed(): Promise<void>;
 }
 
-function encodeResp(args: string[]): Buffer {
+export function encodeResp(args: string[]): Buffer {
   const parts = [`*${args.length}\r\n`];
   for (const arg of args) {
     const byteLen = Buffer.byteLength(arg, "utf8");
@@ -24,7 +24,7 @@ function encodeResp(args: string[]): Buffer {
   return Buffer.from(parts.join(""), "utf8");
 }
 
-const MAX_RESP_BYTES = 16_384;
+export const MAX_RESP_BYTES = 16_384;
 
 export function countCompleteRespFrames(buf: Buffer): number {
   let pos = 0;

@@ -37,27 +37,38 @@ function imageDimensions(bytes) {
   return null;
 }
 
-function run(command, args, bytes, timeout, maxBuffer, encoding) {
+function run(command, args, bytes, timeout, maxBuffer, encoding, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error("Request aborted"));
+    let onAbort;
     const child = execFile(
       command,
       args,
       { timeout, maxBuffer, encoding, killSignal: "SIGKILL" },
       (error, output) => {
         activeChildren.delete(child);
+        if (onAbort && signal) signal.removeEventListener("abort", onAbort);
         return error ? reject(error) : resolve(output);
       },
     );
     activeChildren.add(child);
+    if (signal) {
+      onAbort = () => {
+        try { child.kill("SIGKILL"); } catch { /* ignore */ }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     child.stdin.on("error", () => {});
     child.stdin.end(bytes);
   });
 }
 
-function preprocessImage(bytes, mediaType, upscale = false, timeout = 6_000) {
+function preprocessImage(bytes, mediaType, upscale = false, timeout = 6_000, signal) {
   const inputFmt = mediaType === "image/png" ? "png:-" : "jpeg:-";
   const resizeArgs = upscale ? ["-resize", "200%"] : [];
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error("Request aborted"));
+    let onAbort;
     const child = execFile(
       "convert",
       [
@@ -77,10 +88,17 @@ function preprocessImage(bytes, mediaType, upscale = false, timeout = 6_000) {
       { timeout, maxBuffer: 8_000_000, encoding: "buffer", killSignal: "SIGKILL" },
       (error, output) => {
         activeChildren.delete(child);
+        if (onAbort && signal) signal.removeEventListener("abort", onAbort);
         return error ? reject(error) : resolve(output);
       },
     );
     activeChildren.add(child);
+    if (signal) {
+      onAbort = () => {
+        try { child.kill("SIGKILL"); } catch { /* ignore */ }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
     child.stdin.on("error", () => {});
     child.stdin.end(bytes);
   });
@@ -113,7 +131,7 @@ function detectLineSkew(wordList) {
   return skewedLines > 0;
 }
 
-function recognize(bytes, lang = "eng", timeout = 12_000) {
+function recognize(bytes, lang = "eng", timeout = 12_000, signal) {
   const safeLang = lang === "eng+hin" ? "eng+hin" : "eng";
   return run(
     "tesseract",
@@ -122,10 +140,11 @@ function recognize(bytes, lang = "eng", timeout = 12_000) {
     timeout,
     512_000,
     "utf8",
+    signal,
   );
 }
 
-async function scanPdf(bytes, lang = "eng") {
+async function scanPdf(bytes, lang = "eng", signal) {
   if (bytes.toString("ascii", 0, 5) !== "%PDF-")
     throw new Error("Invalid PDF header");
   const deadline = performance.now() + 32_000;
@@ -141,6 +160,7 @@ async function scanPdf(bytes, lang = "eng") {
     timeLeft(5_000),
     32_000,
     "utf8",
+    signal,
   );
   const count = Number(/^Pages:\s+(\d+)\s*$/m.exec(info)?.[1]);
   if (!Number.isInteger(count) || count < 1)
@@ -149,6 +169,7 @@ async function scanPdf(bytes, lang = "eng") {
     return { message: `Choose a PDF with up to ${maxPdfPages} pages.` };
   const pages = [];
   for (let page = 1; page <= count; page++) {
+    if (signal?.aborted) throw new Error("Request aborted");
     const preview = await run(
       "pdftoppm",
       [
@@ -169,15 +190,17 @@ async function scanPdf(bytes, lang = "eng") {
       timeLeft(6_000),
       10_000_000,
       "buffer",
+      signal,
     );
     const dimensions = imageDimensions(preview);
     if (!dimensions) throw new Error("Could not rasterize page");
     let detected = [];
     let warning;
     try {
-      detected = words(await recognize(preview, lang, timeLeft(8_000)));
+      detected = words(await recognize(preview, lang, timeLeft(8_000), signal));
       if (!detected.length) warning = "No text detected on this page.";
     } catch (err) {
+      if (signal?.aborted) throw err;
       if (err instanceof Error && err.message === "PDF deadline exceeded") {
         throw err;
       }
@@ -257,6 +280,11 @@ const server = createServer(
       return respond(413, { message: "Choose a document up to 5 MB." });
     const pdf = contentType === "application/pdf";
     const lang = req.headers["x-ocr-lang"] === "eng+hin" ? "eng+hin" : "eng";
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    res.once("close", onClose);
     activeRequests += 1;
     try {
       const bytes = Buffer.alloc(size);
@@ -269,7 +297,8 @@ const server = createServer(
       if (offset !== size) throw Error("Invalid payload length");
       const digest = createHash("sha256").update(bytes).digest("hex");
       if (pdf) {
-        const result = await scanPdf(bytes, lang);
+        const result = await scanPdf(bytes, lang, abortController.signal);
+        if (abortController.signal.aborted) return;
         if (result.message) return respond(422, result);
         return respond(200, { digest, ...result });
       }
@@ -289,7 +318,8 @@ const server = createServer(
         });
       if (detectedMediaType !== contentType)
         return respond(415, { message: "Document bytes do not match the uploaded media type." });
-      const rawDetected = words(await recognize(bytes, lang));
+      const rawDetected = words(await recognize(bytes, lang, 12_000, abortController.signal));
+      if (abortController.signal.aborted) return;
       let detected = rawDetected;
       let preprocessed = false;
       let enhancedPreview;
@@ -303,10 +333,12 @@ const server = createServer(
       ) {
         try {
           const upscale = dimensions[0] <= 1800 && dimensions[1] <= 1800;
-          const enhanced = await preprocessImage(bytes, detectedMediaType, upscale);
+          const enhanced = await preprocessImage(bytes, detectedMediaType, upscale, 6_000, abortController.signal);
+          if (abortController.signal.aborted) return;
           const enhancedDimensions = imageDimensions(enhanced);
           if (!enhancedDimensions) throw Error("Invalid enhanced image");
-          const enhancedWords = words(await recognize(enhanced, lang));
+          const enhancedWords = words(await recognize(enhanced, lang, 12_000, abortController.signal));
+          if (abortController.signal.aborted) return;
           if (
             (skewed && enhancedWords.length >= Math.max(4, rawDetected.length - 2) &&
               medianConfidence(enhancedWords) >= medianConfidence(rawDetected) - 1) ||
@@ -319,6 +351,7 @@ const server = createServer(
             enhancedPreview = enhanced.toString("base64");
           }
         } catch {
+          if (abortController.signal.aborted) return;
           // Keep raw OCR output if preprocessing exceeds resource limits.
         }
       }
@@ -335,6 +368,7 @@ const server = createServer(
         words: detected,
       });
     } catch (err) {
+      if (abortController.signal.aborted || res.writableEnded) return;
       if (err instanceof Error && err.message === "PDF deadline exceeded") {
         return respond(504, {
           message: "PDF processing timed out. Upload a smaller or fewer-page PDF.",
@@ -346,6 +380,7 @@ const server = createServer(
           : "Could not read this image within the processing limit. Try a clear, cropped PNG or JPEG.",
       });
     } finally {
+      res.removeListener("close", onClose);
       activeRequests = Math.max(0, activeRequests - 1);
     }
   },
