@@ -129,7 +129,10 @@ const integrity = await integrityRes.json();
 const memAfter = sampleStats();
 
 latencies.sort((a, b) => a - b);
-const p = (q) => latencies[Math.min(latencies.length - 1, Math.floor(q * latencies.length))].toFixed(2);
+const p = (q) =>
+  latencies.length === 0
+    ? "0.00"
+    : latencies[Math.min(latencies.length - 1, Math.floor(q * latencies.length))].toFixed(2);
 const totalOps = latencies.length;
 
 const report = {

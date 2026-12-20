@@ -237,7 +237,7 @@ export function IdentityLifecyclePanel({
           </div>
         )}
 
-        {mfaMessage && <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{mfaMessage}</div>}
+        {mfaMessage && <div role={enableMfa.isError || disableMfa.isError ? "alert" : "status"} style={{ fontSize: 13, color: "var(--text-muted)" }}>{mfaMessage}</div>}
       </section>
 
       {user.role === "admin" && (
@@ -286,7 +286,7 @@ export function IdentityLifecyclePanel({
               </button>
             </div>
           )}
-          {ownerMessage && <div style={{ fontSize: 13, color: "var(--text-muted)" }}>{ownerMessage}</div>}
+          {ownerMessage && <div role={transferOwner.isError ? "alert" : "status"} style={{ fontSize: 13, color: "var(--text-muted)" }}>{ownerMessage}</div>}
         </section>
       )}
 
@@ -385,7 +385,7 @@ export function IdentityLifecyclePanel({
               Close Account
             </button>
           </div>
-          {closeMessage && <div style={{ fontSize: 13, color: "var(--danger)" }}>{closeMessage}</div>}
+          {closeMessage && <div role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{closeMessage}</div>}
         </section>
       )}
     </>

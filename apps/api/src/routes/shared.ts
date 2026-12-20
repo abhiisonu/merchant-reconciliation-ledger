@@ -30,6 +30,10 @@ export function mapError(err: unknown, reply: FastifyReply) {
       message: err instanceof z.ZodError ? "Invalid request payload" : err.message,
     });
   }
+  reply.log.error(
+    { code: (err as { code?: string })?.code, errName: err instanceof Error ? err.name : undefined },
+    "Internal workspace error",
+  );
   return reply.code(500).send({ message: "Internal workspace error" });
 }
 
