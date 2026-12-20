@@ -6,7 +6,7 @@ A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did
 
 ![Financial overview and unsettled bank credits](docs/images/overview.png)
 
-[Release status](docs/progress/STATUS.md) · [Architecture](docs/ARCHITECTURE.md) · [Verification](docs/progress/VERIFICATION_LOG.md) · [Limits](docs/LIMITATIONS.md)
+[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md)
 
 ## Run locally
 
@@ -63,7 +63,7 @@ docker compose -f compose.yaml -f compose.ocr.yaml --profile demo up -d --build 
 
 In **Import CSV**, choose **Review invoice documents**. Select up to eight PNG, JPEG, or PDF files. Review highlighted words against the source page and enter one invoice per document. Complete rows can be sent together to the import draft for validation. Recognition and PDF rendering run locally in an isolated container. The default demo includes OCR. The overlay above adds isolation and resource limits. Explicitly archived originals persist in PostgreSQL. Administrators can queue recognition from the archive, inspect the text and remove the document and its derived job result. Backups retain their original contents.
 
-[Product maturity register](docs/MATURITY.md) · [HTTPS runtime with restricted database roles](docs/DEPLOYMENT.md)
+[HTTPS runtime with restricted database roles](docs/DEPLOYMENT.md) · [OCR evaluation](docs/OCR_EVALUATION.md)
 
 ## Verify
 
@@ -77,7 +77,6 @@ pnpm test:e2e
 pnpm exec playwright install chromium
 pnpm test:browser
 pnpm exec playwright test tests/documents.spec.mjs --workers=1
-node scripts/review.mjs --check
 ```
 
 - [Database tests](apps/api/src/ledgercore.integration.test.ts) cover tenant isolation, parallel allocations, stale approvals, period locks, transaction retries and replaying a 2,000-row import.

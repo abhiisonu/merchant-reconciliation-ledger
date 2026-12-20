@@ -7,7 +7,6 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "review": "node scripts/review.mjs",
     "dev": "pnpm --parallel --filter './apps/*' dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",

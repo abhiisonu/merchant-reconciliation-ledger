@@ -1,4 +1,4 @@
-> Historical baseline from earlier development. For current results and open gates see [the release record](progress/STATUS.md).
+> Historical baseline from earlier development. See [OPERATIONS.md](OPERATIONS.md) for current verification notes.
 
 # Benchmarks & Query Plans
 
