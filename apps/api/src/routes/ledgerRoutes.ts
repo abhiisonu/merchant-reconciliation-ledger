@@ -36,13 +36,12 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
   app.get("/api/v1/dashboard", async (req, reply) => {
     try {
       const m = member(req);
+      const summaryOnly = (req.query as { summary?: string } | undefined)?.summary === "1";
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login, traceId: req.id },
         { write: false },
         async (client) => {
-          const trialBalance = await getTrialBalance(client);
-          const integrity = await verifyIntegrity(client);
           const statsRes = await client.query<{
             evidence_count: string;
             pending_proposals: string;
@@ -61,6 +60,11 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
                (SELECT count(*)::text FROM settlements WHERE status = 'settled') AS settlement_count,
                (SELECT count(*)::text FROM background_jobs WHERE status IN ('queued','running')) AS queued_jobs`,
           );
+          if (summaryOnly) {
+            return { stats: statsRes.rows[0] };
+          }
+          const trialBalance = await getTrialBalance(client);
+          const integrity = await verifyIntegrity(client);
           const recentRuns = await client.query<{
             id: string;
             proposals_created: number;

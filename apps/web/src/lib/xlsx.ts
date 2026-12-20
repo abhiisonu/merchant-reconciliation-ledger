@@ -19,20 +19,18 @@ export function decodeTextWithFallback(bytes: ArrayBuffer): string {
 }
 
 function unescapeXml(value: string): string {
-  return value
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+  const named: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+  return value.replace(/&#x([0-9a-f]+);|&#(\d+);|&(lt|gt|quot|apos|amp);/gi, (m, hex, dec, name) => {
+    if (hex) {
       const cp = Number.parseInt(hex, 16);
-      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _m;
-    })
-    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
+    if (dec) {
       const cp = Number.parseInt(dec, 10);
-      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _m;
-    })
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : m;
+    }
+    return named[String(name).toLowerCase()] ?? m;
+  });
 }
 
 function colIndex(ref: string): number {
@@ -177,7 +175,7 @@ function parseDateStyleIds(xml: string): Set<number> {
     const stripped = decoded
       .replace(/\\./g, "")
       .replace(/"[^"]*"/g, "")
-      .replace(/\[[^\]]*\]/g, (tok) => (/^\[h+\]$/i.test(tok) ? "" : ""));
+      .replace(/\[[^\]]*\]/g, "");
     if (/[ymd]/i.test(stripped) && !/\[h+\]|elapsed/i.test(decoded)) {
       dateFmtIds.add(id);
     }

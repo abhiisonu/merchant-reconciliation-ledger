@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { runReconciliation, verifyIntegrity } from "@rupeetrace/application";
@@ -103,6 +103,11 @@ async function upsertHeartbeat(): Promise<void> {
       outboxRelayedTotal.toString(),
     ],
   );
+  try {
+    writeFileSync("/tmp/worker-heartbeat", String(Date.now()));
+  } catch {
+    // Non-fatal on platforms without /tmp (e.g., native Windows dev runs).
+  }
 }
 
 async function relayOutboxBatch(batchSize = 25): Promise<number> {
@@ -289,16 +294,27 @@ async function processJob(job: ClaimedJob): Promise<void> {
   } catch (err) {
     failedTotal += 1n;
     // Job errors are visible to workspace members. Parser diagnostics may quote source text.
-    const message = isOcr
-      ? (ocrStatus ? `OCR service responded ${ocrStatus}` : "Document recognition failed")
-      : err instanceof Error ? err.message : String(err);
-    const deadLetter = ocrStatus !== 429 && job.attempts >= job.max_attempts;
-    // Give the service a full PDF processing window before retrying a busy response.
-    const backoffSeconds = ocrStatus === 429 ? 40 : Math.min(300, Math.pow(2, job.attempts));
+    const abortedOnShutdown = isOcr && shutdownController.signal.aborted;
+    const isTransient429 = ocrStatus === 429;
+    const message = abortedOnShutdown
+      ? "Requeued during worker shutdown"
+      : isOcr
+        ? (ocrStatus ? `OCR service responded ${ocrStatus}` : "Document recognition failed")
+        : err instanceof Error ? err.message : String(err);
+    const deadLetter = !abortedOnShutdown && !isTransient429 && job.attempts >= job.max_attempts;
+    // Give the service a full PDF processing window before retrying a busy response,
+    // and bound free 429 retries to 1 hour from creation so zombies cannot block dedup forever.
+    const backoffSeconds = abortedOnShutdown ? 5 : isTransient429 ? 40 : Math.min(300, Math.pow(2, job.attempts));
     await pool.query(
       `UPDATE background_jobs
-       SET status = $2,
-           attempts = CASE WHEN $6 THEN GREATEST(0, attempts - 1) ELSE attempts END,
+       SET status = CASE
+             WHEN $6 AND now() - created_at >= interval '1 hour' AND attempts >= max_attempts THEN 'dead_letter'
+             ELSE $2
+           END,
+           attempts = CASE
+             WHEN $7 OR ($6 AND now() - created_at < interval '1 hour') THEN GREATEST(0, attempts - 1)
+             ELSE attempts
+           END,
            last_error = $3,
            next_run_at = now() + ($4 || ' seconds')::interval,
            locked_at = NULL,
@@ -311,7 +327,8 @@ async function processJob(job: ClaimedJob): Promise<void> {
         message.slice(0, 1000),
         String(backoffSeconds),
         job.locked_by,
-        ocrStatus === 429,
+        isTransient429,
+        abortedOnShutdown,
       ],
     );
   } finally {

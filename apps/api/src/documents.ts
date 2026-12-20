@@ -46,7 +46,7 @@ export function registerDocuments(
       const onClose = () => {
         if (!reply.raw.writableEnded) abortController.abort();
       };
-      req.raw.once("close", onClose);
+      reply.raw.once("close", onClose);
       try {
         const timeoutMs = mediaType === "application/pdf" ? 36_000 : 35_000;
         const response = await fetch(url, {
@@ -80,7 +80,7 @@ export function registerDocuments(
           message: "Document review is temporarily unavailable. Please retry.",
         });
       } finally {
-        req.raw.removeListener("close", onClose);
+        reply.raw.removeListener("close", onClose);
       }
     },
   );

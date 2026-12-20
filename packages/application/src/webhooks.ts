@@ -132,6 +132,7 @@ export async function processGatewayWebhook(
   // Allow gateway identifiers up to 120 chars (matching maxParamLength: 128) while rejecting whitespace, controls, and query delimiters.
   const isValidGatewayId = (value: string) => {
     if (value.length < 1 || value.length > 120 || /[?\s&#]/.test(value)) return false;
+    if (encodeURIComponent(value).length > 128) return false;
     for (let i = 0; i < value.length; i++) {
       const code = value.charCodeAt(i);
       if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return false;

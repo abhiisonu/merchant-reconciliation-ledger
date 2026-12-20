@@ -689,7 +689,7 @@ export function runDeterministicReconciliation(
   }
 
   // Pass 8: Many-to-One Grouped Bank Settlement (lump-sum NEFT credit for N payouts)
-  const unmatchedPayouts = rows
+  const unmatchedPayouts = uniqueRows
     .filter(
       (r) =>
         r.kind === "payout" &&
@@ -709,7 +709,7 @@ export function runDeterministicReconciliation(
   const claims = new Map<string, number>();
   const uncertain = new Set<string>();
   const searches = new Map<string, SubsetSearchResult>();
-  const candidates = rows.filter(bank =>
+  const candidates = uniqueRows.filter(bank =>
     bank.kind === "bank" && !matchedBankIds.has(bank.id) && !payoutsByExtId.has(bank.reference));
   // Never process just a prefix. Any skipped bank could compete for a payout.
   let overBudget = candidates.length * unmatchedPayouts.length > 1_000_000;
@@ -854,7 +854,7 @@ export function runDeterministicReconciliation(
 
   // Pass 9: Welford Streaming Z-Score Fee Anomaly Screening
   const feeAnomalies = detectFeeAnomalies(
-    rows
+    uniqueRows
       .filter((r) => r.kind === "payout")
       .map((r) => ({
         externalId: r.externalId,

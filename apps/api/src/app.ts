@@ -10,6 +10,16 @@ import { registerRateLimiter } from "./rateLimit.js";
 
 const LATENCY_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000] as const;
 
+const rawTrustProxy = process.env.TRUST_PROXY?.trim();
+const trustProxy: boolean | string[] | ((address: string, hop: number) => boolean) =
+  !rawTrustProxy || rawTrustProxy === "false"
+    ? false
+    : rawTrustProxy === "true"
+      ? true
+      : /^\d+$/.test(rawTrustProxy)
+        ? (_addr: string, hop: number) => hop < Number(rawTrustProxy)
+        : rawTrustProxy.split(",").map((s) => s.trim()).filter(Boolean);
+
 export function buildApp(
   pool: Pick<Pool, "query"> & { totalCount?: number; idleCount?: number },
 ) {
@@ -17,7 +27,7 @@ export function buildApp(
   const app = Fastify({
     // Gateway identifiers can be 120 characters, idempotency keys up to 128.
     routerOptions: { maxParamLength: 128 },
-    trustProxy: process.env.TRUST_PROXY === "true",
+    trustProxy,
     logger: {
       serializers: {
         req(request) {

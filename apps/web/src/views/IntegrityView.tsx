@@ -18,8 +18,8 @@ interface MerkleSnapshot {
 
 interface OperationsTelemetry {
   circuitState: "CLOSED" | "OPEN" | "HALF_OPEN";
-  txRetriesTotal: Record<string, number>;
-  txFailuresTotal: number;
+  txRetriesTotal?: Record<string, number>;
+  txFailuresTotal?: number;
   workers: {
     workerId: string;
     concurrency: number;
@@ -168,10 +168,15 @@ export default function IntegrityView({
                 </div>
                 <div style={{ fontSize: 13.5, color: "var(--text-muted)" }}>
                   Outbox — Delivered: <strong>{telemetry.data.outboxCounts.delivered}</strong> · Pending:{" "}
-                  <strong>{telemetry.data.outboxCounts.pending}</strong> · Retries:{" "}
-                  <span className="mono">
-                    {telemetry.data.txRetriesTotal["40P01"] ?? 0}/{telemetry.data.txRetriesTotal["40001"] ?? 0}
-                  </span>
+                  <strong>{telemetry.data.outboxCounts.pending}</strong>
+                  {telemetry.data.txRetriesTotal && (
+                    <>
+                      {" "}· Retries:{" "}
+                      <span className="mono">
+                        {telemetry.data.txRetriesTotal["40P01"] ?? 0}/{telemetry.data.txRetriesTotal["40001"] ?? 0}
+                      </span>
+                    </>
+                  )}
                 </div>
                 {telemetry.data.workers.map((w) => (
                   <div key={w.workerId} className="row-between" style={{ fontSize: 13 }}>

@@ -242,12 +242,12 @@ function AppShell() {
   const demo = loginOptions?.demo ?? false;
 
   const { data: dashCounts } = useQuery({
-    queryKey: ["dashboard"],
+    queryKey: ["dashboard", "summary"],
     enabled: Boolean(user),
     queryFn: ({ signal }) =>
       apiFetch<{
         stats: { pending_proposals: string; open_exceptions: string; queued_jobs: string };
-      }>("dashboard", { signal }),
+      }>("dashboard?summary=1", { signal }),
   });
 
   const notify = useCallback((msg: string, isError?: boolean) => {

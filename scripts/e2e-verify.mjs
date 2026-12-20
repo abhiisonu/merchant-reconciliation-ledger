@@ -314,6 +314,11 @@ async function main() {
   assert.equal((await req("/api/v1/me")).status, 401);
 
   // 3. Login as analyst (demo) and auditor (demo) and other-analyst (other-merchant)
+  const admin = await req("/api/v1/login", "", {
+    login: "admin",
+    password: "synthetic-demo",
+  });
+  assert.equal(admin.status, 200);
   const analyst = await req("/api/v1/login", "", {
     login: "analyst",
     password: "synthetic-demo",
@@ -406,9 +411,15 @@ async function main() {
     telemetry = await readData(telemetryPath, analyst.cookie);
   }
   assert.equal(telemetry.circuitState, "CLOSED");
+  assert.deepEqual(
+    telemetry.workers,
+    [],
+    "Non-admin telemetry must not expose global worker heartbeats",
+  );
+  const adminTelemetry = await readData(telemetryPath, admin.cookie);
   assert.ok(
-    Array.isArray(telemetry.workers) && telemetry.workers.length >= 1,
-    "Live worker heartbeat expected",
+    Array.isArray(adminTelemetry.workers) && adminTelemetry.workers.length >= 1,
+    "Live worker heartbeat expected for admin",
   );
   assert.ok(
     telemetry.outboxCounts.delivered > delivered,
