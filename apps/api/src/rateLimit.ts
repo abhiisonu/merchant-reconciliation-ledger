@@ -31,22 +31,17 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
 
   constructor(private readonly maxBuckets = 10_000) {}
 
-  private evictIfNeeded(now: number) {
-    if (this.buckets.size < this.maxBuckets) return;
-    for (const [k, b] of this.buckets.entries()) {
-      if (now - b.lastRefillMs > 120_000) {
-        this.buckets.delete(k);
-      }
-    }
-    if (this.buckets.size >= this.maxBuckets) {
+  private evictIfNeeded() {
+    while (this.buckets.size >= this.maxBuckets) {
       const oldest = this.buckets.keys().next().value;
-      if (oldest) this.buckets.delete(oldest);
+      if (oldest === undefined) break;
+      this.buckets.delete(oldest);
     }
   }
 
   async consume(key: string, rule: RateLimitRule, nowMs: number): Promise<RateLimitDecision> {
     const existing = this.buckets.get(key);
-    if (!existing) this.evictIfNeeded(nowMs);
+    if (!existing) this.evictIfNeeded();
     let tokens = rule.capacity;
     const lastRefillMs = nowMs;
 
@@ -56,6 +51,11 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
     }
 
     if (tokens < 1) {
+      // Refresh LRU position so exhausted attacker buckets cannot be evicted back to full capacity.
+      if (existing) {
+        this.buckets.delete(key);
+        this.buckets.set(key, { tokens, lastRefillMs });
+      }
       const retryAfterSec = Math.max(1, Math.ceil((1 - tokens) / rule.refillPerSec));
       return { allowed: false, remaining: 0, retryAfterSec };
     }
@@ -99,14 +99,19 @@ function encodeRespArray(args: string[]): Buffer {
   return Buffer.from(parts.join(""), "utf8");
 }
 
-function parseRespIntArray(buf: string, skipOkPrefix: boolean): [number, number, number] | null {
+const MAX_RESP_BYTES = 16_384;
+
+function parseRespIntArray(buf: string, skipOkPrefix: boolean): [number, number, number] | "error" | null {
   let payload = buf;
+  if (payload.startsWith("-")) return "error";
   if (skipOkPrefix) {
     if (!payload.startsWith("+OK\r\n")) return null;
     payload = payload.slice(5);
+    if (payload.startsWith("-")) return "error";
   }
   const idx = payload.indexOf("*3\r\n");
-  if (idx !== 0 || !payload.endsWith("\r\n")) return null;
+  if (idx !== 0) return payload.length > 0 && !"*3\r\n".startsWith(payload) ? "error" : null;
+  if (!payload.endsWith("\r\n")) return null;
   const lines = payload.split("\r\n");
   const nums: number[] = [];
   for (let i = 1; i < lines.length && nums.length < 3; i++) {
@@ -170,7 +175,17 @@ export class RedisLuaRateLimitStore implements RateLimitStore {
       });
       socket.on("data", (chunk) => {
         raw += chunk.toString("utf8");
+        if (raw.length > MAX_RESP_BYTES) {
+          socket.destroy();
+          reject(new Error("Redis rate-limit reply exceeded maximum size"));
+          return;
+        }
         const parsed = parseRespIntArray(raw, Boolean(this.password));
+        if (parsed === "error") {
+          socket.destroy();
+          reject(new Error("Redis rate-limit returned error reply"));
+          return;
+        }
         if (parsed) {
           socket.destroy();
           resolve(parsed);

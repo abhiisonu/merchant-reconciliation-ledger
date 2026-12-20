@@ -6,6 +6,7 @@ const maxBytes = 5_000_000;
 const maxPdfPages = 4;
 const maxConcurrent = 2;
 let activeRequests = 0;
+const activeChildren = new Set();
 
 function imageDimensions(bytes) {
   if (
@@ -42,8 +43,12 @@ function run(command, args, bytes, timeout, maxBuffer, encoding) {
       command,
       args,
       { timeout, maxBuffer, encoding, killSignal: "SIGKILL" },
-      (error, output) => (error ? reject(error) : resolve(output)),
+      (error, output) => {
+        activeChildren.delete(child);
+        return error ? reject(error) : resolve(output);
+      },
     );
+    activeChildren.add(child);
     child.stdin.on("error", () => {});
     child.stdin.end(bytes);
   });
@@ -70,8 +75,12 @@ function preprocessImage(bytes, mediaType, upscale = false, timeout = 6_000) {
         "png:-",
       ],
       { timeout, maxBuffer: 8_000_000, encoding: "buffer", killSignal: "SIGKILL" },
-      (error, output) => (error ? reject(error) : resolve(output)),
+      (error, output) => {
+        activeChildren.delete(child);
+        return error ? reject(error) : resolve(output);
+      },
     );
+    activeChildren.add(child);
     child.stdin.on("error", () => {});
     child.stdin.end(bytes);
   });
@@ -343,6 +352,10 @@ const server = createServer(
 ).listen(7070, "0.0.0.0");
 
 function shutdownOcr() {
+  for (const child of activeChildren) {
+    try { child.kill("SIGKILL"); } catch { /* ignore */ }
+  }
+  activeChildren.clear();
   server.close(() => {
     process.exit(0);
   });

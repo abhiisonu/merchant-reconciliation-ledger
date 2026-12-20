@@ -58,6 +58,7 @@ export function buildApp(
     { prefix: "/api/v1/documents/recognize", capacity: 8, refillPerSec: 0.25 },
     { prefix: "/api/v1/documents/recognize-async", capacity: 12, refillPerSec: 0.5 },
     { prefix: "/api/v1/invitations/redeem", capacity: 20, refillPerSec: 0.5 },
+    { prefix: "/api/v1/account-recovery/redeem", capacity: 20, refillPerSec: 0.5 },
     { prefix: "/api/v1/account-recovery", capacity: 20, refillPerSec: 0.5 },
     { prefix: "/api/v1/identity/mfa", capacity: 12, refillPerSec: 0.25 },
     { prefix: "/api/v1/identity/password", capacity: 8, refillPerSec: 0.25 },

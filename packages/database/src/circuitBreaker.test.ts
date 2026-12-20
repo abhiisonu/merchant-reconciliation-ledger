@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CircuitBreaker, CircuitOpenError } from "./circuitBreaker.js";
+import { CircuitBreaker, CircuitOpenError, countCompleteRespFrames } from "./circuitBreaker.js";
 
 describe("CircuitBreaker", () => {
   it("transitions CLOSED -> OPEN -> HALF_OPEN -> CLOSED and ignores non-infra errors", async () => {
@@ -129,5 +129,13 @@ describe("CircuitBreaker", () => {
     finish();
     await expect(older).resolves.toBe("ok");
     expect(breaker.getState()).toBe("OPEN");
+  });
+
+  it("rejects malformed negative and non-integer RESP2 bulk lengths without looping", () => {
+    expect(countCompleteRespFrames(Buffer.from("$-4\r\n"))).toBe(-2);
+    expect(countCompleteRespFrames(Buffer.from("$-5\r\n"))).toBe(-2);
+    expect(countCompleteRespFrames(Buffer.from("$1.5\r\nabc\r\n"))).toBe(-2);
+    expect(countCompleteRespFrames(Buffer.from("$-1\r\n"))).toBe(1);
+    expect(countCompleteRespFrames(Buffer.from("+OK\r\n$1\r\n1\r\n"))).toBe(2);
   });
 });

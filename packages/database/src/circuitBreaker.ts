@@ -24,7 +24,9 @@ function encodeResp(args: string[]): Buffer {
   return Buffer.from(parts.join(""), "utf8");
 }
 
-function countCompleteRespFrames(buf: Buffer): number {
+const MAX_RESP_BYTES = 16_384;
+
+export function countCompleteRespFrames(buf: Buffer): number {
   let pos = 0;
   let frames = 0;
   while (pos < buf.length) {
@@ -39,8 +41,10 @@ function countCompleteRespFrames(buf: Buffer): number {
     }
     if (prefix === 36) {
       // '$'
-      const len = Number(buf.subarray(pos + 1, crlf).toString("ascii"));
-      if (!Number.isFinite(len)) return -1;
+      const lenStr = buf.subarray(pos + 1, crlf).toString("ascii");
+      if (!/^-?(0|[1-9]\d*)$/.test(lenStr)) return -2;
+      const len = Number(lenStr);
+      if (!Number.isSafeInteger(len) || len < -1) return -2;
       if (len === -1) {
         pos = crlf + 2;
         frames++;
@@ -52,7 +56,7 @@ function countCompleteRespFrames(buf: Buffer): number {
       frames++;
       continue;
     }
-    return -1;
+    return -2;
   }
   return frames;
 }
@@ -85,6 +89,7 @@ export class RedisCircuitCoordinator implements CircuitBreakerCoordinator {
       const socket = createConnection({ host: this.host, port: this.port });
       socket.setTimeout(250);
       const chunks: Buffer[] = [];
+      let totalBytes = 0;
       socket.on("connect", () => {
         const cmds: Buffer[] = [];
         if (this.password) cmds.push(encodeResp(["AUTH", this.password]));
@@ -92,9 +97,22 @@ export class RedisCircuitCoordinator implements CircuitBreakerCoordinator {
         socket.write(Buffer.concat(cmds));
       });
       socket.on("data", (chunk) => {
-        chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+        const part = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+        totalBytes += part.length;
+        if (totalBytes > MAX_RESP_BYTES) {
+          socket.destroy();
+          reject(new Error("Redis response exceeded maximum size"));
+          return;
+        }
+        chunks.push(part);
         const buf = Buffer.concat(chunks);
-        if (countCompleteRespFrames(buf) >= expectedFrames) {
+        const frames = countCompleteRespFrames(buf);
+        if (frames === -2) {
+          socket.destroy();
+          reject(new Error("Malformed Redis RESP2 frame"));
+          return;
+        }
+        if (frames >= expectedFrames) {
           socket.destroy();
           resolve(buf.toString("utf8"));
         }
