@@ -45,6 +45,9 @@ async function pruneExpiredState(): Promise<void> {
   await pool.query(
     `DELETE FROM auth_lockouts WHERE last_failed_at < now() - interval '24 hours'`,
   );
+  await pool.query(
+    `DELETE FROM worker_heartbeats WHERE last_heartbeat_at < now() - interval '1 day'`,
+  );
 }
 
 interface ClaimedJob {
@@ -69,7 +72,12 @@ async function recoverStaleLocks(): Promise<number> {
   );
   const res = await pool.query(
     `UPDATE background_jobs
-     SET status = 'queued', locked_at = NULL, locked_by = NULL, updated_at = now()
+     SET status = 'queued',
+         last_error = COALESCE(last_error, 'Requeued after stale worker lock expired'),
+         next_run_at = now() + interval '5 seconds',
+         locked_at = NULL,
+         locked_by = NULL,
+         updated_at = now()
      WHERE status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts < max_attempts`,
   );
   return (dead.rowCount ?? 0) + (res.rowCount ?? 0);
@@ -239,7 +247,10 @@ async function processJob(job: ClaimedJob): Promise<void> {
         method: "POST",
         headers: { "Content-Type": row.media_type, "x-ocr-lang": lang },
         body: Uint8Array.from(row.content),
-        signal: AbortSignal.timeout(row.media_type === "application/pdf" ? 36_000 : 35_000),
+        signal: AbortSignal.any([
+          shutdownController.signal,
+          AbortSignal.timeout(row.media_type === "application/pdf" ? 36_000 : 35_000),
+        ]),
         redirect: "error",
       });
       if (res.status !== 200) {
@@ -258,7 +269,7 @@ async function processJob(job: ClaimedJob): Promise<void> {
           actor: `worker:${workerId}`,
           traceId: typeof job.payload?.traceId === "string" ? job.payload.traceId : "",
         },
-        { write: true, maxRetries: 3 },
+        { write: true, maxRetries: 3, statementTimeoutMs: 30_000 },
         async (client) => {
           if (job.job_type === "reconciliation.run") {
             // Existing and import-triggered jobs omit the tolerance.
@@ -281,12 +292,13 @@ async function processJob(job: ClaimedJob): Promise<void> {
     const message = isOcr
       ? (ocrStatus ? `OCR service responded ${ocrStatus}` : "Document recognition failed")
       : err instanceof Error ? err.message : String(err);
-    const deadLetter = job.attempts >= job.max_attempts;
+    const deadLetter = ocrStatus !== 429 && job.attempts >= job.max_attempts;
     // Give the service a full PDF processing window before retrying a busy response.
     const backoffSeconds = ocrStatus === 429 ? 40 : Math.min(300, Math.pow(2, job.attempts));
     await pool.query(
       `UPDATE background_jobs
        SET status = $2,
+           attempts = CASE WHEN $6 THEN GREATEST(0, attempts - 1) ELSE attempts END,
            last_error = $3,
            next_run_at = now() + ($4 || ' seconds')::interval,
            locked_at = NULL,
@@ -299,6 +311,7 @@ async function processJob(job: ClaimedJob): Promise<void> {
         message.slice(0, 1000),
         String(backoffSeconds),
         job.locked_by,
+        ocrStatus === 429,
       ],
     );
   } finally {
@@ -308,13 +321,20 @@ async function processJob(job: ClaimedJob): Promise<void> {
 }
 
 let running = true;
+const shutdownController = new AbortController();
 const activeJobs = new Set<Promise<void>>();
 let wakeSleep: (() => void) | null = null;
+let sleepTimer: ReturnType<typeof setTimeout> | null = null;
 let mainPromise: Promise<void> | null = null;
 
 async function shutdown() {
   if (!running) return;
   running = false;
+  shutdownController.abort();
+  if (sleepTimer) {
+    clearTimeout(sleepTimer);
+    sleepTimer = null;
+  }
   wakeSleep?.();
   if (mainPromise) {
     await Promise.race([mainPromise, new Promise((r) => setTimeout(r, 15_000).unref())]);
@@ -381,10 +401,12 @@ async function main() {
     if (!running) break;
     await new Promise<void>((r) => {
       wakeSleep = r;
-      setTimeout(() => {
+      sleepTimer = setTimeout(() => {
+        sleepTimer = null;
         wakeSleep = null;
         r();
       }, env.WORKER_POLL_MS);
+      sleepTimer.unref?.();
     });
   }
 }

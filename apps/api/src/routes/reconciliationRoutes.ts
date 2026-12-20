@@ -334,6 +334,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
   app.get("/api/v1/operations/telemetry", async (req, reply) => {
     try {
       const m = member(req);
+      const isAdmin = m.role === "admin";
       const [outboxData, workersRes] = await Promise.all([
         withTransaction(
           pool,
@@ -341,37 +342,46 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
           { write: false },
           listOutboxSummary,
         ),
-        pool.query<{
-          worker_id: string;
-          concurrency: number;
-          processed_total: string;
-          failed_total: string;
-          outbox_relayed_total: string;
-          started_at: Date;
-          last_heartbeat_at: Date;
-        }>(
-          `SELECT worker_id, concurrency, processed_total::text, failed_total::text,
-                  outbox_relayed_total::text, started_at, last_heartbeat_at
-           FROM worker_heartbeats
-           ORDER BY last_heartbeat_at DESC
-           LIMIT 20`,
-        ),
+        isAdmin
+          ? getOrCreatePoolBreaker(pool).execute(() =>
+              pool.query<{
+                worker_id: string;
+                concurrency: number;
+                processed_total: string;
+                failed_total: string;
+                outbox_relayed_total: string;
+                started_at: Date;
+                last_heartbeat_at: Date;
+              }>(
+                `SELECT worker_id, concurrency, processed_total::text, failed_total::text,
+                        outbox_relayed_total::text, started_at, last_heartbeat_at
+                 FROM worker_heartbeats
+                 WHERE last_heartbeat_at >= now() - interval '1 day'
+                 ORDER BY last_heartbeat_at DESC
+                 LIMIT 20`,
+              ),
+            )
+          : Promise.resolve(null),
       ]);
 
       const txSnap = getTxMetricsSnapshot();
       return {
         circuitState: getOrCreatePoolBreaker(pool).getState(),
-        txRetriesTotal: txSnap.txRetriesTotal,
-        txFailuresTotal: txSnap.txFailuresTotal,
-        workers: workersRes.rows.map((w) => ({
-          workerId: w.worker_id,
-          concurrency: w.concurrency,
-          processedTotal: w.processed_total,
-          failedTotal: w.failed_total,
-          outboxRelayedTotal: w.outbox_relayed_total,
-          startedAt: w.started_at.toISOString(),
-          lastHeartbeatAt: w.last_heartbeat_at.toISOString(),
-        })),
+        ...(isAdmin
+          ? {
+              txRetriesTotal: txSnap.txRetriesTotal,
+              txFailuresTotal: txSnap.txFailuresTotal,
+              workers: (workersRes?.rows ?? []).map((w) => ({
+                workerId: w.worker_id,
+                concurrency: w.concurrency,
+                processedTotal: w.processed_total,
+                failedTotal: w.failed_total,
+                outboxRelayedTotal: w.outbox_relayed_total,
+                startedAt: w.started_at.toISOString(),
+                lastHeartbeatAt: w.last_heartbeat_at.toISOString(),
+              })),
+            }
+          : { workers: [] }),
         ...outboxData,
       };
     } catch (err) {

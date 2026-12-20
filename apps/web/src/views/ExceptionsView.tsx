@@ -148,7 +148,9 @@ export default function ExceptionsView({
                   Resolve
                 </button>
               ) : r.kind !== "bank" && (
-                <span className="badge badge-success">{r.status}</span>
+                <span className={`badge ${r.status === "resolved" ? "badge-success" : "badge-neutral"}`}>
+                  {r.status}
+                </span>
               )}
               </div>
             ),

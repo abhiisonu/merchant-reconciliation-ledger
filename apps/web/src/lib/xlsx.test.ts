@@ -140,3 +140,29 @@ it("uses the first visible sheet in workbook order", async () => {
   ]);
   await expect(xlsxToCsv(zip)).resolves.toBe("3");
 });
+
+it("keeps accounting formats with color brackets or quoted labels numeric and decodes numeric entities", async () => {
+  const styles =
+    '<styleSheet><numFmts count="2">' +
+    '<numFmt numFmtId="164" formatCode="&#8377;#,##0.00;[Red]-&#8377;#,##0.00"/>' +
+    '<numFmt formatCode=\'0.00 "USD"\' numFmtId="165"/>' +
+    '</numFmts><cellXfs count="3">' +
+    '<xf numFmtId="0"/>' +
+    '<xf numFmtId="164"/>' +
+    '<xf numFmtId="165"/>' +
+    '</cellXfs></styleSheet>';
+  const zip = buildMinimalZip([
+    { name: "xl/styles.xml", data: Buffer.from(styles) },
+    {
+      name: "xl/sharedStrings.xml",
+      data: Buffer.from('<sst><si><t>&#8377;ok</t><rPh><t>PHONETIC</t></rPh></si></sst>'),
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      data: Buffer.from(
+        '<worksheet><row><c s="1"><v>1000</v></c><c s="2"><v xml:space="preserve">250</v></c><c t="s"><v>0</v></c></row></worksheet>',
+      ),
+    },
+  ]);
+  await expect(xlsxToCsv(zip)).resolves.toBe("1000,250,₹ok");
+});

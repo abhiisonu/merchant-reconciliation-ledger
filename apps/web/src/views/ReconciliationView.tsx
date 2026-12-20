@@ -104,9 +104,9 @@ export default function ReconciliationView({
   });
 
   const formatStoryText = (text: string) =>
-    text.replace(/\b(\d+)p\b/g, (_m, p) => {
+    text.replace(/(\(\s*|Allocate\s+)(\d+)p(?=\s*\)|\s|,|\.(?:\s|$)|$)/g, (_m, lead: string, p: string) => {
       try {
-        return formatInr(p);
+        return `${lead}${formatInr(p)}`;
       } catch {
         return _m;
       }
@@ -131,6 +131,7 @@ export default function ReconciliationView({
       apiFetch("reconciliation/run", { body: { tolerancePaise: tolerance } }),
     onSuccess: () => {
       setFlowResult(null);
+      preview.reset();
       void invalidateKeys(qc, ["proposals", "exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
       onNotify("Reconciliation pass completed");
     },
@@ -171,7 +172,6 @@ export default function ReconciliationView({
       onNotify(`Proposal ${vars.key} ${vars.outcome}`);
     },
     onError: (e: Error) => {
-      setDecision(null);
       void qc.invalidateQueries({ queryKey: ["proposals"] });
       onNotify(e.message, true);
     },
@@ -189,11 +189,15 @@ export default function ReconciliationView({
           ...proposals.map((p) => `${p.runId}:${p.key}`).sort(),
         ),
       }),
-    onSuccess: ({ approved }) => onNotify(`Approved and posted ${approved} exact proposals`),
+    onSuccess: ({ approved }) => {
+      setBatch([]);
+      onNotify(`Approved and posted ${approved} exact proposals`);
+    },
     onError: (e: Error) => onNotify(e.message, true),
     onSettled: refreshDecisions,
   });
   const bulkBusy = approveExact.isPending;
+  const anyBusy = review.isPending || bulkBusy || runNow.isPending || runAsync.isPending || preview.isPending;
 
   return (
     <>
@@ -287,7 +291,7 @@ export default function ReconciliationView({
               {exactPending.length > 1 && (
                 <button
                   className="btn"
-                  disabled={bulkBusy || review.isPending || runNow.isPending || preview.isPending || !!error}
+                  disabled={anyBusy || !!error}
                   onClick={() => setBatch(exactPending.slice(0, MAX_EXACT_APPROVALS))}
                 >
                   <Check size={14} /> {bulkBusy ? "Posting…" : `Approve Exact (${Math.min(exactPending.length, MAX_EXACT_APPROVALS)})`}
@@ -295,14 +299,14 @@ export default function ReconciliationView({
               )}
               <button
                 className="btn"
-                disabled={!validTolerance || runAsync.isPending || bulkBusy}
+                disabled={!validTolerance || anyBusy}
                 onClick={() => runAsync.mutate(tolerancePaise)}
               >
                 <Clock size={14} /> Run in background
               </button>
               <button
                 className="btn btn-accent"
-                disabled={!validTolerance || runNow.isPending || bulkBusy || preview.isPending}
+                disabled={!validTolerance || anyBusy}
                 onClick={() => runNow.mutate(tolerancePaise)}
               >
                 <Play size={14} /> Run now
@@ -332,11 +336,8 @@ export default function ReconciliationView({
             {!readOnly && (
               <button
                 className="btn btn-primary"
-                disabled={runNow.isPending || bulkBusy || review.isPending}
-                onClick={() => {
-                  runNow.mutate(preview.data.tolerancePaise);
-                  preview.reset();
-                }}
+                disabled={anyBusy}
+                onClick={() => runNow.mutate(preview.data.tolerancePaise)}
               >
                 <Play size={14} /> Run &amp; save
               </button>
@@ -375,14 +376,11 @@ export default function ReconciliationView({
           <strong className="mono">{formatInr(batch.reduce((sum, p) => sum + proposalDebit(p), 0n).toString())}</strong>
         </div>
         <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 20 }}>
-          <button className="btn" onClick={() => setBatch([])}>Cancel</button>
+          <button className="btn" disabled={bulkBusy} onClick={() => setBatch([])}>Cancel</button>
           <button
             className="btn btn-primary"
-            disabled={bulkBusy}
-            onClick={() => {
-              approveExact.mutate(batch);
-              setBatch([]);
-            }}
+            disabled={anyBusy}
+            onClick={() => approveExact.mutate(batch)}
           >
             Approve &amp; post {batch.length} journals
           </button>
@@ -542,7 +540,7 @@ export default function ReconciliationView({
                             className="icon-action approve"
                             title={journalTotals(p.legs).balanced ? "Review approval" : "Review journal imbalance"}
                             aria-label={`Approve ${p.key}`}
-                            disabled={review.isPending || bulkBusy || !journalTotals(p.legs).balanced}
+                            disabled={anyBusy || !journalTotals(p.legs).balanced}
                             onClick={(e) => {
                               e.stopPropagation();
                               setDecision({proposal: p, outcome: "approved"});
@@ -555,7 +553,7 @@ export default function ReconciliationView({
                             className="icon-action reject"
                             title="Review rejection"
                             aria-label={`Reject ${p.key}`}
-                            disabled={review.isPending || bulkBusy}
+                            disabled={anyBusy}
                             onClick={(e) => {
                               e.stopPropagation();
                               setDecision({proposal: p, outcome: "rejected"});

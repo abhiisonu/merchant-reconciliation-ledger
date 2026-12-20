@@ -72,8 +72,10 @@ function preprocessImage(bytes, mediaType, upscale = false, timeout = 6_000, sig
     const child = execFile(
       "convert",
       [
-        "-limit", "memory", "128MiB",
-        "-limit", "map", "256MiB",
+        "-limit", "memory", "64MiB",
+        "-limit", "map", "64MiB",
+        "-limit", "disk", "16MiB",
+        "-limit", "area", "16MP",
         "-limit", "thread", "1",
         "-limit", "time", "5",
         inputFmt,
@@ -275,7 +277,10 @@ const server = createServer(
       return respond(429, {
         message: "Document processing is busy. Try again shortly.",
       });
-    const size = Number(req.headers["content-length"]);
+    const contentLenHeader = req.headers["content-length"];
+    if (contentLenHeader === undefined)
+      return respond(411, { message: "Content-Length header is required." });
+    const size = Number(contentLenHeader);
     if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes)
       return respond(413, { message: "Choose a document up to 5 MB." });
     const pdf = contentType === "application/pdf";
@@ -391,6 +396,7 @@ function shutdownOcr() {
     try { child.kill("SIGKILL"); } catch { /* ignore */ }
   }
   activeChildren.clear();
+  server.closeIdleConnections?.();
   server.close(() => {
     process.exit(0);
   });

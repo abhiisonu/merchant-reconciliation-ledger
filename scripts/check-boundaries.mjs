@@ -42,7 +42,7 @@ async function main() {
           violations.push(`${file.replace(ROOT + "\\", "").replace(ROOT + "/", "")} imports forbidden package ${pkg}`);
         }
       }
-      if (relDir === "packages/domain/src" && /\bfrom\s+["'](pg|fastify|node:http)["']/.test(content)) {
+      if (relDir === "packages/domain/src" && /\bfrom\s+["'](pg|fastify|node:http|node:fs|node:child_process|node:net)["']/.test(content)) {
         violations.push(`${file} imports infrastructure dependency inside pure domain layer`);
       }
     }

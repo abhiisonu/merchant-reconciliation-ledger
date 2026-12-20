@@ -218,7 +218,7 @@ export function canonicalCsv(source: string, requested?: Mapping) {
   }
   if (new Set(fields.map((field) => map[field])).size !== fields.length)
     throw new Error("Choose a different source column for each field.");
-  const lines = "records" in schema ? [] : source.replace(/(?:\r?\n)$/, "").split(/\r?\n/, 5002);
+  const lines = "records" in schema ? [] : source.replace(/(?:\r?\n)+$/, "").split(/\r?\n/, 5002);
   const rowCount = "records" in schema ? schema.records.length : lines.length - 1;
   if (rowCount < 1 || rowCount > 5000) throw new Error("Use 1 to 5,000 data rows.");
   const output = [header];

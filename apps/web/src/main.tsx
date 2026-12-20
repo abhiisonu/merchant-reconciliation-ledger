@@ -122,6 +122,7 @@ function AppShell() {
     applyUiAttributes(loadPreferences()),
   );
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -272,6 +273,10 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
+    if (!toast) {
+      setToastHost(document.body);
+      return;
+    }
     const syncHost = () => {
       setToastHost(document.querySelector("dialog[open]") || document.body);
     };
@@ -291,20 +296,29 @@ function AppShell() {
     updatePrefs({ theme: nextTheme(effectiveTheme) });
   }, [effectiveTheme, updatePrefs]);
 
-  useEffect(() => {
-    const ctrl = new AbortController();
-    apiFetch<SessionUser>("me", { signal: ctrl.signal })
+  const loadSession = useCallback((signal?: AbortSignal) => {
+    setSessionError(null);
+    apiFetch<SessionUser>("me", { signal })
       .then((u) => {
-        if (ctrl.signal.aborted) return;
+        if (signal?.aborted) return;
         setWriteIdentity(u);
         setUser(u);
       })
       .catch((err) => {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setUser(null);
+        if (err instanceof ApiError && err.status === 401) {
+          setUser(null);
+          return;
+        }
+        setSessionError(err instanceof Error ? err.message : "Could not reach workspace API.");
       });
-    return () => ctrl.abort();
   }, []);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    loadSession(ctrl.signal);
+    return () => ctrl.abort();
+  }, [loadSession]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -378,6 +392,17 @@ function AppShell() {
   );
 
   if (user === undefined) {
+    if (sessionError) {
+      return (
+        <div className="login-shell">
+          <div className="card" role="alert" style={{ width: "min(380px, 92vw)", textAlign: "center" }}>
+            <h2 style={{ marginTop: 0, fontSize: 18 }}>Workspace unavailable</h2>
+            <p className="page-sub" style={{ marginBottom: 16 }}>{sessionError}</p>
+            <button className="btn btn-primary" onClick={() => loadSession()}>Retry connection</button>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="login-shell">
         <div className="card" style={{ width: 280, textAlign: "center" }}>

@@ -8,6 +8,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { apiFetch, formatInr as money } from "../lib/api.js";
+import { invalidateKeys } from "../lib/queryKeys.js";
 import { difference } from "../lib/statement.js";
 import { Modal } from "./Modal.js";
 import "./credits.css";
@@ -106,7 +107,11 @@ export function CreditTrace({
         body: { payout: choice, reason: note },
       }),
     onSuccess: async () => {
-      await qc.invalidateQueries();
+      await invalidateKeys(qc, [
+        "credit", "credits", "dashboard", "trial-balance", "journals", "ledger",
+        "exceptions", "proposals", "settlements", "accounts", "audit-events",
+        "audit-merkle-summary", "integrity",
+      ]);
     },
     onError: () => {
       setConfirm(false);

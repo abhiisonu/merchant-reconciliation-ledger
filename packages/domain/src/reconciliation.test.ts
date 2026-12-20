@@ -180,7 +180,7 @@ describe("runDeterministicReconciliation", () => {
     const batchRes = runDeterministicReconciliation(rows, decided);
     const batchProp = batchRes.proposals.find((p) => p.ruleId === "RX-SETTLE-BATCH-SUBSET");
     expect(batchProp).toBeDefined();
-    expect(batchProp?.evidence).toEqual(["bank/NEFT-BATCH-1", "payout/SET-A", "payout/SET-B"]);
+    expect(batchProp?.evidence).toEqual(["bank/NEFT-BATCH-1", "payout/SET-A", "payout/SET-B", "payment/PAY-A", "payment/PAY-B"]);
 
     const alternate = [
       ...rows,
@@ -263,4 +263,16 @@ it("withholds every grouped claim when the global search budget is exhausted", (
   const result = runDeterministicReconciliation(rows, new Map());
   expect(result.exceptions.filter(e => e.reason === "Payout subset search limit exceeded")).toHaveLength(1001);
   expect(result.proposals.some(p => p.key.startsWith("settle-batch/"))).toBe(false);
+});
+
+it("skips case-variant duplicate_external_id rows so totals and proposals are not doubled", () => {
+  const rows: EvidenceRecord[] = [
+    { id: "i1", kind: "invoice", externalId: "INV-1", reference: "ORD-1", businessDate: "2026-12-01", amountPaise: "10000", feePaise: "0" },
+    { id: "p1", kind: "payment", externalId: "PAY-1", reference: "ORD-1", businessDate: "2026-12-01", amountPaise: "10000", feePaise: "0" },
+    { id: "p2", kind: "payment", externalId: "pay-1", reference: "ORD-1", businessDate: "2026-12-01", amountPaise: "10000", feePaise: "0" },
+  ];
+  const res = runDeterministicReconciliation(rows, new Map([["book/i1", "approved"], ["book/p1", "approved"]]));
+  expect(res.exceptions.filter((e) => e.category === "duplicate_external_id")).toHaveLength(1);
+  expect(res.proposals.filter((p) => p.key === "book/p2")).toHaveLength(0);
+  expect(res.proposals.map((p) => p.key)).toEqual(["allocate/p1"]);
 });

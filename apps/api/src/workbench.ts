@@ -32,7 +32,8 @@ async function snapshot(db: PoolClient) {
     }>(
       `SELECT key, outcome, detail, actor, created_at
        FROM decisions
-       ORDER BY created_at DESC, key`,
+       ORDER BY created_at DESC, key
+       LIMIT 200`,
     )
   ).rows;
 

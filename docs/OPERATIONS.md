@@ -26,7 +26,7 @@ Run from the repository root in PowerShell. Use a new target database for every 
 docker compose exec -T db psql -U rupeetrace -d rupeetrace_drill -c "SELECT count(*), sum(amount) FROM postings"
 ```
 
-The restore script refuses an existing target. The application stays connected to the original database. A local recovery drill compared 13 migrations and 28 public tables, with matching ordered checksums of 132 postings and 135 audit events in the two databases.
+The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 35 migrations through `034_hardening_and_indexes.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
 
 ## Performance
 
@@ -36,7 +36,7 @@ Run `k6 run tests/load/rupeetrace.k6.js` against the local demo. Run `node scrip
 
 ## Optional document processing
 
-Use the Compose overlay described in the README. The OCR service binds only to an internal container network and runs as an unprivileged user with a read-only filesystem and no database credentials. The browser submits up to eight files serially. The service accepts one file at a time, up to 5 MB. PNG and JPEG inputs are limited to 5,000 pixels per side and 12 megapixels, with a 12-second recognition limit. PDFs are limited to four pages and a 32-second processing budget. Each PDF page is rasterized locally before recognition and returned with its preview. Reloading the application clears the in-memory previews and any uncommitted corrections.
+Use the Compose overlay (`-f compose.yaml -f compose.ocr.yaml`) described in the README. The OCR service binds only to an internal container network and runs as an unprivileged user with a read-only filesystem, locked-down ImageMagick `policy.xml`, 512 MB memory limit, and no database credentials. The browser submits up to eight files serially. The service accepts up to two concurrent requests, up to 5 MB each. PNG and JPEG inputs are limited to 5,000 pixels per side and 12 megapixels, with a 12-second recognition limit. PDFs are limited to four pages and a 32-second processing budget. Each PDF page is rasterized locally before recognition and returned with its preview. Reloading the application clears the in-memory previews and any uncommitted corrections.
 
 To verify the OCR flow against the optional stack, run `pnpm exec playwright test tests/documents.spec.mjs --workers=1`. The fixtures cover clean and lower-contrast invoice images, an empty image, a PDF with a text page and a scanned page, a damaged PDF, and a PDF over the page limit. The suite checks source regions, per-file results, exact INR conversion, and the multi-row import preview. These synthetic fixtures measure workflow behavior. Real-document accuracy requires a representative corpus.
 

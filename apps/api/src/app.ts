@@ -68,6 +68,8 @@ export function buildApp(
     { prefix: "/api/v1/imports", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run-async", capacity: 30, refillPerSec: 2 },
+    { prefix: "/api/v1/audit/merkle/checkpoint", capacity: 6, refillPerSec: 0.1 },
+    { prefix: "/api/v1/audit/merkle", capacity: 12, refillPerSec: 0.5 },
   ]);
 
   let requestsTotal = 0;
@@ -95,9 +97,14 @@ export function buildApp(
     }
 
     if (reply.statusCode >= 500) errorsTotal++;
-    reply.header("x-request-id", req.id);
-    if (typeof req.headers.traceparent === "string") {
-      reply.header("traceparent", req.headers.traceparent);
+    const safeReqId = /^[A-Za-z0-9._-]{1,64}$/.test(String(req.id)) ? String(req.id) : "invalid";
+    reply.header("x-request-id", safeReqId);
+    const traceparent = req.headers.traceparent;
+    if (
+      typeof traceparent === "string" &&
+      /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/.test(traceparent)
+    ) {
+      reply.header("traceparent", traceparent);
     }
     reply.header("x-content-type-options", "nosniff");
     reply.header("x-frame-options", "DENY");

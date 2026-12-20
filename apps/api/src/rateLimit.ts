@@ -95,19 +95,29 @@ function parseRespIntArray(buf: string, skipOkPrefix: boolean): [number, number,
   let payload = buf;
   if (payload.startsWith("-")) return "error";
   if (skipOkPrefix) {
-    if (!payload.startsWith("+OK\r\n")) return null;
+    if (!payload.startsWith("+OK\r\n")) {
+      return payload.length >= 5 || !"+OK\r\n".startsWith(payload) ? "error" : null;
+    }
     payload = payload.slice(5);
     if (payload.startsWith("-")) return "error";
   }
-  const idx = payload.indexOf("*3\r\n");
-  if (idx !== 0) return payload.length > 0 && !"*3\r\n".startsWith(payload) ? "error" : null;
-  if (!payload.endsWith("\r\n")) return null;
-  const lines = payload.split("\r\n");
-  const nums: number[] = [];
-  for (let i = 1; i < lines.length && nums.length < 3; i++) {
-    if (lines[i]?.startsWith(":")) nums.push(Number(lines[i]!.slice(1)));
+  if (!payload.startsWith("*3\r\n")) {
+    return payload.length > 0 && !"*3\r\n".startsWith(payload) ? "error" : null;
   }
-  return nums.length === 3 ? [nums[0]!, nums[1]!, nums[2]!] : null;
+  if (!payload.endsWith("\r\n")) return null;
+  const parts = payload.slice(4, -2).split("\r\n");
+  if (parts.length < 3) return null;
+  if (parts.length > 3) return "error";
+  const nums: number[] = [];
+  for (const part of parts) {
+    if (!part.startsWith(":")) return "error";
+    const numStr = part.slice(1);
+    if (!/^(?:0|-?[1-9]\d*)$/.test(numStr)) return "error";
+    const n = Number(numStr);
+    if (!Number.isSafeInteger(n)) return "error";
+    nums.push(n);
+  }
+  return [nums[0]!, nums[1]!, nums[2]!];
 }
 
 /**

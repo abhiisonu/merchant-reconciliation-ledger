@@ -42,7 +42,7 @@ export function countCompleteRespFrames(buf: Buffer): number {
     if (prefix === 36) {
       // '$'
       const lenStr = buf.subarray(pos + 1, crlf).toString("ascii");
-      if (!/^-?(0|[1-9]\d*)$/.test(lenStr)) return -2;
+      if (!/^(?:-1|0|[1-9]\d*)$/.test(lenStr)) return -2;
       const len = Number(lenStr);
       if (!Number.isSafeInteger(len) || len < -1) return -2;
       if (len === -1) {
@@ -52,6 +52,7 @@ export function countCompleteRespFrames(buf: Buffer): number {
       }
       const end = crlf + 2 + len + 2;
       if (buf.length < end) return -1;
+      if (buf[end - 2] !== 13 || buf[end - 1] !== 10) return -2;
       pos = end;
       frames++;
       continue;
@@ -132,7 +133,9 @@ export class RedisCircuitCoordinator implements CircuitBreakerCoordinator {
   async isRemoteOpen(): Promise<boolean> {
     try {
       const reply = await this.exec(["GET", this.key]);
-      return reply.includes("$1\r\n1\r\n");
+      const payload = this.password ? reply.slice(reply.indexOf("\r\n") + 2) : reply;
+      if (this.password && !reply.startsWith("+OK\r\n")) return false;
+      return payload === "$1\r\n1\r\n";
     } catch {
       return false;
     }

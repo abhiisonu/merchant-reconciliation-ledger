@@ -134,7 +134,9 @@ describe("CircuitBreaker", () => {
   it("rejects malformed negative and non-integer RESP2 bulk lengths without looping", () => {
     expect(countCompleteRespFrames(Buffer.from("$-4\r\n"))).toBe(-2);
     expect(countCompleteRespFrames(Buffer.from("$-5\r\n"))).toBe(-2);
+    expect(countCompleteRespFrames(Buffer.from("$-0\r\n"))).toBe(-2);
     expect(countCompleteRespFrames(Buffer.from("$1.5\r\nabc\r\n"))).toBe(-2);
+    expect(countCompleteRespFrames(Buffer.from("$3\r\nabcXX"))).toBe(-2);
     expect(countCompleteRespFrames(Buffer.from("$-1\r\n"))).toBe(1);
     expect(countCompleteRespFrames(Buffer.from("+OK\r\n$1\r\n1\r\n"))).toBe(2);
   });

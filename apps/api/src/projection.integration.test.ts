@@ -74,6 +74,19 @@ async function failedChecks(client: PoolClient) {
   return report.checks.filter((c) => !c.passed).map((c) => c.name);
 }
 
+async function asOwner(client: PoolClient, sql: string, params: unknown[] = []) {
+  await client.query("RESET ROLE");
+  let failed = false;
+  try {
+    return await client.query(sql, params);
+  } catch (err) {
+    failed = true;
+    throw err;
+  } finally {
+    if (!failed) await client.query("SET LOCAL ROLE rupeetrace_workspace");
+  }
+}
+
 describe("Ledger projections against independent evidence and journal legs", () => {
   it("detects one paise of in-bounds drift and status-only errors on either side", () =>
     scenario(single, async (client) => {
@@ -113,9 +126,10 @@ describe("Ledger projections against independent evidence and journal legs", () 
 
   it("detects missing links to booking and allocation journals", () =>
     scenario(single, async (client) => {
-      await client.query("UPDATE invoices SET journal_id = NULL");
-      await client.query(
-        "UPDATE allocations SET journal_id = (SELECT journal_id FROM payments)",
+      await asOwner(client, "UPDATE invoices SET journal_id = NULL WHERE tenant = current_setting('app.tenant')");
+      await asOwner(
+        client,
+        "UPDATE allocations SET journal_id = (SELECT journal_id FROM payments WHERE tenant = current_setting('app.tenant') LIMIT 1) WHERE tenant = current_setting('app.tenant')",
       );
       expect(await failedChecks(client)).toEqual([
         "booking_journals",
@@ -125,8 +139,9 @@ describe("Ledger projections against independent evidence and journal legs", () 
 
   it("accepts a tolerance-adjusted fee but rejects changes that still net to gross", () =>
     scenario(single, async (client) => {
-      const changed = await client.query(
-        "UPDATE settlements SET fee_paise = 100, net_paise = 9900",
+      const changed = await asOwner(
+        client,
+        "UPDATE settlements SET fee_paise = 100, net_paise = 9900 WHERE tenant = current_setting('app.tenant')",
       );
       expect(changed.rowCount).toBe(1);
       expect(await failedChecks(client)).toEqual(["settlement_integrity"]);
@@ -148,7 +163,7 @@ describe("Ledger projections against independent evidence and journal legs", () 
           "Synthetic bank reference review",
         );
         expect((await verifyIntegrity(client)).healthy).toBe(true);
-        await client.query("UPDATE settlements SET bank_external_id = 'B-2'");
+        await asOwner(client, "UPDATE settlements SET bank_external_id = 'B-2' WHERE tenant = current_setting('app.tenant')");
         expect(await failedChecks(client)).toEqual(["settlement_integrity"]);
       },
     ));
@@ -183,8 +198,9 @@ describe("Ledger projections against independent evidence and journal legs", () 
         "bank,B-1,BATCH-1,2026-12-02,14850,0",
       ],
       async (client) => {
-        const changed = await client.query(
-          "UPDATE settlements SET payment_external_id = 'P-2'",
+        const changed = await asOwner(
+          client,
+          "UPDATE settlements SET payment_external_id = 'P-2' WHERE tenant = current_setting('app.tenant')",
         );
         expect(changed.rowCount).toBe(2);
         expect(await failedChecks(client)).toEqual(["settlement_integrity"]);
@@ -193,19 +209,29 @@ describe("Ledger projections against independent evidence and journal legs", () 
 
   it("detects count drift, missing rows and extra zero balances", () =>
     scenario(single, async (client) => {
-      await client.query(
-        "UPDATE account_balances SET tx_count = 0 WHERE account = 'Bank'",
+      await client.query("SAVEPOINT denied_tamper");
+      await expect(
+        client.query("UPDATE account_balances SET tx_count = 0 WHERE account = 'Bank'"),
+      ).rejects.toMatchObject({ code: "42501" });
+      await client.query("ROLLBACK TO SAVEPOINT denied_tamper");
+      await client.query("RELEASE SAVEPOINT denied_tamper");
+      await asOwner(
+        client,
+        "UPDATE account_balances SET tx_count = 0 WHERE tenant = current_setting('app.tenant') AND account = 'Bank'",
       );
       expect(await failedChecks(client)).toEqual(["balance_projection_drift"]);
-      await client.query(
-        "UPDATE account_balances SET tx_count = 1 WHERE account = 'Bank'",
+      await asOwner(
+        client,
+        "UPDATE account_balances SET tx_count = 1 WHERE tenant = current_setting('app.tenant') AND account = 'Bank'",
       );
-      await client.query(
+      await asOwner(
+        client,
         "INSERT INTO account_balances(tenant, account) VALUES (current_setting('app.tenant'), 'Extra')",
       );
       expect(await failedChecks(client)).toEqual(["balance_projection_drift"]);
-      await client.query(
-        "UPDATE account_balances SET account = 'Missing' WHERE account = 'Bank'",
+      await asOwner(
+        client,
+        "UPDATE account_balances SET account = 'Missing' WHERE tenant = current_setting('app.tenant') AND account = 'Bank'",
       );
       const report = await verifyIntegrity(client);
       expect(
@@ -263,7 +289,7 @@ it("rejects cross-tenant parent IDs at every subledger, import and review bounda
     };
     await reject(
       "invoices_tenant_journal_fk",
-      "UPDATE invoices SET journal_id = $1",
+      "INSERT INTO invoices(id,external_id,reference,business_date,amount_paise,journal_id) VALUES (gen_random_uuid(),'I-CROSS','REF','2026-12-01',100,$1)",
       [foreign.journal],
     );
     await reject(

@@ -221,6 +221,7 @@ export function runDeterministicReconciliation(
   const banksByRef = new Map<string, EvidenceRecord[]>();
   const seenKeysBloom = new BloomFilter(Math.max(256, rows.length * 2), 0.005);
   const seenExactKeys = new Set<string>();
+  const uniqueRows: EvidenceRecord[] = [];
 
   for (const r of rows) {
     const normKey = normalizeReference(`${r.kind}:${r.externalId}`);
@@ -231,10 +232,11 @@ export function runDeterministicReconciliation(
         category: "duplicate_external_id",
         reason: `Duplicate evidence identifier ${r.kind}/${r.externalId}`,
       });
-    } else {
-      seenKeysBloom.add(normKey);
-      seenExactKeys.add(normKey);
+      continue;
     }
+    seenKeysBloom.add(normKey);
+    seenExactKeys.add(normKey);
+    uniqueRows.push(r);
     if (r.kind === "invoice") {
       const list = invoicesByRef.get(r.reference) ?? [];
       list.push(r);
@@ -263,7 +265,7 @@ export function runDeterministicReconciliation(
   }
 
   // Pass 1 & 2: Primary invoice & gateway receipt booking
-  for (const r of rows) {
+  for (const r of uniqueRows) {
     const amount = BigInt(r.amountPaise);
     if (r.kind === "invoice") {
       propose({
@@ -299,7 +301,7 @@ export function runDeterministicReconciliation(
   const handledMultiPayRefs = new Set<string>();
 
   // Pass 3, 5, 6, 6B, 7: Invoice-to-payment allocation (exact, partial, multi-pay, grouped, subset-sum, M:N Edmonds-Karp flow)
-  for (const r of rows) {
+  for (const r of uniqueRows) {
     if (r.kind !== "payment") continue;
     if (!isApproved(`book/${r.id}`) || BigInt(r.amountPaise) <= 0n) continue;
 
@@ -564,7 +566,7 @@ export function runDeterministicReconciliation(
   };
 
   // Pass 4: 1-to-1 Fee-aware & tolerance-aware payout-to-bank settlement
-  for (const r of rows) {
+  for (const r of uniqueRows) {
     if (r.kind !== "payout") continue;
     const gross = BigInt(r.amountPaise);
     const fee = BigInt(r.feePaise);
@@ -762,7 +764,7 @@ export function runDeterministicReconciliation(
     }
   }
 
-  for (const bank of rows) {
+  for (const bank of uniqueRows) {
     const subset = searches.get(bank.id);
     if (!subset || bank.kind !== "bank") continue;
     // Singletons always go to manual bank review. They can block a batch,
@@ -809,6 +811,7 @@ export function runDeterministicReconciliation(
           evidence: [
             `bank/${bank.externalId}`,
             ...groupedPayouts.map((p) => `payout/${p.externalId}`),
+            ...groupedPayouts.map((p) => `payment/${p.reference}`),
           ],
           discrepancyPaise: "0",
           legs: buildSettlementLegs(sumGross, sumFee).map((l) => [

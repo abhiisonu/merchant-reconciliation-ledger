@@ -42,7 +42,13 @@ export function registerDocuments(
         ?.trim()
         .toLowerCase();
       const lang = req.headers["x-ocr-lang"] === "eng+hin" ? "eng+hin" : "eng";
+      const abortController = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) abortController.abort();
+      };
+      req.raw.once("close", onClose);
       try {
+        const timeoutMs = mediaType === "application/pdf" ? 36_000 : 35_000;
         const response = await fetch(url, {
           method: "POST",
           headers: {
@@ -50,22 +56,31 @@ export function registerDocuments(
             "x-ocr-lang": lang,
           },
           body: Uint8Array.from(req.body),
-          signal: AbortSignal.timeout(
-            mediaType === "application/pdf" ? 36_000 : 35_000,
-          ),
+          signal: AbortSignal.any([
+            abortController.signal,
+            AbortSignal.timeout(timeoutMs),
+          ]),
           redirect: "error",
         });
-        if (![200, 413, 415, 422, 429, 504].includes(response.status))
+        if (![200, 411, 413, 415, 422, 429, 504].includes(response.status))
           throw Error("Unexpected OCR response");
-        const data = await response.json();
+        const contentLen = Number(response.headers.get("content-length"));
+        if (Number.isFinite(contentLen) && contentLen > 64_000_000)
+          throw Error("OCR response too large");
+        const rawText = await response.text();
+        if (rawText.length > 64_000_000) throw Error("OCR response too large");
+        const data = JSON.parse(rawText);
         if (response.status === 200 &&
             data?.digest !== createHash("sha256").update(req.body).digest("hex"))
           throw Error("Unexpected OCR digest");
         return reply.code(response.status).send(data);
       } catch {
+        if (abortController.signal.aborted || reply.raw.writableEnded) return;
         return reply.code(503).send({
           message: "Document review is temporarily unavailable. Please retry.",
         });
+      } finally {
+        req.raw.removeListener("close", onClose);
       }
     },
   );
@@ -133,6 +148,14 @@ export function registerDocuments(
             [parsed.data.digest],
           );
           if (!exists.rowCount) return null;
+          const active = await client.query<{ id: string }>(
+            `SELECT id FROM background_jobs
+             WHERE job_type = 'document.ocr' AND status IN ('queued', 'running')
+               AND payload->>'digest' = $1 AND COALESCE(payload->>'lang', 'eng') = $2
+             ORDER BY created_at DESC LIMIT 1`,
+            [parsed.data.digest, parsed.data.lang],
+          );
+          if (active.rows[0]?.id) return active.rows[0].id;
           return enqueueJob(client, "document.ocr", {
             digest: parsed.data.digest,
             lang: parsed.data.lang,

@@ -116,6 +116,11 @@ export function IdentityLifecyclePanel({
     onSuccess: (d) => {
       setOwnerPassword("");
       setOwnerMessage(`Workspace ownership transferred to ${d.transferredTo}. Reloading session…`);
+      if (typeof BroadcastChannel !== "undefined") {
+        const channel = new BroadcastChannel("rupeetrace-session");
+        channel.postMessage("changed");
+        channel.close();
+      }
       window.location.reload();
     },
     onError: (e: Error) => setOwnerMessage(e.message),
@@ -194,7 +199,11 @@ export function IdentityLifecyclePanel({
               </label>
             </div>
             <div className="row-gap">
-              <button className="btn btn-primary btn-sm" disabled={enableMfa.isPending} onClick={() => enableMfa.mutate()}>
+              <button
+                className="btn btn-sm"
+                disabled={!mfaPassword || !mfaCode.trim() || enableMfa.isPending}
+                onClick={() => enableMfa.mutate()}
+              >
                 Verify &amp; Enable MFA
               </button>
               <button className="btn btn-sm" disabled={enableMfa.isPending} onClick={() => {
@@ -217,7 +226,26 @@ export function IdentityLifecyclePanel({
                 <span key={c}>{c}</span>
               ))}
             </div>
-            <button className="btn btn-sm" onClick={() => setRecoveryCodes(null)}>Hide recovery codes</button>
+            <div className="row-gap" style={{ marginTop: 10 }}>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(recoveryCodes.join("\n"));
+                }}
+              >
+                Copy codes
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  if (window.confirm("Hide these recovery codes? They cannot be shown again.")) {
+                    setRecoveryCodes(null);
+                  }
+                }}
+              >
+                Hide recovery codes
+              </button>
+            </div>
           </div>
         )}
 
@@ -280,7 +308,15 @@ export function IdentityLifecyclePanel({
               <button
                 className="btn"
                 disabled={!targetOwner || !ownerPassword || transferOwner.isPending}
-                onClick={() => transferOwner.mutate()}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Transfer workspace ownership to ${targetOwner}? You will step down from Administrator to Analyst immediately.`,
+                    )
+                  ) {
+                    transferOwner.mutate();
+                  }
+                }}
               >
                 Transfer Ownership
               </button>

@@ -119,23 +119,48 @@ export async function importCsv(
       const existingRes = await client.query<{
         kind: string;
         external_id: string;
-        raw_row: string;
+        reference: string;
+        business_date: string;
+        amount: string;
+        fee: string;
+        rolled_back: boolean;
       }>(
-        `SELECT e.kind, e.external_id, e.raw_row
+        `SELECT e.kind, e.external_id, e.reference, e.business_date::text AS business_date,
+                e.amount::text AS amount, e.fee::text AS fee,
+                EXISTS (
+                  SELECT 1 FROM rolled_back_evidence r
+                  WHERE r.tenant = e.tenant AND r.kind = e.kind AND r.external_id = e.external_id
+                ) AS rolled_back
          FROM evidence e
          JOIN UNNEST($1::text[], $2::text[]) AS s(kind, external_id)
            ON e.kind = s.kind AND e.external_id = s.external_id`,
         [skippedRows.map((r) => r.kind), skippedRows.map((r) => r.externalId)],
       );
       const existingMap = new Map(
-        existingRes.rows.map((r) => [`${r.kind}\0${r.external_id}`, r.raw_row]),
+        existingRes.rows.map((r) => [`${r.kind}\0${r.external_id}`, r]),
       );
 
       for (const row of skippedRows) {
-        if (existingMap.get(`${row.kind}\0${row.externalId}`) === row.rawRow) {
-          duplicates += groups.get(`${row.kind}\0${row.externalId}`)!.length;
+        const key = `${row.kind}\0${row.externalId}`;
+        const existing = existingMap.get(key);
+        if (existing?.rolled_back) {
+          for (const occurrence of groups.get(key)!) {
+            quarantineRows.push({
+              rowNumber: occurrence.rowNumber,
+              rawRow: occurrence.rawRow,
+              message: "Identifier belongs to a rolled-back batch and cannot be re-imported silently",
+            });
+          }
+        } else if (
+          existing &&
+          existing.reference === row.reference &&
+          existing.business_date === row.businessDate &&
+          existing.amount === row.amountPaise &&
+          existing.fee === row.feePaise
+        ) {
+          duplicates += groups.get(key)!.length;
         } else {
-          for (const occurrence of groups.get(`${row.kind}\0${row.externalId}`)!) {
+          for (const occurrence of groups.get(key)!) {
             quarantineRows.push({
               rowNumber: occurrence.rowNumber,
               rawRow: occurrence.rawRow,
@@ -145,6 +170,10 @@ export async function importCsv(
         }
       }
     }
+  }
+
+  if (currentTotal + inserted > 50000) {
+    throw new ConflictError("Workspace evidence limit (50,000 rows) exceeded");
   }
 
   if (quarantineRows.length > 0) {
@@ -159,10 +188,6 @@ export async function importCsv(
         quarantineRows.map((q) => q.message),
       ],
     );
-  }
-
-  if (currentTotal + inserted > 50000) {
-    throw new ConflictError("Workspace evidence limit (50,000 rows) exceeded");
   }
   if (inserted > 0) {
     await client.query("UPDATE match_proposals SET status = 'stale', updated_at = now() WHERE status = 'pending'");

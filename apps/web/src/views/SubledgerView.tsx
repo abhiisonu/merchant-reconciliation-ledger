@@ -69,8 +69,14 @@ export default function SubledgerView({
       : "invoices",
   );
   const [search, setSearch] = useState(initialSearch ?? "");
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch ?? "");
   const [invStack, setInvStack] = useState<(string | null)[]>([null]);
   const [payStack, setPayStack] = useState<(string | null)[]>([null]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(search), 200);
+    return () => window.clearTimeout(t);
+  }, [search]);
 
   useEffect(() => {
     if (initialSubtab === "invoices" || initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements") {
@@ -78,6 +84,7 @@ export default function SubledgerView({
     }
     if (initialSearch !== undefined) {
       setSearch(initialSearch);
+      setDebouncedSearch(initialSearch);
       setInvStack([null]);
       setPayStack([null]);
     }
@@ -94,10 +101,11 @@ export default function SubledgerView({
   const payCursor = payStack[payStack.length - 1] ?? null;
 
   const invoices = useQuery({
-    queryKey: ["invoices", search, invCursor],
+    queryKey: ["invoices", debouncedSearch, invCursor],
+    enabled: subtab === "invoices",
     queryFn: ({ signal }) => {
       const qs = new URLSearchParams({ limit: "50" });
-      if (search.trim()) qs.set("search", search.trim());
+      if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
       if (invCursor) qs.set("cursor", invCursor);
       return apiFetch<{ items: InvoiceRow[]; nextCursor: string | null; hasMore: boolean }>(
         `invoices?${qs.toString()}`,
@@ -107,10 +115,11 @@ export default function SubledgerView({
   });
 
   const payments = useQuery({
-    queryKey: ["payments", search, payCursor],
+    queryKey: ["payments", debouncedSearch, payCursor],
+    enabled: subtab === "payments",
     queryFn: ({ signal }) => {
       const qs = new URLSearchParams({ limit: "50" });
-      if (search.trim()) qs.set("search", search.trim());
+      if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
       if (payCursor) qs.set("cursor", payCursor);
       return apiFetch<{ items: PaymentRow[]; nextCursor: string | null; hasMore: boolean }>(
         `payments?${qs.toString()}`,
@@ -121,11 +130,13 @@ export default function SubledgerView({
 
   const settlements = useQuery({
     queryKey: ["settlements"],
+    enabled: subtab === "settlements",
     queryFn: ({ signal }) => apiFetch<SettlementRow[]>("settlements", { signal }),
   });
 
   const allocations = useQuery({
     queryKey: ["allocations"],
+    enabled: subtab === "allocations",
     queryFn: ({ signal }) => apiFetch<AllocationRow[]>("allocations", { signal }),
   });
 

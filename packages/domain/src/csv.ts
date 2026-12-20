@@ -124,10 +124,13 @@ export function parseCsvDocument(csv: string, maxRows = 5000): CsvParseResult {
   const payloads = new Map<string, string>();
   const conflicts = new Set<string>();
   const identity = (row: ParsedCsvRow) => `${row.kind}\0${row.externalId}`;
+  const canonicalPayload = (row: ParsedCsvRow) =>
+    `${row.reference}\0${row.businessDate}\0${row.amountPaise}\0${row.feePaise}`;
   for (const row of validRows) {
     const key = identity(row);
-    if (payloads.has(key) && payloads.get(key) !== row.rawRow) conflicts.add(key);
-    payloads.set(key, row.rawRow);
+    const sig = canonicalPayload(row);
+    if (payloads.has(key) && payloads.get(key) !== sig) conflicts.add(key);
+    payloads.set(key, sig);
   }
   const accepted = validRows.filter(row => {
     if (!conflicts.has(identity(row))) return true;

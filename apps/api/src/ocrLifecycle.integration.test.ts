@@ -86,7 +86,9 @@ test("OCR results follow archive ownership and removal revokes worker completion
   expect(found.headers["cache-control"]).toBe("no-store");
   expect(found.json()).toEqual({ jobId: completed, status: "completed", result: { pages: [{ words: [] }] } });
   expect((await read(running)).json()).toEqual({ jobId: running, status: "running", result: null });
-  expect((await app.inject(submit)).statusCode).toBe(202);
+  const dedup = await app.inject(submit);
+  expect(dedup.statusCode).toBe(202);
+  expect(dedup.json().jobId).toBe(running);
   expect((await app.inject({ method: "POST", url: archive + "/remove", headers })).statusCode).toBe(200);
   expect((await read(completed)).statusCode).toBe(404);
   expect((await app.inject(submit)).statusCode).toBe(404);
@@ -99,7 +101,7 @@ test("OCR results follow archive ownership and removal revokes worker completion
     );
     expect(late.rowCount).toBe(0);
     const jobs = await c.query("SELECT status,payload,result,locked_by FROM background_jobs");
-    expect(jobs.rows).toEqual(Array(3).fill({ status: "dead_letter", payload: {}, result: null, locked_by: null }));
+    expect(jobs.rows).toEqual(Array(2).fill({ status: "dead_letter", payload: {}, result: null, locked_by: null }));
   });
   await expect(tx((c) => retryDeadLetterJob(c, running, true))).rejects.toThrow("Dead-letter job not found");
 });

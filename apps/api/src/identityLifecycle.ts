@@ -409,7 +409,8 @@ export function registerIdentityLifecycle(
     }
     const failure = await changeIdentity(req, creds!.digest, "mfa_disabled", async (client) => {
       const mfa = await verifyAndConsumeMfa(client, m.login, parsed.data.code);
-      if (!mfa.required || !mfa.verified) return { status: 422, message: "Invalid MFA or recovery code.", countAuthFailure: true };
+      if (!mfa.required) return { status: 409, message: "MFA is not enabled." };
+      if (!mfa.verified) return { status: 422, message: "Invalid MFA or recovery code.", countAuthFailure: true };
       await client.query("DELETE FROM member_mfa WHERE login = $1", [m.login]);
       return undefined;
     });

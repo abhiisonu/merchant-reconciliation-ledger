@@ -1,0 +1,12 @@
+<policymap>
+  <policy domain="resource" name="memory" value="64MiB"/>
+  <policy domain="resource" name="map" value="64MiB"/>
+  <policy domain="resource" name="area" value="16MP"/>
+  <policy domain="resource" name="disk" value="16MiB"/>
+  <policy domain="resource" name="time" value="5"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read|write" pattern="{PNG,JPEG,JPG}"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+</policymap>

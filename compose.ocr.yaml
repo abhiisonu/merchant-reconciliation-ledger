@@ -2,7 +2,7 @@ services:
   ocr:
     profiles: [demo]
     build: ./services/ocr
-    mem_limit: 256m
+    mem_limit: 512m
     cpus: 1
     pids_limit: 32
     read_only: true

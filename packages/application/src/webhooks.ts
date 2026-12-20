@@ -48,6 +48,9 @@ export function verifyWebhookSignature(opts: {
   if (!signatureHeader || !timestampHeader) {
     return { ok: false, reason: "Missing webhook signature or timestamp header" };
   }
+  if (!/^[1-9]\d{0,15}$/.test(timestampHeader)) {
+    return { ok: false, reason: "Invalid webhook timestamp" };
+  }
   const ts = Number(timestampHeader);
   if (!Number.isSafeInteger(ts) || ts <= 0) {
     return { ok: false, reason: "Invalid webhook timestamp" };
@@ -126,8 +129,17 @@ export async function processGatewayWebhook(
   const rawReference = input.reference?.trim() ?? "";
   const reference = kind === "payment" ? rawReference.toUpperCase() : rawReference;
   const businessDate = input.businessDate?.trim() ?? "";
-  if (!externalId || !reference || !isValidIsoDate(businessDate)) {
-    throw new ValidationError("Webhook financial event requires externalId, reference, and valid YYYY-MM-DD businessDate");
+  // Allow gateway identifiers up to 120 chars (matching maxParamLength: 128) while rejecting whitespace, controls, and query delimiters.
+  const isValidGatewayId = (value: string) => {
+    if (value.length < 1 || value.length > 120 || /[?\s&#]/.test(value)) return false;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return false;
+    }
+    return true;
+  };
+  if (!isValidGatewayId(externalId) || !isValidGatewayId(reference) || !isValidIsoDate(businessDate)) {
+    throw new ValidationError("Webhook financial event requires valid externalId, reference (max 120 chars, no whitespace/controls), and YYYY-MM-DD businessDate");
   }
   // Browsers normalize dot segments before sending a credit detail request.
   if (kind === "bank" && (externalId === "." || externalId === "..")) {
@@ -150,11 +162,18 @@ export async function processGatewayWebhook(
     throw new ValidationError("Only payouts may specify a nonzero fee");
   }
 
-  const previous = await client.query<{ identical: boolean }>(
-    `SELECT reference = $3 AND business_date = $4::date AND amount = $5::bigint AND fee = $6::bigint AS identical
+  const previous = await client.query<{ identical: boolean; rolled_back: boolean }>(
+    `SELECT reference = $3 AND business_date = $4::date AND amount = $5::bigint AND fee = $6::bigint AS identical,
+            EXISTS (
+              SELECT 1 FROM rolled_back_evidence r
+              WHERE r.tenant = evidence.tenant AND r.kind = evidence.kind AND r.external_id = evidence.external_id
+            ) AS rolled_back
      FROM evidence WHERE kind = $1 AND external_id = $2`,
     [kind, externalId, reference, businessDate, amount.toString(), fee.toString()],
   );
+  if (previous.rows[0]?.rolled_back) {
+    throw new ConflictError("Webhook identifier belongs to a rolled-back import batch");
+  }
   if (previous.rows[0] && !previous.rows[0].identical) {
     throw new ConflictError("Webhook conflicts with existing financial evidence");
   }

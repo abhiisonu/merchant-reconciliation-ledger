@@ -83,7 +83,10 @@ export function VirtualTable<T>({
   });
 
   useEffect(() => { rowVirtualizer.measure(); }, [rowHeight, rowVirtualizer, narrow]);
-  useEffect(() => { setVisible(10); }, [sortState, data]);
+  useEffect(() => { setVisible(10); }, [sortState]);
+  useEffect(() => {
+    setVisible((prev) => (sortedData.length > 0 && prev > sortedData.length ? Math.max(10, sortedData.length) : prev));
+  }, [sortedData.length]);
 
   if (errorMessage) {
     return (
@@ -155,7 +158,7 @@ export function VirtualTable<T>({
 
   const widths = columns.map((c) => c.width ?? "minmax(120px, 1fr)");
   const gridTemplate = widths.join(" ");
-  const minimums = widths.map((width) => width.match(/\d+px/)?.[0] ?? "120px");
+  const minimums = widths.map((width) => width.match(/[1-9]\d*px/)?.[0] ?? "120px");
   const tableStyle = {
     maxHeight,
     "--table-width": `calc(28px + ${minimums.join(" + ")})`,

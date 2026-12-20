@@ -117,6 +117,7 @@ export function PaymentReturns({
               e.kind !== "reversal" && (
                 <button
                   className="btn btn-sm"
+                  disabled={write.isPending}
                   onClick={() => {
                     setReverse(e);
                     setReference("");

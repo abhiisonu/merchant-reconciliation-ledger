@@ -74,8 +74,8 @@ async function waitForJob(cookie, jobId) {
     if (job?.status === "completed") return;
     assert.notEqual(
       job?.status,
-      "failed",
-      `Reconciliation job ${jobId} failed`,
+      "dead_letter",
+      `Reconciliation job ${jobId} dead-lettered`,
     );
     await delay(400);
   }

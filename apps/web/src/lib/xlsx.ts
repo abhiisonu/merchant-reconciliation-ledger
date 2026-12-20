@@ -20,6 +20,14 @@ export function decodeTextWithFallback(bytes: ArrayBuffer): string {
 
 function unescapeXml(value: string): string {
   return value
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
+      const cp = Number.parseInt(hex, 16);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _m;
+    })
+    .replace(/&#(\d+);/g, (_m, dec: string) => {
+      const cp = Number.parseInt(dec, 10);
+      return Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : _m;
+    })
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
@@ -147,7 +155,8 @@ function parseSharedStrings(xml: string): string[] {
   const out: string[] = [];
   const siMatches = xml.match(/<si\b[^>]*>[\s\S]*?<\/si>/g) ?? [];
   for (const si of siMatches) {
-    const parts = Array.from(si.matchAll(/<t(?:\s+[^>]*)?>([\s\S]*?)<\/t>/g)).map((m) =>
+    const cleaned = si.replace(/<rPh\b[^>]*>[\s\S]*?<\/rPh>/gi, "");
+    const parts = Array.from(cleaned.matchAll(/<t(?:\s+[^>]*)?>([\s\S]*?)<\/t>/g)).map((m) =>
       unescapeXml(m[1] ?? ""),
     );
     out.push(parts.join(""));
@@ -157,10 +166,19 @@ function parseSharedStrings(xml: string): string[] {
 
 function parseDateStyleIds(xml: string): Set<number> {
   const dateFmtIds = new Set<number>([14, 15, 16, 17, 22]);
-  for (const m of xml.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/gi)) {
-    const id = Number(m[1]);
-    const code = (m[2] ?? "").toLowerCase();
-    if (/[ymd]/.test(code) && !/\[h\]|elapsed/i.test(code)) {
+  for (const m of xml.matchAll(/<numFmt\b([^>]*?)\/?\s*>/gi)) {
+    const attrs = m[1] ?? "";
+    const idRaw = /\bnumFmtId\s*=\s*["'](\d+)["']/i.exec(attrs)?.[1];
+    const fmtRaw = /\bformatCode\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    if (!idRaw || !fmtRaw) continue;
+    const id = Number(idRaw);
+    const decoded = unescapeXml(fmtRaw[1] ?? fmtRaw[2] ?? "");
+    // Strip color/locale/condition brackets ([Red], [$-409]), quoted literals ("USD"), and escaped chars before testing date tokens.
+    const stripped = decoded
+      .replace(/\\./g, "")
+      .replace(/"[^"]*"/g, "")
+      .replace(/\[[^\]]*\]/g, (tok) => (/^\[h+\]$/i.test(tok) ? "" : ""));
+    if (/[ymd]/i.test(stripped) && !/\[h+\]|elapsed/i.test(decoded)) {
       dateFmtIds.add(id);
     }
   }
@@ -168,8 +186,10 @@ function parseDateStyleIds(xml: string): Set<number> {
   const cellXfs = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i.exec(xml)?.[1] ?? "";
   let idx = 0;
   for (const xf of cellXfs.matchAll(/<xf\b([^>]*)/gi)) {
-    const numFmtId = Number(/numFmtId="(\d+)"/i.exec(xf[1] ?? "")?.[1] ?? -1);
-    if (dateFmtIds.has(numFmtId)) dateCellStyles.add(idx);
+    const attrs = xf[1] ?? "";
+    const applyNumFmt = /\bapplyNumberFormat\s*=\s*["'](0|false)["']/i.test(attrs);
+    const numFmtId = Number(/\bnumFmtId\s*=\s*["'](\d+)["']/i.exec(attrs)?.[1] ?? -1);
+    if (!applyNumFmt && dateFmtIds.has(numFmtId)) dateCellStyles.add(idx);
     idx++;
   }
   return dateCellStyles;
@@ -211,17 +231,27 @@ export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
       return na - nb;
     })[0];
   }
-  if (!sheetKey || !entries.has(sheetKey)) {
+  const findEntry = (key: string): Uint8Array | undefined => {
+    const direct = entries.get(key);
+    if (direct) return direct;
+    const lower = key.toLowerCase();
+    for (const [k, v] of entries) {
+      if (k.toLowerCase() === lower) return v;
+    }
+    return undefined;
+  };
+  const sheetBytes = sheetKey ? findEntry(sheetKey) : undefined;
+  if (!sheetKey || !sheetBytes) {
     throw new Error("No worksheet found inside this .xlsx file.");
   }
-  const sharedBytes = entries.get("xl/sharedStrings.xml");
+  const sharedBytes = findEntry("xl/sharedStrings.xml");
   const shared = sharedBytes ? parseSharedStrings(new TextDecoder("utf-8").decode(sharedBytes)) : [];
-  const stylesBytes = entries.get("xl/styles.xml");
+  const stylesBytes = findEntry("xl/styles.xml");
   const dateStyles = stylesBytes
     ? parseDateStyleIds(new TextDecoder("utf-8").decode(stylesBytes))
     : new Set<number>();
   const date1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/i.test(workbook);
-  const sheetXml = new TextDecoder("utf-8").decode(entries.get(sheetKey)!);
+  const sheetXml = new TextDecoder("utf-8").decode(sheetBytes);
 
   const lines: string[] = [];
   const rowMatches = sheetXml.match(/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g) ?? [];
@@ -250,7 +280,7 @@ export async function xlsxToCsv(bytes: ArrayBuffer): Promise<string> {
           .map((m) => unescapeXml(m[1] ?? ""))
           .join("");
       } else {
-        const rawVal = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
+        const rawVal = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? "";
         if (type === "s") {
           if (!/^\d+$/.test(rawVal) || Number(rawVal) >= shared.length)
             throw new Error("Invalid spreadsheet shared string reference.");
