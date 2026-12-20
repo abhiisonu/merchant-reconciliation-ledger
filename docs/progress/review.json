@@ -1324,6 +1324,450 @@
       "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
       "status": "VERIFIED",
       "evidence": "Inspected workspace exports, dependencies, and scripts."
+    },
+    "AGENTS.md": {
+      "hash": "28f5c7f5df50fe2b778c83be212292bc39a30fa3999922a7a245d7b4a69b34d7",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "States core engineering rules: read STATUS/NEXT first, synthetic INR paise bigint only, no float math, pure domain, parameterized SQL, stay on rupeetrace/foundation, and no unreviewed upstream code copying."
+    },
+    "DECISIONS.md": {
+      "hash": "bc475c0e05c4b32f4367f465315cf2e708b10159ea184a6f309fccd3761e7c95",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Records ADR-001 through ADR-009 plus dated 2026-12-16/17 and integrated review decisions covering post_journal lock sorting, RLS, Merkle proofs, runId locking, bounded matching, snapshot CSV exports, and transient OCR previews."
+    },
+    "README.md": {
+      "hash": "b359d96f376bea125403556cc0e154b99987c2e69aeacdb42bb568446c6bd3c8",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Top-level setup, walkthrough, architecture summary, refunds/chargebacks, OCR overlay instructions, and verification commands for the local synthetic RupeeTrace demo."
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "hash": "cc473712cf81f678ff6aeadfc555ab92bda78b2e19c2f812d68274c2a48a0169",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Lists pinned runtime and dev dependencies with licenses including Fastify, pg, Zod, React, TanStack, Lucide, IBM Plex Sans Variable, JetBrains Mono Variable, Playwright, axe-core, and optional Tesseract."
+    },
+    "docs/ACCOUNTING.md": {
+      "hash": "47205459cb445d4a7a4961431e578a0a3057466b29ac917aafc4f27c82060a4f",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "REMEDIATED_AND_VERIFIED",
+      "evidence": "Updated outdated V1 refund/reversal restriction to reference RETURNS.md; defines accrual basis, signed integer paise journal rules, and worked ₹10,000 example."
+    },
+    "docs/ARCHITECTURE.md": {
+      "hash": "e7e8d618e0ef2d7d0ac8ad1389bda9861da3c14b9d2452ed71572d5d41c71b34",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Documents the layered TypeScript monorepo, Mermaid topology, bigint/post_journal/RLS/circuit-breaker guarantees, trust boundaries, webhook HMAC rules, snapshot exports, and recovery matrix."
+    },
+    "docs/BENCHMARKS.md": {
+      "hash": "312ec81dc7369a4895c065a3e4fa20d53f1b0a83edf7857c45e48e87451fa67d",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical baseline reporting the 15-minute soak test (40,198 requests, 44.7 req/s, 0 errors), earlier micro-benchmarks, covering-index EXPLAIN ANALYZE, and pre-overhaul 289.84 kB bundle size."
+    },
+    "docs/DEPLOYMENT.md": {
+      "hash": "b67adee03fe743cb953eae2869baf4d48e06e0c3aa566d82ba6b7c41f6ccb635",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Runbook for compose.runtime.yaml separating migrate, API, worker, and Nginx HTTPS proxy with per-service PostgreSQL login roles, mounted secrets, PUBLIC_ORIGIN rules, and operational checks."
+    },
+    "docs/ENGINEERING_GUIDE.md": {
+      "hash": "4d6e18bbac07a30b873f47a01f54da2d7c54e4b0ecf80819a057e8a945c05172",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Educational overview of bigint money, deferred triggers, canonical lock ordering, circuit breaker, transactional outbox, security controls, algorithms, and worker concurrency."
+    },
+    "docs/INTERVIEW_PREP.md": {
+      "hash": "cc5365649b7a31ff71b8a35d8d884fda05cbf0a0f4fdb8124187d2f49deebdf1",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Ten Q&A talking points summarizing deferred triggers, deadlock prevention, Edmonds-Karp uniqueness proofs, Welford variance, Bloom+Set pairing, Merkle domain separation, outbox, security, Redis breaker, and modular monolith rationale."
+    },
+    "docs/LIMITATIONS.md": {
+      "hash": "c1c8cfbd463d3ff274379bc2e446444ecc4671870638a1dc64d587c8367465ac",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Lists synthetic-only scope, matching solver bounds, INR-only schema, host tool/Safari/OCR dataset limits, and reversal/rollback blockers."
+    },
+    "docs/MATURITY.md": {
+      "hash": "3e2fd8a133d280999c5f3e9af522a59b4416e77e00ff8fc586e6de899a8cd5e2",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Release gate table from commit 208bb29 marking installation VERIFIED, financial integrity REMEDIATED_AND_VERIFIED, and public infrastructure BLOCKED."
+    },
+    "docs/OCR_EVALUATION.md": {
+      "hash": "72f6fa2d47880219726bb14902b8b323b25feef591d0a143567cbf5a20b76d5b",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Compares Tesseract 5+ImageMagick against RapidOCR/PaddleOCR, documents skew detection and adaptive thresholding pipeline, and logs 30/30 recall across six synthetic fixtures."
+    },
+    "docs/OPERATIONS.md": {
+      "hash": "9dde853f3f39ccc211b8dd7073bf36918a944b4811fa83b1d0ca1232e3d72305",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Operational guide covering local Compose stack, migrations 018a/028/031/032/033, outage/lease/restore drills, k6 snapshot, OCR limits, and security boundaries."
+    },
+    "docs/PRD.md": {
+      "hash": "9f9f3631745e4134b5cb0cfad87764fde6349c7784928ecb9bd3442c725e44ab",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Defines synthetic INR scope, source identity provenance, FR-01..FR-08/NFR-01..NFR-03/SEC-01/INV-01..INV-02 acceptance criteria, spreadsheet import bounds, and single-decision review contract."
+    },
+    "docs/RETURNS.md": {
+      "hash": "492d7569ad7adf58c1fb3ff09a3260f9760708c693a293d3df675b0e11e80e35",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Specifies statement-based accounting for refunds, chargebacks with fees, and compensating bank credit reversals, including uniqueness, capacity/reversal guards, and worked ₹123.45 example."
+    },
+    "docs/TRACEABILITY.md": {
+      "hash": "8aec108462a441746ad1f9f7ec162b412fd1488eccabf10c48137b3818e94e63",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical baseline matrix mapping directive areas 1–24 to source/test evidence and BLOCKED/EXCLUDED labels."
+    },
+    "docs/frontend/ACCESSIBILITY.md": {
+      "hash": "658b7de50066a0fdff42ab0d9b9359f0ee4cce3e48a22118026867f62d0f1061",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Reports automated axe-core WCAG 2.1 AA results, native dialog/landmark semantics, keyboard shortcuts, reduced motion, and manual screen-reader boundary."
+    },
+    "docs/frontend/BROWSER_COMPATIBILITY.md": {
+      "hash": "3574c7948e2f814c966c1de33d722718a6b74ae379b8e5057ec6bfaefa560571",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Compatibility matrix for Edge/Chromium, Firefox 162, and Playwright WebKit 27.2 on Windows; notes physical Apple Safari and mobile device hardware remain untested."
+    },
+    "docs/frontend/CONCEPTS_AND_RATIONALE.md": {
+      "hash": "fb7d7bd64f62cabb0ee837ade7d2e150ebc7f9fb6c7d2075b6d12917b8f530a6",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical concept evaluation for Concepts A/B/C."
+    },
+    "docs/frontend/DESIGN_SYSTEM.md": {
+      "hash": "0f2d1f5b8eb4990012730e37271397127c7b9285c50bebda0dadccb238351a09",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical design system note (live tokens are in apps/web/src/styles/tokens.css)."
+    },
+    "docs/frontend/FRONTEND_AUDIT.md": {
+      "hash": "cfaa025f015ed3cec70b68a4fa2e04012c03d82434fba60f23b8a4416336fdda",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Pre-overhaul forensic baseline documenting initial JS bundle, axe/console results, and UX gaps."
+    },
+    "docs/frontend/FRONTEND_TRACEABILITY.md": {
+      "hash": "b3b63fc419c03197d32204fa4d57ff68df08ea896de7f219b8e84536ba6b7a8e",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical frontend scorecard (live tokens are in apps/web/src/styles/tokens.css)."
+    },
+    "docs/frontend/INDEPENDENT_UX_REVIEW.md": {
+      "hash": "2f6f005829157f56a88a130a59c79f681518252be144a37865af36c7824edf3e",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical heuristic/browser audit note noting no live human testing."
+    },
+    "docs/frontend/MEMORY_PROFILE.md": {
+      "hash": "68cfb78b0d8afb753300d03e7f77a166553d30a64ae73c352201ed023267a7e7",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical Chromium heap profile across six views."
+    },
+    "docs/frontend/PERFORMANCE.md": {
+      "hash": "0e3edce65e70d0d8246be6da9bd6a5c667084164451837b84fd734274b89d03f",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical production vite build metrics and LCP/CLS/heap observations."
+    },
+    "docs/frontend/TYPOGRAPHY.md": {
+      "hash": "de4753d004b534c9dd4631878c3759f9d97ae47cb56d0e3734e0f831792c74b3",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Specifies the actual IBM Plex Sans Variable + JetBrains Mono Variable stack, 4px scale, tabular numerals, and WCAG AA contrast across Light, Dark, OLED, and Petrol themes."
+    },
+    "docs/frontend/UX_ARCHITECTURE.md": {
+      "hash": "48ea87e3e25da0be0649716311dedaa39d65555c73d9b8c52743b7f1dc55ac9b",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Outlines Operations/Accounting/Governance navigation across 11 views, query-based History routing, collapsible sidebar, and debounced AbortController CommandPalette search."
+    },
+    "docs/frontend/VISUAL_VERIFICATION.md": {
+      "hash": "8c22edd37ed5615110e85901dcc7e7509a4811c851ee3466328d21c0ade54a7c",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Links captured desktop and mobile screenshots under docs/images/."
+    },
+    "docs/frontend/WORKFLOW_MATRIX.md": {
+      "hash": "3eafdf09f481ef9a312a5d51cb0b652eecee877b722e2f29bef8e5c14fbdefa9",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Summarizes UI entry points, verified states, and guardrails across login/MFA, overview, OCR DocumentReview, CSV/XLSX import, reconciliation workbench, subledger/ledger, and settings."
+    },
+    "docs/frontend/concepts/concept-a-studio.html": {
+      "hash": "ffbc1d1972faf3bf6ad3eb64d27f1769563f8ecf0c9048b6cb8d9cb7c5b11a9a",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Static HTML prototype for Concept A (Financial Investigation Studio)."
+    },
+    "docs/frontend/concepts/concept-b-editorial.html": {
+      "hash": "ff87964a054415a35da4633069e0affe99985cf643d239a8559455942b78b902",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Static HTML prototype for Concept B (Morning Brief editorial ledger)."
+    },
+    "docs/frontend/concepts/concept-c-flow.html": {
+      "hash": "91ce1f75f5c459a36459d17ec694f2bd2b3351f1de2637b7825d85c13324fea8",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Static HTML prototype for Concept C (Cash & Clearing Pipeline)."
+    },
+    "docs/progress/AGENT_REPORTS.md": {
+      "hash": "b48b19188d4c66ff1e84cf91bd482b8db7657ac8a3c3a889935bc487a81dc055",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical 2026-12-14 resumption audit."
+    },
+    "docs/progress/BLOCKERS.md": {
+      "hash": "f14e60368d1abde8adabf4fb71bece0426bdb241261221ba41da6497e5b58ce7",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Lists open external/manual release gates honestly."
+    },
+    "docs/progress/DIRECTIVE.md": {
+      "hash": "cb75ee2bfb268e60988c93290da9b0782ec12343341567cc74321f726d9df2bb",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Maps directive sections 1–32 to implementation artifacts, verification records, and remaining assurance gaps."
+    },
+    "docs/progress/FINANCE.md": {
+      "hash": "8a73a33c481fbbd2a11b4b6b39d8b498f01ea00995c2b72a64c999fcda8f5ebc",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Tracks FIN-01..FIN-04 and DOC-01 root causes, fixes, residual risks, and reproduction commands."
+    },
+    "docs/progress/IDENTITY.md": {
+      "hash": "000fe4b3424764518b3fbd507adb219715ffa8c4db34198aff6c97d8e4d83cd4",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Tracks ID-01..ID-06 identity/security fixes and integration test evidence."
+    },
+    "docs/progress/INTERFACE.md": {
+      "hash": "47c5f0c02b6a2a047160cd8aae19cad6b58c5a3f72c31983cc342835dfa738e8",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Tracks UI-01..UI-05 browser fixes and Edge axe/overflow scan results."
+    },
+    "docs/progress/NEXT.md": {
+      "hash": "bc69999940dd09f626f082a04e0863af99b38625af244395890e9dca2252cbd3",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Continuation instructions linking STATUS, VERIFICATION_LOG, DIRECTIVE, and BLOCKERS."
+    },
+    "docs/progress/RELEASE_CHECKLIST.md": {
+      "hash": "a0293907c742645b64542287fd7299ca98e99e237f96097bbaf838173e97491a",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical checklist superseded by active gates in MATURITY.md and STATUS.md."
+    },
+    "docs/progress/RUNTIME.md": {
+      "hash": "3782d9f47936185ff473aa229bace77c297c2087e0401fe01bb2b8d69f07c5a0",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Documents the RT-01..RT-03 loopback HTTPS rehearsal and teardown."
+    },
+    "docs/progress/STATUS.md": {
+      "hash": "122bc9b9b5d7e3ef245872802e8b9538d4ed89a26c0ede31af98e9a2699951d8",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Release candidate summary noting local synthetic demo verification, open release gate, fixed areas, and upgrade pointers."
+    },
+    "docs/progress/TASK_BOARD.md": {
+      "hash": "834e693e13925858c53b22a77135346594489c2e74b28c801426378ee1117eac",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Concise 10-row engineering status board linking scopes to their evidence docs."
+    },
+    "docs/progress/VERIFICATION_LOG.md": {
+      "hash": "52004c3503f9138420b0fb233279a8dc5ab7de49216e618c5248275481d2bd4e",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Logs 19 Dec 2026 and 20 Dec 2026 verification runs including migrations 031-033, 68 API tests, 12/12 Playwright tests, and verify-worker-ocr.mjs."
+    },
+    "docs/research/FINDINGS.md": {
+      "hash": "e1b0c0aa6ca61b6b5c3ad0a23708a381b31f2f2e0059ed27ccf1f22785f67774",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Source-read notes on 12 reference ledger/reconciliation/queue repositories plus official node-postgres and PostgreSQL locking docs."
+    },
+    "docs/research/INVENTORY.md": {
+      "hash": "3d5df72e4bb28b0c22ff5b2bf8340e34862f53bcc5928e215f2ee4d458b61954",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Deduplicated inventory of 36 GitHub URLs distinguishing metadata-only vs. targeted source inspection."
+    },
+    "docs/research/REFERENCE_MATRIX.md": {
+      "hash": "6171085e6b21290cbcd9467bbda9c8fadd4bbe4271314707c74c591d8606b2cc",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Historical early-phase technique matrix."
+    },
+    "docs/research/REUSE_PLAN.md": {
+      "hash": "06693005c6434f974aaede7a45dc23a27d7dc15e44f04b7263a2b561f48a15a3",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Confirms zero runtime code copied from studied repos and records root license checks."
+    },
+    "docs/research/UNVERIFIED.md": {
+      "hash": "8988e1e414c72aaccddaabe0dfec860c299f8d68b5a3054609ee93652eea306f",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Queues unverified source-pack claims and metadata-only reference repos."
+    },
+    "apps/api/tsconfig.json": {
+      "hash": "fc260cbe86688e06932291129be27acbf84fb4b0744efa4cefa4544de09f6f59",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist and rootDir src."
+    },
+    "apps/web/tsconfig.json": {
+      "hash": "fc72d16a88577a6fa0d33babaea85a86c97261a6e7947e416b1f6219a062f4dd",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with Bundler resolution, react-jsx, DOM libs, and noEmit."
+    },
+    "apps/worker/tsconfig.json": {
+      "hash": "1a9f0873fec04475a675b9b11b9402a9eca94c930c65a199019538b9f521b861",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist and rootDir src."
+    },
+    "packages/application/tsconfig.json": {
+      "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
+    },
+    "packages/contracts/tsconfig.json": {
+      "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
+    },
+    "packages/database/tsconfig.json": {
+      "hash": "7e6911519bff4d7127bba68dc31cbab0dc9c3083853d8b975e53372a9164d440",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, and declaration output."
+    },
+    "packages/domain/tsconfig.json": {
+      "hash": "fdb359bd2ab2c403acfb83fd34a70f7b4802a2a13c55e97a41335b92627b8e97",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified extends tsconfig.base.json with outDir dist, rootDir src, declaration output, and node types."
+    },
+    "fixtures/indian-merchant-worked.csv": {
+      "hash": "7d14cfcefe5bc43571f43f4e09da207c425f1286a022ac7f879ec6a86c5dee45",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified 12-row worked synthetic INR fixture covering exact, fee-adjusted, grouped, partial, and unmatched bank credit cases."
+    },
+    "fixtures/scale-2000.csv": {
+      "hash": "52fb4109fb9a14059e8f998a7a749fdc3eee9e9b64abfeb4d440a2aac65d851d",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified 2001-line (header + 2000 rows) synthetic scale test CSV fixture."
+    },
+    "docs/ibm-plex-sans-LICENSE.txt": {
+      "hash": "d0283623ef57e722fd0eb688a8041589670c608ab780cd3612d06ba6f153d3fd",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified SIL Open Font License 1.1 text for IBM Plex Sans."
+    },
+    "docs/jetbrains-mono-LICENSE.txt": {
+      "hash": "403581b69dac5cff4079205e01c6b467e56af449ecbd7247693ddb1baafa005b",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified SIL Open Font License 1.1 text for JetBrains Mono."
+    },
+    "pnpm-lock.yaml": {
+      "hash": "60c9a797e64ed2297daa9fb035d0a277e357a420b7f852d9539e521397398292",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified frozen lockfile installs cleanly and passes pnpm audit --prod with 0 known vulnerabilities."
+    },
+    "docs/frontend/concepts/concept-a-studio.png": {
+      "hash": "9f18e21c10853cf98fbf62a479771b5318d794b6b6f24bfddae228d656911082",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (80,021 bytes) for Concept A prototype screenshot."
+    },
+    "docs/frontend/concepts/concept-b-editorial.png": {
+      "hash": "4f8c8bb13c4c54334fb97d969f104d5d22c9fd617412acc9a6d42c357639ff3e",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (75,450 bytes) for Concept B prototype screenshot."
+    },
+    "docs/frontend/concepts/concept-c-flow.png": {
+      "hash": "1ec180bcb809ab339595a1b42c9811fb0277e8bc5ebde2e7d9d41ce53b28343d",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (58,258 bytes) for Concept C prototype screenshot."
+    },
+    "docs/images/import-steps.png": {
+      "hash": "4015e0aa175f1a4d86d630d563dca8bd199fc83f7f2d4e52d24e95f40ca07886",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (25,278 bytes)."
+    },
+    "docs/images/ledger.png": {
+      "hash": "220113c6f583d811b27c78a3ca786a37b25f435976b7daaf4de07671b204b8fe",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (50,245 bytes)."
+    },
+    "docs/images/login.png": {
+      "hash": "be14b0b27f57b5b23e6d57f5d1ad71f33b8d88daf476db0385d0d5c6872a3b78",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (312,905 bytes)."
+    },
+    "docs/images/mobile-dark.png": {
+      "hash": "56375d5662c6e0ed117a877cea4d3d6e46dc34a7e86247e8869d991271eb1d0c",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (55,674 bytes)."
+    },
+    "docs/images/overview-dark.png": {
+      "hash": "b6391465f2ae73bf3213378fbbc4f7f652628b59eb83a42ebe5360dc2d226b4b",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (119,030 bytes)."
+    },
+    "docs/images/overview.png": {
+      "hash": "ae2ff3ae044fcbcb86b43c6eba56e59992a60d0f467ceebe9635208efa51766c",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (136,470 bytes)."
+    },
+    "docs/images/review-dark.png": {
+      "hash": "bf9c71afc624117b0538af8d574c53aca49ccc735ca95f952ed650b363eb5124",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (123,671 bytes)."
+    },
+    "docs/images/review.png": {
+      "hash": "ac76e98ece5b7209fdf63087b540ee830e9dc809e2d7d4c35eaf22905f465250",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (122,822 bytes)."
+    },
+    "docs/images/settings.png": {
+      "hash": "766073332b46b8b0d5cffcc03d8eed2d1c7a1ead365d5d4c142ead19cd398d98",
+      "revision": "076636a367bf8abc174505bb0dda1e622d5b26bb3a198cf0ba649a6b5729d65d",
+      "status": "VERIFIED",
+      "evidence": "Verified valid PNG header (25,492 bytes)."
     }
   },
   "findings": [
@@ -1536,6 +1980,7 @@
   ],
   "exclusions": {
     "manifest.json": "Generated self-reference excluded from fingerprint. Recreate with pnpm review.",
-    "ignored": "Git metadata, dependencies, archives, fixture outputs, local credentials, caches and build output are excluded. Validate via frozen install, audit, build and operational drills."
+    "ignored": "Git metadata, dependencies, archives, fixture outputs, local credentials, caches and build output are excluded. Validate via frozen install, audit, build and operational drills.",
+    "review.json": "A review register cannot attest its own SHA-256 content hash; its schema and references are validated on every scripts/review.mjs run."
   }
 }
