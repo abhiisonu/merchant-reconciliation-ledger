@@ -372,14 +372,6 @@ async function main() {
   assert.equal(otherDash.data.stats.evidence_count, "0");
 
   // 8. Verify CS Foundations & observability endpoints
-  const flow = await req(
-    "/api/v1/reconciliation/flow-solve",
-    analyst.cookie,
-    {},
-  );
-  assert.equal(flow.status, 200);
-  assert.ok(["unique", "ambiguous", "empty"].includes(flow.data.kind));
-
   const csvExport = await req("/api/v1/exports/ledger.csv", analyst.cookie);
   assert.equal(csvExport.status, 200);
   assert.ok(
@@ -417,7 +409,7 @@ async function main() {
   );
 
   console.log(
-    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, Edmonds-Karp flow, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
+    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
   );
 }
 

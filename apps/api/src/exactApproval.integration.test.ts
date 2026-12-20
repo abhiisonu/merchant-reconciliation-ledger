@@ -117,7 +117,7 @@ it("previews changes for auditors without saving a run or mutating either queue"
   expect((await dryRun("1")).json()).toMatchObject({
     tolerancePaise: "1",
     proposals: { before: 2, after: 2, added: 0, updated: 0, removed: 0 },
-    exceptions: { before: 1, after: 0, removed: 1 },
+    exceptions: { before: 1, after: 1, removed: 0 },
     keptClosed: 1,
   });
   expect(await snapshot()).toEqual(saved);
@@ -126,7 +126,7 @@ it("previews changes for auditors without saving a run or mutating either queue"
   );
   expect(
     (await snapshot()).exceptions.filter((e) => e.status === "open"),
-  ).toHaveLength(0);
+  ).toHaveLength(1);
 });
 
 it("rolls back the whole exact batch on a stale last row and posts a fresh batch once", async () => {

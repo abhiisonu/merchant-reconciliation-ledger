@@ -393,6 +393,9 @@ async function reviewLockedProposal(
   if (!proposal || proposal.status !== "pending") {
     throw new ConflictError("Proposal already decided or no longer pending");
   }
+  if (outcome === "approved" && proposal.key.startsWith("settle/") && proposal.discrepancy_paise !== "0") {
+    throw new ConflictError("Settlement discrepancy requires corrected source evidence");
+  }
   if (expectedRunId !== undefined && proposal.run_id !== expectedRunId) {
     throw new ConflictError("A newer run replaced this proposal. Review the updated list.");
   }

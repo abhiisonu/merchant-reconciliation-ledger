@@ -1,7 +1,7 @@
 import { journalTotals } from "../lib/statement.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
-import { Check, Clock, Eye, Network, Play, X } from "lucide-react";
+import { Check, Clock, Eye,  Play, X } from "lucide-react";
 import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
 import { Modal } from "../components/Modal.js";
@@ -52,12 +52,7 @@ function QueueChanges({ name, diff }: { name: string; diff: QueueDiff }) {
   );
 }
 
-interface FlowSolveResult {
-  kind: "empty" | "unique" | "ambiguous";
-  totalFlowPaise?: string;
-  edges?: { paymentId: string; invoiceId: string; amountPaise: string }[];
-  reason?: string;
-}
+
 
 interface Proposal {
   id: string;
@@ -86,7 +81,6 @@ export default function ReconciliationView({
   const [filter, setFilter] = useState("pending");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tolerancePaise, setTolerancePaise] = useState("0");
-  const [flowResult, setFlowResult] = useState<FlowSolveResult | null>(null);
   const [decision, setDecision] = useState<{
     proposal: Proposal;
     outcome: "approved" | "rejected";
@@ -130,19 +124,9 @@ export default function ReconciliationView({
     mutationFn: (tolerance: string) =>
       apiFetch("reconciliation/run", { body: { tolerancePaise: tolerance } }),
     onSuccess: () => {
-      setFlowResult(null);
       preview.reset();
       void invalidateKeys(qc, ["proposals", "exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
       onNotify("Reconciliation pass completed");
-    },
-    onError: (e: Error) => onNotify(e.message, true),
-  });
-
-  const flowSolveMut = useMutation({
-    mutationFn: () => apiFetch<FlowSolveResult>("reconciliation/flow-solve", { body: {} }),
-    onSuccess: (res) => {
-      setFlowResult(res);
-      onNotify(`Edmonds-Karp bipartite analysis: ${res.kind}`);
     },
     onError: (e: Error) => onNotify(e.message, true),
   });
@@ -158,7 +142,6 @@ export default function ReconciliationView({
   });
 
   const refreshDecisions = () => {
-    setFlowResult(null);
     return invalidateKeys(qc, ["proposals", "dashboard", "trial-balance", "journals", "ledger", "accounts",
       "invoices", "payments", "allocations", "settlements", "credits", "credit", "audit-events",
       "audit-merkle-summary", "workspace-legacy", "integrity"]);
@@ -258,14 +241,14 @@ export default function ReconciliationView({
           </div>
         <div className="row-gap review-tools">
           <label className="row-gap" style={{ fontSize: 13 }}>
-            Tolerance (paise)
+            Review threshold (paise)
             <input
               className="input mono"
               style={{ width: 96 }}
               value={tolerancePaise}
               inputMode="numeric"
               onChange={(e) => setTolerancePaise(e.target.value)}
-              title="Settlement fee tolerance in paise"
+              title="Flag small differences for review; differences are never posted as fees"
               aria-label="Tolerance paise"
               aria-invalid={!validTolerance}
               disabled={preview.isPending}
@@ -278,13 +261,6 @@ export default function ReconciliationView({
             onClick={() => preview.mutate(tolerancePaise)}
           >
             <Eye size={14} /> {preview.isPending ? "Previewing…" : "Dry run"}
-          </button>
-          <button
-            className="btn"
-            disabled={flowSolveMut.isPending}
-            onClick={() => flowSolveMut.mutate()}
-          >
-            <Network size={14} /> Allocation preview
           </button>
           {!readOnly && (
             <>
@@ -323,7 +299,7 @@ export default function ReconciliationView({
             <span className="badge badge-neutral">No changes saved</span>
           </div>
           <p className="page-sub">
-            {formatInr(preview.data.tolerancePaise)} fee tolerance · {preview.data.ambiguousCount} ambiguous matches
+            {formatInr(preview.data.tolerancePaise)} review threshold · {preview.data.ambiguousCount} ambiguous matches
           </p>
           <QueueChanges name="Pending proposals" diff={preview.data.proposals} />
           <QueueChanges name="Open exceptions" diff={preview.data.exceptions} />
@@ -386,49 +362,6 @@ export default function ReconciliationView({
           </button>
         </div>
       </Modal>
-
-      {flowResult && (
-        <div className="flow-strip">
-          <div className="row-gap">
-            <Network size={15} style={{ color: "var(--brand-accent)", flexShrink: 0 }} />
-            <strong>Edmonds-Karp Max-Flow:</strong>
-            {flowResult.kind === "unique" && (
-              <span>
-                <span className="mono">{formatInr(flowResult.totalFlowPaise ?? "0")}</span> across{" "}
-                {flowResult.edges?.length ?? 0} edge(s)
-              </span>
-            )}
-            {flowResult.kind === "ambiguous" && (
-              <span style={{ color: "var(--text-muted)" }}>{flowResult.reason}</span>
-            )}
-            {flowResult.kind === "empty" && (
-              <span style={{ color: "var(--text-muted)" }}>
-                No eligible payment and invoice pairs with remaining balances.
-              </span>
-            )}
-          </div>
-          <div className="row-gap">
-            <span
-              className={`badge ${
-                flowResult.kind === "unique"
-                  ? "badge-success"
-                  : flowResult.kind === "ambiguous"
-                    ? "badge-warn"
-                    : "badge-neutral"
-              }`}
-            >
-              {flowResult.kind}
-            </span>
-            <button
-              className="toast-close"
-              onClick={() => setFlowResult(null)}
-              aria-label="Dismiss max-flow summary"
-            >
-              <X size={15} />
-            </button>
-          </div>
-        </div>
-      )}
 
       {error ? (
         <div role="alert" className="card empty-state">

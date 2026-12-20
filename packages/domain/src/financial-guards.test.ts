@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
   boundedSubsetSum, buildAllocationLegs, buildInvoiceLegs, buildReceiptLegs,
-  buildUnallocationLegs, runDeterministicReconciliation, solveBipartiteAllocationFlow,
+  buildUnallocationLegs, runDeterministicReconciliation,
   type EvidenceRecord,
 } from "./index.js";
 
@@ -17,21 +17,14 @@ it("does not declare uniqueness after truncating a second possible match", () =>
     .toBe("ambiguous");
 });
 
-it("recognizes alternatives through unused supply and unused invoice balances", () => {
-  const pay = { id: "p", unallocatedPaise: 5n, compatibleInvoiceIds: ["a", "b"] };
-  const inv = { id: "a", remainingPaise: 5n };
-  expect(solveBipartiteAllocationFlow([pay], [inv, { ...inv, id: "b" }]).kind).toBe("ambiguous");
-  expect(solveBipartiteAllocationFlow([pay, { ...pay, id: "q" }], [inv]).kind).toBe("ambiguous");
-  expect(solveBipartiteAllocationFlow([{ ...pay, unallocatedPaise: 11n }], [inv, { ...inv, id: "b" }]).kind)
-    .toBe("unique");
-});
 
-it("rejects a bank credit above gross even inside tolerance", () => {
+
+it.each(["101", "99"])("keeps differing bank credit %s open even inside the review threshold", (bankAmount) => {
   const common = { amountPaise: "100", businessDate: "2026-12-01", feePaise: "0" };
   const rows: EvidenceRecord[] = [
     { ...common, id: "1", kind: "payment", externalId: "P", reference: "R" },
     { ...common, id: "2", kind: "payout", externalId: "S", reference: "P" },
-    { ...common, id: "3", kind: "bank", externalId: "B", reference: "S", amountPaise: "101" },
+    { ...common, id: "3", kind: "bank", externalId: "B", reference: "S", amountPaise: bankAmount },
   ];
   const result = runDeterministicReconciliation(rows, new Map([["book/1", "approved"]]), { tolerancePaise: 1n });
   expect(result.proposals).toEqual([]);

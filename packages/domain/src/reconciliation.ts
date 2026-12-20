@@ -5,7 +5,6 @@ import {
   buildReceiptLegs,
   buildSettlementLegs,
 } from "./accounting.js";
-import { solveBipartiteAllocationFlow } from "./graphMatching.js";
 
 function normalizeIdentity(value: string): string {
   return value.trim().toUpperCase().replace(/\s+/g, "");
@@ -68,8 +67,6 @@ export type SubsetSearchResult =
 
 const MAX_SUBSET_CANDIDATES = 20;
 const MAX_SEARCH_STATES = 4096;
-const MAX_FLOW_PAIRS = 4096;
-const MAX_FLOW_RECORDS = 256;
 const MAX_BATCH_SEARCH_STATES = 1_000_000;
 
 function subsetStateBound(n: number): number {
@@ -298,9 +295,8 @@ export function runDeterministicReconciliation(
     }
   }
 
-  const handledMultiPayRefs = new Set<string>();
 
-  // Pass 3, 5, 6, 6B, 7: Invoice-to-payment allocation (exact, partial, multi-pay, grouped, subset-sum, M:N Edmonds-Karp flow)
+  // Pass 3, 5, 6, 6B, 7: Invoice-to-payment allocation (exact, partial, multi-pay, grouped, subset-sum, manual many-to-many review)
   for (const r of uniqueRows) {
     if (r.kind !== "payment") continue;
     if (!isApproved(`book/${r.id}`) || BigInt(r.amountPaise) <= 0n) continue;
@@ -353,91 +349,6 @@ export function runDeterministicReconciliation(
             ]),
           });
           continue;
-        }
-      } else {
-        // M:N Bipartite Allocation via Edmonds-Karp Max-Flow + Residual Cycle Uniqueness Proof
-        if (handledMultiPayRefs.has(r.reference)) continue;
-        handledMultiPayRefs.add(r.reference);
-
-        const nonInvertedPays = refPayments.filter(
-          (p) => p.businessDate >= maxInvDate,
-        );
-        // Bound both dense edge storage and repeated augmentations on skewed graphs.
-        if (nonInvertedPays.length * refInvoices.length > MAX_FLOW_PAIRS ||
-            nonInvertedPays.length + refInvoices.length > MAX_FLOW_RECORDS) {
-          exceptions.push({
-            record: r.externalId, kind: "payment", category: "ambiguous_allocation",
-            reason: `Allocation graph limit exceeded on ${r.reference}. Review all payments on this reference manually.`,
-          });
-          ambiguousCount++;
-          continue;
-        }
-        const approvedPays = nonInvertedPays.filter((p) => isApproved(`book/${p.id}`));
-        const approvedInvs = refInvoices.filter((i) => isApproved(`book/${i.id}`));
-        if (
-          approvedPays.length > 0 &&
-          approvedPays.length === nonInvertedPays.length &&
-          approvedInvs.length === refInvoices.length
-        ) {
-          const totalPays = approvedPays.reduce((s, p) => s + BigInt(p.amountPaise), 0n);
-          const flowResult = solveBipartiteAllocationFlow(
-            approvedPays.map((p) => {
-              const exactTargets = approvedInvs
-                .filter((i) => i.amountPaise === p.amountPaise && i.businessDate <= p.businessDate)
-                .map((i) => i.id);
-              const eligibleTargets =
-                exactTargets.length > 0
-                  ? exactTargets
-                  : approvedInvs
-                      .filter((i) => i.businessDate <= p.businessDate)
-                      .map((i) => i.id);
-              return {
-                id: p.id,
-                unallocatedPaise: BigInt(p.amountPaise),
-                compatibleInvoiceIds: eligibleTargets,
-              };
-            }),
-            approvedInvs.map((i) => ({
-              id: i.id,
-              remainingPaise: BigInt(i.amountPaise),
-            })),
-          );
-
-          const payById = new Map(approvedPays.map((p) => [p.id, p]));
-          const invById = new Map(approvedInvs.map((i) => [i.id, i]));
-          if (flowResult.kind === "unique" && flowResult.totalFlow === totalPays) {
-            for (const edge of flowResult.edges) {
-              const p = payById.get(edge.paymentId)!;
-              const inv = invById.get(edge.invoiceId)!;
-              propose({
-                key: `allocate-flow/${p.id}/${inv.id}`,
-                ruleId: "RX-ALLOC-FLOW-UNIQUE",
-                ruleVersion: "2.1.0",
-                title: "Allocate via unique bipartite max-flow",
-                explanation: `Unique allocation under the exact-amount preference. Each payment is restricted to equal-value invoices when available. Allocate ${edge.amountPaise}p from ${p.externalId} to ${inv.externalId} on ${r.reference}.`,
-                confidence: "deterministic",
-                score: 880,
-                date: p.businessDate,
-                evidence: [`payment/${p.externalId}`, `invoice/${inv.externalId}`],
-                discrepancyPaise: "0",
-                legs: buildAllocationLegs(edge.amountPaise).map((l) => [
-                  l.account,
-                  l.amount.toString(),
-                ]),
-              });
-            }
-            continue;
-          }
-          if (flowResult.kind === "ambiguous") {
-            exceptions.push({
-              record: r.externalId,
-              kind: "payment",
-              category: "ambiguous_bipartite_flow",
-              reason: flowResult.reason,
-            });
-            ambiguousCount++;
-            continue;
-          }
         }
       }
       exceptions.push({
@@ -633,12 +544,12 @@ export function runDeterministicReconciliation(
     const bankAmt = BigInt(bank.amountPaise);
     const diff = net - bankAmt;
     const absDiff = diff < 0n ? -diff : diff;
-    if (absDiff > tolerance || bankAmt <= 0n || bankAmt > gross) {
+    if (absDiff !== 0n || bankAmt <= 0n || bankAmt > gross) {
       exceptions.push({
         record: r.externalId,
         kind: "payout",
         category: "net_amount_mismatch",
-        reason: `Bank credit ${bank.amountPaise}p differs from expected net ${net.toString()}p`,
+        reason: `Bank credit ${bank.amountPaise}p differs from expected net ${net.toString()}p${absDiff <= tolerance ? " (within review threshold)" : ""}; verify the source fee before settlement`,
       });
       continue;
     }
@@ -657,22 +568,14 @@ export function runDeterministicReconciliation(
     if (rejectedSettlement(`settle/${r.id}`, bank)) continue;
 
     if (isApproved(`book/${payment.id}`)) {
-      const effectiveFee = gross - bankAmt;
-      const isToleranceMatch = absDiff > 0n;
       propose({
         key: `settle/${r.id}`,
-        ruleId: isToleranceMatch
-          ? "RX-SETTLE-TOLERANCE"
-          : fee > 0n
-            ? "RX-SETTLE-FEE"
-            : "RX-SETTLE-EXACT",
+        ruleId: fee > 0n ? "RX-SETTLE-FEE" : "RX-SETTLE-EXACT",
         ruleVersion: "2.0.0",
-        title: isToleranceMatch ? "Confirm settlement within fee tolerance" : "Confirm net settlement",
-        explanation: isToleranceMatch
-          ? `Bank ${bank.externalId} (${bankAmt}p) settled within ${tolerance}p tolerance (effective fee ${effectiveFee}p)`
-          : `Bank ${bank.externalId} (${net.toString()}p) + fee (${fee.toString()}p) settles payout ${r.externalId}`,
+        title: "Confirm net settlement",
+        explanation: `Bank ${bank.externalId} (${net.toString()}p) + fee (${fee.toString()}p) settles payout ${r.externalId}`,
         confidence: "deterministic",
-        score: isToleranceMatch ? 750 : fee > 0n ? 950 : 1000,
+        score: fee > 0n ? 950 : 1000,
         date: bank.businessDate,
         evidence: [
           `bank/${bank.externalId}`,
@@ -680,7 +583,7 @@ export function runDeterministicReconciliation(
           `payment/${payment.externalId}`,
         ],
         discrepancyPaise: diff.toString(),
-        legs: buildSettlementLegs(gross, isToleranceMatch ? effectiveFee : fee).map((l) => [
+        legs: buildSettlementLegs(gross, fee).map((l) => [
           l.account,
           l.amount.toString(),
         ]),

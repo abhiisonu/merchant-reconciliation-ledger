@@ -4,7 +4,7 @@ import { reviewProposal } from "../dist/reconcile.js";
 
 const evidence = ["bank/B", "payout/S", "payment/P"];
 
-function mockClient(inserted = 1) {
+function mockClient(inserted = 1, discrepancy = "0") {
   return {
     async query(sql, params) {
       if (sql.includes("FROM match_proposals")) {
@@ -14,13 +14,14 @@ function mockClient(inserted = 1) {
               id: "id",
               key: "settle/3",
               status: "pending",
+              discrepancy_paise: discrepancy,
               evidence,
-              title: "Tolerance",
+              title: "Settlement",
               business_date: "2026-12-01",
               legs: [
-                ["Bank", "981"],
+                ["Bank", "980"],
                 ["Gateway clearing", "-1000"],
-                ["Processing fees", "19"],
+                ["Processing fees", "20"],
               ],
             },
           ],
@@ -47,10 +48,10 @@ function mockClient(inserted = 1) {
   };
 }
 
-test("tolerance approval stores the journal's effective fee and net", async () => {
+test("settlement approval stores the journal fee and net", async () => {
   const client = mockClient();
   await reviewProposal(client, "settle/3", "approved", evidence);
-  assert.deepEqual(client.settlement.slice(4), ["1000", "19", "981", "10"]);
+  assert.deepEqual(client.settlement.slice(4), ["1000", "20", "980", "10"]);
   assert.equal(client.decided, true);
 });
 
@@ -61,4 +62,10 @@ test("a payout conflict aborts review before a second approval is recorded", asy
     /already settled/,
   );
   assert.equal(client.decided, undefined);
+});
+
+test("a legacy discrepant settlement cannot be approved", async () => {
+  const client = mockClient(1, "1");
+  await assert.rejects(reviewProposal(client, "settle/3", "approved", evidence), /corrected source evidence/);
+  assert.equal(client.settlement, undefined);
 });

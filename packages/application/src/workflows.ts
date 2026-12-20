@@ -14,7 +14,6 @@ import {
   buildAdjustmentLegs,
   buildAllocationLegs,
   buildUnallocationLegs,
-  solveBipartiteAllocationFlow,
   type InvoiceStatus,
   type PaymentStatus,
 } from "@rupeetrace/domain";
@@ -482,90 +481,4 @@ export async function unallocatePayment(
 
   await invalidateAllocationProposals(client, pay.external_id, [inv.external_id]);
   return { journalId };
-}
-
-/**
- * Runs Edmonds-Karp Max-Flow over all open unallocated payments and unpaid invoices
- * sharing references, returning either a mathematically unique optimal allocation plan
- * or an explicit residual-cycle ambiguity diagnosis.
- */
-export async function computeOptimalAllocationFlow(client: PoolClient) {
-  const openPayments = (
-    await client.query<{
-      id: string;
-      external_id: string;
-      reference: string;
-      business_date: string;
-      amount_paise: string;
-      allocated_paise: string;
-    }>(
-      `SELECT id::text, external_id, reference, business_date::text, (amount_paise-returned_paise)::text AS amount_paise, allocated_paise::text
-       FROM payments
-       WHERE status IN ('unallocated', 'partially_allocated') AND amount_paise > allocated_paise+returned_paise
-       ORDER BY business_date ASC, id ASC
-       LIMIT 201`,
-    )
-  ).rows;
-
-  const openInvoices = (
-    await client.query<{
-      id: string;
-      external_id: string;
-      reference: string;
-      business_date: string;
-      amount_paise: string;
-      allocated_paise: string;
-    }>(
-      `SELECT id::text, external_id, reference, business_date::text, amount_paise::text, allocated_paise::text
-       FROM invoices
-       WHERE status IN ('open', 'partially_paid')
-       ORDER BY business_date ASC, id ASC
-       LIMIT 201`,
-    )
-  ).rows;
-
-  if (openPayments.length > 200 || openInvoices.length > 200) {
-    throw new ConflictError("Allocation flow exceeds the 200-record limit on either side. Narrow the outstanding workload before running this analysis.");
-  }
-
-  const invByRef = new Map<string, typeof openInvoices>();
-  for (const inv of openInvoices) {
-    const list = invByRef.get(inv.reference) ?? [];
-    list.push(inv);
-    invByRef.set(inv.reference, list);
-  }
-
-  const flowRes = solveBipartiteAllocationFlow(
-    openPayments.map((p) => ({
-      id: p.id,
-      unallocatedPaise: BigInt(p.amount_paise) - BigInt(p.allocated_paise),
-      compatibleInvoiceIds: (invByRef.get(p.reference) ?? [])
-        .filter(i => i.business_date <= p.business_date)
-        .map(i => i.id),
-    })),
-    openInvoices.map((i) => ({
-      id: i.id,
-      remainingPaise: BigInt(i.amount_paise) - BigInt(i.allocated_paise),
-    })),
-  );
-
-  if (flowRes.kind === "unique") {
-    return {
-      kind: "unique" as const,
-      totalFlowPaise: flowRes.totalFlow.toString(),
-      edges: flowRes.edges.map((e) => ({
-        paymentId: e.paymentId,
-        invoiceId: e.invoiceId,
-        amountPaise: e.amountPaise.toString(),
-      })),
-    };
-  }
-  if (flowRes.kind === "ambiguous") {
-    return {
-      kind: "ambiguous" as const,
-      totalFlowPaise: flowRes.totalFlow.toString(),
-      reason: flowRes.reason,
-    };
-  }
-  return { kind: "empty" as const };
 }

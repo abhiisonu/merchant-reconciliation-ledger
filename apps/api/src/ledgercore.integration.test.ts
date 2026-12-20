@@ -18,7 +18,6 @@ import {
   postJournal,
   reviewProposal,
   rollbackImportBatch,
-  computeOptimalAllocationFlow,
   runReconciliation,
   setAccountingPeriodStatus,
   unallocatePayment,
@@ -696,28 +695,6 @@ it("quarantines both conflicting occurrences regardless of input order and rejec
     expect(current!.runId).not.toBe(old!.runId);
     await expect(withTransaction(pool,ctx,{write:true},c=>reviewProposal(c,old!.key,"approved",old!.evidence,old!.runId!))).rejects.toThrow("newer run");
     await withTransaction(pool,ctx,{write:true},c=>reviewProposal(c,current!.key,"approved",current!.evidence,current!.runId!));
-  }
-});
-
-it("refuses a partial allocation-flow result when the workspace exceeds the search limit", async () => {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query(`
-      CREATE TEMP TABLE payments AS
-      SELECT g::text AS id, g::text AS external_id, 'R'::text AS reference,
-             100::bigint AS amount_paise, 0::bigint AS allocated_paise,
-             0::bigint AS returned_paise, 'unallocated'::text AS status,
-             CURRENT_DATE AS business_date FROM generate_series(1,201) g;
-      CREATE TEMP TABLE invoices AS
-      SELECT 'I'::text AS id, 'I'::text AS external_id, 'R'::text AS reference,
-             100::bigint AS amount_paise, 0::bigint AS allocated_paise,
-             'open'::text AS status, CURRENT_DATE AS business_date;
-    `);
-    await expect(computeOptimalAllocationFlow(client)).rejects.toThrow("200-record limit");
-  } finally {
-    await client.query("ROLLBACK");
-    client.release();
   }
 });
 

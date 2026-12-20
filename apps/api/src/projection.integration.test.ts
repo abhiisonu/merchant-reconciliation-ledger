@@ -65,7 +65,7 @@ const single = [
   "invoice,I-1,ORDER-1,2026-12-01,10000,0",
   "payment,P-1,ORDER-1,2026-12-01,10000,0",
   "payout,S-1,P-1,2026-12-02,10000,100",
-  "bank,B-1,S-1,2026-12-02,9901,0",
+  "bank,B-1,S-1,2026-12-02,9900,0",
 ];
 
 async function failedChecks(client: PoolClient) {
@@ -137,11 +137,11 @@ describe("Ledger projections against independent evidence and journal legs", () 
       ]);
     }));
 
-  it("accepts a tolerance-adjusted fee but rejects changes that still net to gross", () =>
+  it("detects an altered fee even when settlement still nets to gross", () =>
     scenario(single, async (client) => {
       const changed = await asOwner(
         client,
-        "UPDATE settlements SET fee_paise = 100, net_paise = 9900 WHERE tenant = current_setting('app.tenant')",
+        "UPDATE settlements SET fee_paise = 99, net_paise = 9901 WHERE tenant = current_setting('app.tenant')",
       );
       expect(changed.rowCount).toBe(1);
       expect(await failedChecks(client)).toEqual(["settlement_integrity"]);
@@ -180,8 +180,8 @@ describe("Ledger projections against independent evidence and journal legs", () 
         bookedOn: "2026-12-03",
         eventType: "reversal",
         legs: [
-          { account: "Bank", amountPaise: "-9901" },
-          { account: "Processing fees", amountPaise: "-99" },
+          { account: "Bank", amountPaise: "-9900" },
+          { account: "Processing fees", amountPaise: "-100" },
           { account: "Gateway clearing", amountPaise: "10000" },
         ],
       });

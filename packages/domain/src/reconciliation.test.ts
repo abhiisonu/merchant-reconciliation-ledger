@@ -11,25 +11,15 @@ function evidence(kind: EvidenceRecord["kind"], id: string, reference: string, a
   return { kind, id, externalId: id, reference, amountPaise: amount.toString(), feePaise: "0", businessDate: "2026-12-01" };
 }
 
-it.each([[65, 65], [2, 255]])("holds oversized %i by %i allocation graphs for review", (payments, invoices) => {
+it.each([[65, 65], [2, 255]])("holds %i payments and %i invoices for manual review", (payments, invoices) => {
   const rows = [
     ...Array.from({ length: payments }, (_, i) => evidence("payment", "p"+i, "order", 1n)),
     ...Array.from({ length: invoices }, (_, i) => evidence("invoice", "i"+i, "order", 2n)),
   ];
   const result = runDeterministicReconciliation(rows, new Map(rows.map(r => ["book/"+r.id, "approved"])));
   expect(result.proposals).toEqual([]);
-  expect(result.ambiguousCount).toBe(1);
-  expect(result.exceptions[0]?.reason).toContain("Allocation graph limit exceeded");
-});
-
-it("explains conditional flow uniqueness and bounds individual legs even when total flow exceeds MAX_PAISE", () => {
-  const rows = [MAX_PAISE, 1n].flatMap((amount, i) => [
-    evidence("payment", "p"+i, "order", amount),
-    evidence("invoice", "i"+i, "order", amount),
-  ]);
-  const result = runDeterministicReconciliation(rows, new Map(rows.map(r => ["book/"+r.id, "approved"])));
-  expect(result.proposals.map(p => p.legs[0]?.[1])).toEqual([MAX_PAISE.toString(), "1"]);
-  expect(result.proposals.every(p => p.explanation.includes("exact-amount preference"))).toBe(true);
+  expect(result.ambiguousCount).toBe(payments);
+  expect(result.exceptions[0]?.reason).toContain("manual allocation required");
 });
 
 it("withholds a batch whose net fits but whose gross would overflow a journal leg", () => {
@@ -232,7 +222,7 @@ it("settles payouts for already-allocated payments using grossAmountPaise", () =
   expect(res.proposals.map((p) => p.key)).toEqual(["settle/po1"]);
 });
 
-it("excludes date-inverted payments from M:N Edmonds-Karp allocation", () => {
+it("excludes date-inverted payments from many-to-many allocation", () => {
   const rows: EvidenceRecord[] = [
     { id: "i1", kind: "invoice", externalId: "INV-1", reference: "REF-1", businessDate: "2026-12-01", amountPaise: "1000", feePaise: "0" },
     { id: "p1", kind: "payment", externalId: "PAY-1", reference: "REF-1", businessDate: "2026-12-02", amountPaise: "1000", feePaise: "0" },

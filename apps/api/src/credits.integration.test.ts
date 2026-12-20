@@ -4,7 +4,6 @@ import { createPgPool, withTransaction } from "@rupeetrace/database";
 import {
   importCsv,
   allocatePayment,
-  computeOptimalAllocationFlow,
   unallocatePayment,
   recordPaymentReturn,
   reversePaymentReturn,
@@ -82,9 +81,7 @@ test("manual allocation and flow analysis exclude invoices issued after the paym
   await expect(tx(true, c => allocatePayment(c, {
     paymentId, allocations: [{ invoiceId: today, amountPaise: "40" }, { invoiceId: future, amountPaise: "60" }],
   }))).rejects.toThrow("Payment predates invoice Future");
-  expect(await tx(false, c => computeOptimalAllocationFlow(c))).toEqual({
-    kind: "unique", totalFlowPaise: "40", edges: [{ paymentId, invoiceId: today, amountPaise: "40" }],
-  });
+
 });
 
 test("a reviewed missing reference posts once across competing reviewers", async () => {

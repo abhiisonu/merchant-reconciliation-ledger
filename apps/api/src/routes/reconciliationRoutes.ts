@@ -2,7 +2,6 @@ import {
   MAX_EXACT_APPROVALS,
   NotFoundError,
   approveExactProposals,
-  computeOptimalAllocationFlow,
   enqueueJob,
   listAuditEvents,
   listExceptions,
@@ -76,20 +75,6 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
             tolerancePaise: body?.tolerancePaise ?? "0",
           }),
         }),
-      );
-    } catch (err) {
-      return mapError(err, reply);
-    }
-  });
-
-  app.post("/api/v1/reconciliation/flow-solve", async (req, reply) => {
-    try {
-      const m = member(req);
-      return await withTransaction(
-        pool,
-        { tenant: m.tenant, actor: m.login },
-        { write: false },
-        computeOptimalAllocationFlow,
       );
     } catch (err) {
       return mapError(err, reply);

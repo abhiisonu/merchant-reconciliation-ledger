@@ -27,7 +27,6 @@ export function paiseJson(value: bigint): string {
 
 export * from "./accounting.js";
 export * from "./csv.js";
-export * from "./graphMatching.js";
 export * from "./gstin.js";
 export * from "./reconciliation.js";
 export * from "./stateMachine.js";

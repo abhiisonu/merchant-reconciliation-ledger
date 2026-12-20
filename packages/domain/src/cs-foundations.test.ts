@@ -5,47 +5,8 @@ import {
   PROPOSAL_TRANSITIONS,
   assertTransition,
   runDeterministicReconciliation,
-  solveBipartiteAllocationFlow,
   type EvidenceRecord,
 } from "./index.js";
-
-describe("Edmonds-Karp Bipartite Max-Flow Allocation Solver", () => {
-  it("computes unique maximum flow across multi-payment multi-invoice DAG", () => {
-    const res = solveBipartiteAllocationFlow(
-      [
-        { id: "P1", unallocatedPaise: 10000n, compatibleInvoiceIds: ["I1"] },
-        { id: "P2", unallocatedPaise: 15000n, compatibleInvoiceIds: ["I1", "I2"] },
-      ],
-      [
-        { id: "I1", remainingPaise: 15000n },
-        { id: "I2", remainingPaise: 10000n },
-      ],
-    );
-    expect(res.kind).toBe("unique");
-    if (res.kind === "unique") {
-      expect(res.totalFlow).toBe(25000n);
-      expect(res.edges).toEqual([
-        { paymentId: "P1", invoiceId: "I1", amountPaise: 10000n },
-        { paymentId: "P2", invoiceId: "I1", amountPaise: 5000n },
-        { paymentId: "P2", invoiceId: "I2", amountPaise: 10000n },
-      ]);
-    }
-  });
-
-  it("detects residual alternating cycle ambiguity instead of picking arbitrary flow", () => {
-    const res = solveBipartiteAllocationFlow(
-      [
-        { id: "P1", unallocatedPaise: 10000n, compatibleInvoiceIds: ["I1", "I2"] },
-        { id: "P2", unallocatedPaise: 10000n, compatibleInvoiceIds: ["I1", "I2"] },
-      ],
-      [
-        { id: "I1", remainingPaise: 10000n },
-        { id: "I2", remainingPaise: 10000n },
-      ],
-    );
-    expect(res.kind).toBe("ambiguous");
-  });
-});
 
 describe("Formal FSM Transition Guards", () => {
   it("permits legal transitions and rejects illegal state jumps", () => {
@@ -65,7 +26,7 @@ describe("Formal FSM Transition Guards", () => {
 });
 
 describe("Reconciliation integration", () => {
-  it("solves unique M:N bipartite allocations inline inside runDeterministicReconciliation", () => {
+  it("routes a many-to-many reference to manual allocation", () => {
     const rows: EvidenceRecord[] = [
       { id: "i1", kind: "invoice", externalId: "INV-A", reference: "ORD-MN", businessDate: "2026-12-01", amountPaise: "50000", feePaise: "0" },
       { id: "i2", kind: "invoice", externalId: "INV-B", reference: "ORD-MN", businessDate: "2026-12-01", amountPaise: "70000", feePaise: "0" },
@@ -79,9 +40,7 @@ describe("Reconciliation integration", () => {
       ["book/p2", "approved"],
     ]);
     const res = runDeterministicReconciliation(rows, decided);
-    expect(res.proposals.map((p) => p.ruleId)).toEqual([
-      "RX-ALLOC-FLOW-UNIQUE",
-      "RX-ALLOC-FLOW-UNIQUE",
-    ]);
+    expect(res.proposals).toEqual([]);
+    expect(res.exceptions.some(e => e.category === "ambiguous_allocation")).toBe(true);
   });
 });

@@ -15,7 +15,7 @@ flowchart LR
 ## Financial boundaries
 
 - Imports retain source identities, row fingerprints and quarantined conflicts. Database uniqueness catches replay.
-- The pure engine proposes exact, partial and grouped allocations. It uses bounded subset search and rejects unresolved ambiguity. Dense allocation search remains bounded.
+- The pure engine proposes exact, partial and grouped allocations. It uses bounded subset search and rejects unresolved ambiguity. References shared by multiple payments and multiple invoices require explicit manual allocation.
 - A reviewer approves a proposal against its run ID. Evidence changes invalidate old proposals.
 - Posting acquires the merchant lock, checks outstanding balances and writes the journal, postings, decision and audit event in one transaction.
 - Reversals create compensating entries. Existing postings remain immutable.
@@ -25,4 +25,4 @@ flowchart LR
 
 The worker claims queued reconciliation and integrity jobs with FOR UPDATE SKIP LOCKED. An expired claim is recovered and a displaced claimant cannot commit financial work. The default deployment consists of the API, worker and database. Rate limiting is local to the API instance. Authenticated sessions establish the tenant and role, and PostgreSQL tenant policies enforce row scope. Historic migration records are retained for upgrade compatibility.
 
-The placement edition omits OCR services, Redis, Merkle proof endpoints and simulated event delivery. Audit events and their integrity checks remain. See the README for the synthetic workflow and reproducible verification commands.
+The placement edition omits OCR services, Redis, Merkle proof endpoints and simulated event delivery. Audit events and their integrity checks remain. Bank credits differing from the reported net become exceptions even within a review threshold. Existing historical journals are retained. Migration 035 retires pending legacy max-flow and tolerance proposals. See the README for the synthetic workflow and reproducible verification commands.
