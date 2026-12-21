@@ -53,6 +53,7 @@ export interface ReconciliationResult {
 
 export interface ReconciliationOptions {
   tolerancePaise?: bigint;
+  closedTransferReferences?: ReadonlySet<string>;
 }
 
 export interface SubsetCandidate {
@@ -194,6 +195,7 @@ export function runDeterministicReconciliation(
   options: ReconciliationOptions = {},
 ): ReconciliationResult {
   const tolerance = options.tolerancePaise ?? 0n;
+  const closedTransfers = options.closedTransferReferences ?? new Set<string>();
   const proposals: EngineProposal[] = [];
   const exceptions: EngineException[] = [];
   const summary: Record<string, number> = {};
@@ -476,6 +478,7 @@ export function runDeterministicReconciliation(
     return true;
   };
 
+  const transferReference = (p: EvidenceRecord) => /^UTR_([A-Z0-9]{6,24})--/.exec(p.externalId)?.[1];
   // Pass 4: 1-to-1 Fee-aware & tolerance-aware payout-to-bank settlement
   for (const r of uniqueRows) {
     if (r.kind !== "payout") continue;
@@ -523,6 +526,11 @@ export function runDeterministicReconciliation(
         category: "date_inversion",
         reason: `Payout ${r.externalId} predates payment ${payment.externalId}`,
       });
+      continue;
+    }
+    if (transferReference(r)) continue;
+    if (closedTransfers.has(r.externalId)) {
+      exceptions.push({record:r.externalId,kind:"payout",category:"ambiguous_bank_settlement",reason:"Transfer reference was previously settled"});
       continue;
     }
     if (matchingBanks.length === 0) {
@@ -597,7 +605,7 @@ export function runDeterministicReconciliation(
       (r) =>
         r.kind === "payout" &&
         !matchedPayoutIds.has(r.id) &&
-        !banksByRef.has(r.externalId) &&
+        (!banksByRef.has(r.externalId) || Boolean(transferReference(r))) &&
         paymentsByExtId.has(r.reference) &&
         (payoutsByRef.get(r.reference)?.length ?? 0) === 1 &&
         (paymentsByExtId.get(r.reference)!.grossAmountPaise ??
@@ -609,7 +617,6 @@ export function runDeterministicReconciliation(
 
   // Compute all claims against the same pool. Consuming a batch greedily
   // would let import order decide which of two credits owns its payouts.
-  const transferReference = (p: EvidenceRecord) => /^UTR_([A-Z0-9]{6,24})--/.exec(p.externalId)?.[1];
   const transferGroups = new Map<string, EvidenceRecord[]>();
   // Include every payout with a known transfer reference, including ineligible
   // portions. A partial group must never be mistaken for a full settlement.
@@ -624,20 +631,20 @@ export function runDeterministicReconciliation(
   const uncertain = new Set<string>();
   const searches = new Map<string, SubsetSearchResult>();
   const candidates = uniqueRows.filter(bank =>
-    bank.kind === "bank" && !matchedBankIds.has(bank.id) && !payoutsByExtId.has(bank.reference));
+    bank.kind === "bank" && !matchedBankIds.has(bank.id) && (!payoutsByExtId.has(bank.reference) || closedTransfers.has(bank.reference)));
   // Never process just a prefix. Any skipped bank could compete for a payout.
-  let overBudget = candidates.length * unmatchedPayouts.length > 1_000_000;
+  const unlinkedBanks = candidates.filter(bank => !transferGroups.has(bank.reference) && !closedTransfers.has(bank.reference));
+  const unlinkedPayouts = unmatchedPayouts.filter(payout => !transferReference(payout));
+  let overBudget = unlinkedBanks.length * unlinkedPayouts.length > 1_000_000;
   // A small payout pool can still cause thousands of expensive half-table builds.
   // Preflight all credits before issuing any claim, independent of input order.
   if (!overBudget) {
     let states = 0;
-    for (const bank of candidates) {
+    for (const bank of unlinkedBanks) {
       const target = BigInt(bank.amountPaise);
       let count = 0;
-      if (transferGroups.has(bank.reference)) continue;
-      for (const p of unmatchedPayouts) {
+      for (const p of unlinkedPayouts) {
         if (p.businessDate > bank.businessDate) break;
-        if (transferReference(p)) continue;
         const net = BigInt(p.amountPaise) - BigInt(p.feePaise);
         if (net > 0n && net <= target) count++;
         if (count > MAX_SUBSET_CANDIDATES) break;
@@ -650,12 +657,12 @@ export function runDeterministicReconciliation(
     }
   }
   for (const bank of candidates) {
-    if (overBudget) {
-      searches.set(bank.id, { kind: "ambiguous", count: 0 });
-      continue;
-    }
     const bankAmt = BigInt(bank.amountPaise);
     const linked = transferGroups.get(bank.reference);
+    if (closedTransfers.has(bank.reference)) {
+      searches.set(bank.id, {kind: "ambiguous", count: 2});
+      continue;
+    }
     if (linked) {
       const fullyEligible = linked.every(p => payoutById.has(p.id) && p.businessDate <= bank.businessDate);
       const net = linked.reduce((sum,p) => sum + BigInt(p.amountPaise) - BigInt(p.feePaise), 0n);
@@ -669,10 +676,14 @@ export function runDeterministicReconciliation(
       for (const p of linked) claims.set(p.id, (claims.get(p.id) ?? 0) + 1);
       continue;
     }
+    if (overBudget) {
+      searches.set(bank.id, { kind: "ambiguous", count: 0 });
+      continue;
+    }
     const eligiblePayouts: EvidenceRecord[] = [];
-    for (const p of unmatchedPayouts) {
+    for (const p of unlinkedPayouts) {
       if (p.businessDate > bank.businessDate) break;
-      if (!matchedPayoutIds.has(p.id) && !transferReference(p)) eligiblePayouts.push(p);
+      if (!matchedPayoutIds.has(p.id)) eligiblePayouts.push(p);
     }
 
     const subset = boundedSubsetSum(
@@ -757,7 +768,7 @@ export function runDeterministicReconciliation(
         record: bank.externalId,
         kind: "bank",
         category: "ambiguous_bank_settlement",
-        reason: transferGroups.has(bank.reference) ? "Known bank transfer does not agree with its complete payout group or has duplicate credits" : subset.count === 0 ? "Payout subset search limit exceeded" : `Multiple payout combinations sum to bank credit ${bank.amountPaise}p`,
+        reason: closedTransfers.has(bank.reference) ? "Transfer reference was previously settled; investigate the new credit" : transferGroups.has(bank.reference) ? "Known bank transfer does not agree with its complete payout group or has duplicate credits" : subset.count === 0 ? "Payout subset search limit exceeded" : `Multiple payout combinations sum to bank credit ${bank.amountPaise}p`,
       });
       continue;
     }

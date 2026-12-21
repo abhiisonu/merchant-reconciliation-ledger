@@ -35,8 +35,20 @@ function render() {
     for (const [account, amount] of balances) { const row = body.insertRow(); cell(row, account); cell(row, amount.toString()); }
     const net = [...balances.values()].reduce((sum, amount) => sum + amount, 0n);
     document.querySelector("#balance-status").textContent = `${journals.size} simulated journal(s) · net ${net} paise`;
-  } catch (error) { document.querySelector("#status").textContent = error.message; document.querySelector("#proposals").replaceChildren(); }
+  } catch (error) {
+    document.querySelector("#status").textContent = error.message;
+    for (const id of ["proposals", "exceptions", "balances"]) document.querySelector("#"+id).replaceChildren();
+    document.querySelector("#balance-status").textContent = "";
+  }
 }
+input.addEventListener("input", () => {
+  for (const id of ["proposals", "exceptions", "balances"]) document.querySelector("#"+id).replaceChildren();
+  document.querySelector("#status").textContent = "Evidence changed. Run reconciliation to review the new records.";
+  document.querySelector("#balance-status").textContent = "";
+  source = "";
+  decisions.clear();
+  journals.clear();
+});
 document.querySelector("#run").onclick = render;
 document.querySelector("#reset").onclick = () => { input.value = sample; source = ""; render(); };
 input.value = sample; render();

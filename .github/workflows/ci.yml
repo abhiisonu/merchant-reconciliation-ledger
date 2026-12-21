@@ -19,5 +19,7 @@ jobs:
       - run: pnpm test:e2e
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
+      - run: pnpm exec playwright test tests/public-demo.spec.mjs --workers=1
+      - run: pnpm --filter @rupeetrace/api exec tsx ../../scripts/benchmark-merchant.mjs
       - if: failure()
         run: docker compose --profile demo logs --tail 30

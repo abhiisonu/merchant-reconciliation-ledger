@@ -1,3 +1,5 @@
+import { parseDelimitedRow } from "./importMapping.js";
+
 /**
  * Client-side preset converters for common Indian payment-gateway settlement
  * reports (Razorpay-style) and bank statements (HDFC/ICICI/SBI-style).
@@ -46,31 +48,8 @@ function normHeader(raw: string): string {
 }
 
 function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cur += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      out.push(cur.trim());
-      cur = "";
-    } else {
-      cur += ch;
-    }
-  }
-  out.push(cur.trim());
-  return out;
+  try { return parseDelimitedRow(line, ",", 1); }
+  catch { return []; }
 }
 
 function safeId(raw: string, fallback: string): string {
@@ -83,10 +62,9 @@ function safeId(raw: string, fallback: string): string {
  * Accepts optional ₹/Rs. prefix and Indian/international comma separators.
  */
 export function parseInrToPaise(raw: string): bigint | null {
-  const cleaned = raw
-    .trim()
-    .replace(/^(?:₹|rs\.?|inr)\s*/i, "")
-    .replace(/,/g, "");
+  const formatted = raw.trim().replace(/^(?:₹|rs\.?|inr)\s*/i, "");
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(formatted)) return null;
+  const cleaned = formatted.replace(/,/g, "");
   if (!cleaned || cleaned.length > 21) return null;
   const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(cleaned);
   if (!m) return null;
@@ -152,7 +130,7 @@ export function extractUtrFromNarration(narration: string, fallbackRef = ""): st
     const match = re.exec(text);
     if (match?.[1]) return safeId(upper ? match[1].toUpperCase() : match[1], "BANK-REF");
   }
-  return safeId(fallbackRef || text.slice(0, 24), "UNKNOWN-REF");
+  return /^[A-Za-z0-9_-]{1,64}$/.test(fallbackRef.trim()) ? fallbackRef.trim() : "";
 }
 
 function findCol(headers: string[], candidates: string[]): number {
@@ -163,23 +141,27 @@ function findCol(headers: string[], candidates: string[]): number {
   return -1;
 }
 
-export function detectIndianFormat(csv: string): IndianFormatId | null {
-  const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/);
+function findReportHeader(lines: string[]): { format: IndianFormatId; index: number; headers: string[] } | null {
   for (let i = 0; i < Math.min(lines.length, 15); i++) {
     const line = lines[i]?.trim() ?? "";
     if (!line || !line.includes(",")) continue;
     const headers = splitCsvLine(line).map(normHeader);
+    if (new Set(headers).size !== headers.length) continue;
     const hasRzpId = findCol(headers, ["entity_id", "payment_id", "transaction_id"]) >= 0;
     const hasRzpSettle = findCol(headers, ["settlement_id", "settlement_utr", "utr"]) >= 0;
     const hasRzpAmt = findCol(headers, ["amount", "gross_amount"]) >= 0;
-    if (hasRzpId && hasRzpSettle && hasRzpAmt) return "razorpay-settlement";
+    if (hasRzpId && hasRzpSettle && hasRzpAmt) return {format:"razorpay-settlement",index:i,headers};
 
     const hasDate = findCol(headers, ["date", "txn_date", "transaction_date", "value_date", "value_dt"]) >= 0;
     const hasNarration = findCol(headers, ["narration", "description", "particulars", "transaction_remarks", "remarks"]) >= 0;
     const hasCredit = findCol(headers, ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"]) >= 0;
-    if (hasDate && hasNarration && hasCredit) return "indian-bank-statement";
+    if (hasDate && hasNarration && hasCredit) return {format:"indian-bank-statement",index:i,headers};
   }
   return null;
+}
+
+export function detectIndianFormat(csv: string): IndianFormatId | null {
+  return findReportHeader(csv.replace(/^\uFEFF/, "").split(/\r?\n/))?.format ?? null;
 }
 
 function convertRazorpay(lines: string[], headerIdx: number, headers: string[]): IndianConversionResult {
@@ -191,54 +173,80 @@ function convertRazorpay(lines: string[], headerIdx: number, headers: string[]):
   const orderIdx = findCol(headers, ["order_id", "reference", "receipt"]);
   const settleIdx = findCol(headers, ["settlement_id", "payout_id"]);
   const utrIdx = findCol(headers, ["settlement_utr", "utr"]);
-  const dateIdx = findCol(headers, ["created_at", "settled_at", "date", "settlement_date"]);
+  const dateIdx = findCol(headers, ["created_at", "date"]);
+  const settlementDateIdx = findCol(headers, ["settled_at", "settlement_date"]);
+  const currencyIdx = findCol(headers, ["currency"]);
+  const creditIdx = findCol(headers, ["credit", "net_amount"]);
+  const debitIdx = findCol(headers, ["debit"]);
+  const settledIdx = findCol(headers, ["settled"]);
+  const holdIdx = findCol(headers, ["on_hold"]);
 
   const out = [CANONICAL_HEADER];
   let convertedRows = 0;
   let skippedRows = 0;
   const notes: string[] = [];
   let gstFoldedCount = 0;
+  const blocked = new Set<string>();
+  const converted: { groups: string[]; lines: string[] }[] = [];
 
   for (let i = headerIdx + 1; i < lines.length; i++) {
     const raw = lines[i]?.trim() ?? "";
     if (!raw) continue;
     const cols = splitCsvLine(raw);
+    if (!cols.length || cols.length !== headers.length) return { format: "razorpay-settlement", label: "Razorpay settlement report", csv: CANONICAL_HEADER, convertedRows: 0, skippedRows: lines.length - headerIdx - 1, notes: ["Malformed CSV row. Correct the source before converting."] };
+    const groups = [cols[utrIdx], cols[settleIdx]].filter(Boolean).map(value => value!.trim().toUpperCase());
+    const skip = () => { skippedRows++; for (const group of groups.length ? groups : [""]) blocked.add(group); };
+    if ((currencyIdx >= 0 && cols[currencyIdx]?.toUpperCase() !== "INR") ||
+        (settledIdx >= 0 && cols[settledIdx]?.toLowerCase() !== "true") ||
+        (holdIdx >= 0 && cols[holdIdx]?.toLowerCase() !== "false")) { skip(); continue; }
     const type = (typeIdx >= 0 ? cols[typeIdx] : "payment")?.toLowerCase() ?? "payment";
     if (type !== "payment" && type !== "capture") {
-      skippedRows++;
+      skip();
       continue;
     }
     const entityId = (cols[idIdx] ?? "").trim();
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(entityId)) { skippedRows++; continue; }
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(entityId)) { skip(); continue; }
     const date = normalizeIndianDate(cols[dateIdx] ?? "");
     const gross = parseInrToPaise(cols[amountIdx] ?? "");
-    if (!date || gross === null || gross <= 0n) {
-      skippedRows++;
+    const settlementDate = settlementDateIdx >= 0 ? normalizeIndianDate(cols[settlementDateIdx] ?? "") : date;
+    if (!date || !settlementDate || settlementDate < date || gross === null || gross <= 0n) {
+      skip();
       continue;
     }
     const fee = feeIdx >= 0 ? parseInrToPaise(cols[feeIdx] ?? "") : 0n;
     const tax = taxIdx >= 0 ? parseInrToPaise(cols[taxIdx] ?? "") : 0n;
-    if (fee === null || tax === null) { skippedRows++; continue; }
+    if (fee === null || tax === null) { skip(); continue; }
     if (tax > 0n) gstFoldedCount++;
-    const totalFee = fee + tax;
+    const reportedCredit = creditIdx >= 0 ? parseInrToPaise(cols[creditIdx] ?? "") : null;
+    const debit = debitIdx >= 0 ? parseInrToPaise(cols[debitIdx] || "0") : 0n;
+    const totalFee = creditIdx >= 0 && reportedCredit !== null ? gross - reportedCredit : fee + tax;
+    if (debit !== 0n || (creditIdx >= 0 && (reportedCredit === null || totalFee < 0n ||
+        (totalFee !== fee && totalFee !== fee + tax)))) { skip(); continue; }
     if (totalFee >= gross) {
-      skippedRows++;
+      skip();
       continue;
     }
-    const ref = safeId((orderIdx >= 0 ? cols[orderIdx] : "") || entityId, entityId);
+    const ref = (cols[orderIdx] || entityId).trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(ref)) { skip(); continue; }
     const utr = (utrIdx >= 0 ? cols[utrIdx] ?? "" : "").trim().toUpperCase();
     const settlement = (settleIdx >= 0 ? cols[settleIdx] ?? "" : "").trim();
+    if (utr && !/^[A-Z0-9]{6,24}$/.test(utr)) { skip(); continue; }
     // A reserved prefix preserves independent transfer identity across payout portions.
     const payoutId = /^[A-Z0-9]{6,24}$/.test(utr) ? `UTR_${utr}--${entityId}`
       : /^[A-Za-z0-9_-]+$/.test(settlement) ? `${settlement}-${entityId}` : "";
-    if (!payoutId || payoutId.length > 64) { skippedRows++; continue; }
-    out.push(`payment,${entityId},${ref},${date},${gross},0`);
-    out.push(`payout,${payoutId},${entityId},${date},${gross},${totalFee}`);
-    convertedRows += 2;
+    if (!payoutId || payoutId.length > 64) { skip(); continue; }
+    converted.push({ groups, lines: [`payment,${entityId},${ref},${date},${gross},0`,
+      `payout,${payoutId},${entityId},${settlementDate},${gross},${totalFee}`] });
   }
 
+  for (const row of converted) {
+    if (blocked.has("") || row.groups.some(group => blocked.has(group))) { skippedRows++; continue; }
+    out.push(...row.lines);
+    convertedRows += row.lines.length;
+  }
+  if (blocked.size) notes.push("Held transfer groups with unsupported or invalid members. Review their source records separately.");
   if (gstFoldedCount > 0) {
-    notes.push(`Combined gateway fee + tax (GST) into fee_paise for ${gstFoldedCount} row(s).`);
+    notes.push(`Checked gateway fee and tax (GST) for ${gstFoldedCount} row(s).`);
   }
   if (skippedRows > 0) {
     notes.push(`Skipped ${skippedRows} non-payment or invalid row(s) (e.g. refunds/adjustments — record those via Payment Returns).`);
@@ -258,6 +266,8 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
   const narrIdx = findCol(headers, ["narration", "description", "particulars", "transaction_remarks", "remarks"]);
   const refIdx = findCol(headers, ["chq_ref_no", "chq_no", "ref_no", "reference", "reference_no"]);
   const creditIdx = findCol(headers, ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"]);
+  const debitIdx = findCol(headers, ["withdrawal_amt", "withdrawal", "debit", "debit_amount", "dr_amt"]);
+  const currencyIdx = findCol(headers, ["currency"]);
 
   const out = [CANONICAL_HEADER];
   let convertedRows = 0;
@@ -270,7 +280,9 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
     const cols = splitCsvLine(raw);
     const credit = parseInrToPaise(cols[creditIdx] ?? "");
     const date = normalizeIndianDate(cols[dateIdx] ?? "");
-    if (!date || credit === null || credit <= 0n) {
+    if (cols.length !== headers.length || !date || credit === null || credit <= 0n ||
+        (debitIdx >= 0 && parseInrToPaise(cols[debitIdx] || "0") !== 0n) ||
+        (currencyIdx >= 0 && cols[currencyIdx]?.toUpperCase() !== "INR")) {
       skippedRows++;
       continue;
     }
@@ -278,7 +290,8 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
     const chqRef = refIdx >= 0 ? cols[refIdx] ?? "" : "";
     const utr = extractUtrFromNarration(narration, chqRef);
     if (utr !== safeId(chqRef, "UNKNOWN-REF") && utr !== "UNKNOWN-REF") extractedUtrCount++;
-    const rowId = safeId(chqRef || utr, `BNK-${i}`);
+    const rowId = (chqRef || utr).trim();
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(rowId) || !utr) { skippedRows++; continue; }
     out.push(`bank,${rowId},${utr},${date},${credit},0`);
     convertedRows++;
   }
@@ -301,24 +314,45 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
 }
 
 export function convertIndianExportCsv(csv: string): IndianConversionResult | null {
+  if (csv.length > 2_000_000) return null;
   const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/);
-  for (let i = 0; i < Math.min(lines.length, 15); i++) {
-    const line = lines[i]?.trim() ?? "";
-    if (!line || !line.includes(",")) continue;
-    const headers = splitCsvLine(line).map(normHeader);
-    const hasRzpId = findCol(headers, ["entity_id", "payment_id", "transaction_id"]) >= 0;
-    const hasRzpSettle = findCol(headers, ["settlement_id", "settlement_utr", "utr"]) >= 0;
-    const hasRzpAmt = findCol(headers, ["amount", "gross_amount"]) >= 0;
-    if (hasRzpId && hasRzpSettle && hasRzpAmt) {
-      return convertRazorpay(lines, i, headers);
-    }
+  const report = findReportHeader(lines);
+  if (!report) return null;
+  return report.format === "razorpay-settlement"
+    ? convertRazorpay(lines,report.index,report.headers)
+    : convertIndianBank(lines,report.index,report.headers);
+}
 
-    const hasDate = findCol(headers, ["date", "txn_date", "transaction_date", "value_date", "value_dt"]) >= 0;
-    const hasNarration = findCol(headers, ["narration", "description", "particulars", "transaction_remarks", "remarks"]) >= 0;
-    const hasCredit = findCol(headers, ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"]) >= 0;
-    if (hasDate && hasNarration && hasCredit) {
-      return convertIndianBank(lines, i, headers);
-    }
-  }
-  return null;
+/** Accept an offline export of the documented settlement reconciliation API envelope. */
+export function convertRazorpayApiExport(source: string): IndianConversionResult | null {
+  if (!source.trimStart().startsWith("{") || source.length > 2_000_000) return null;
+  let envelope: unknown;
+  try { envelope = JSON.parse(source); } catch { return null; }
+  if (!envelope || typeof envelope !== "object" || !("items" in envelope) ||
+      !Array.isArray(envelope.items) || !("entity" in envelope) || envelope.entity !== "collection") return null;
+  const items: unknown[] = envelope.items;
+  if (items.length > 2500 || !items.length) return null;
+  const fields = ["entity_id","type","order_id","settlement_id","settlement_utr","created_at","settled_at",
+    "amount","fee","tax","credit","debit","currency","settled","on_hold"];
+  const money = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? (BigInt(value) / 100n).toString() + "." + (BigInt(value) % 100n).toString().padStart(2,"0") : "";
+  const date = (value: unknown) => {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 253402214399) return "";
+    const result = new Date((value + 19800) * 1000);
+    return Number.isFinite(result.getTime()) ? result.toISOString().slice(0,10) : "";
+  };
+  const quote = (value: unknown) => '"' + String(value ?? "").replaceAll('"','""') + '"';
+  const rows = items.map(item => {
+    const record = item && typeof item === "object" ? item as Record<string,unknown> : {};
+    return fields.map(field => {
+      const value = record[field];
+      if (["amount","fee","tax","credit","debit"].includes(field)) return quote(money(value));
+      if (field === "created_at" || field === "settled_at") return quote(date(value));
+      if (typeof value === "string" || typeof value === "boolean") return quote(value);
+      return '""';
+    }).join(",");
+  });
+  const result = convertIndianExportCsv([fields.join(","), ...rows].join("\n"));
+  return result && {...result, label:"Razorpay settlement API export",
+    notes:["Amounts interpreted as integer paise. Timestamps converted to Asia/Kolkata dates.", ...result.notes]};
 }

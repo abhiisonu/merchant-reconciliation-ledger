@@ -32,7 +32,7 @@ export function unitFor(label: string) {
 }
 
 // One physical line per record keeps server quarantine row numbers aligned.
-function cells(line: string, delimiter: string, row: number) {
+export function parseDelimitedRow(line: string, delimiter: string, row: number) {
   const values: string[] = [];
   let i = 0;
   while (i <= line.length) {
@@ -174,7 +174,7 @@ export function layout(source: string) {
   if (line.trim() === header && !source.includes('"')) return null;
   if (line.length > 8192) throw new Error("The header exceeds 8,192 characters.");
   const delimiter = line.includes("\t") ? "\t" : ",";
-  return { ...columnMapping(cells(line, delimiter, 1)), delimiter };
+  return { ...columnMapping(parseDelimitedRow(line, delimiter, 1)), delimiter };
 }
 
 function money(text: string, unit: string, row: number, field: string) {
@@ -229,7 +229,7 @@ export function canonicalCsv(source: string, requested?: Mapping) {
     const data =
       "records" in schema
         ? columns.map((column) => schema.records[i]!.get(column) ?? "")
-        : cells(line, schema.delimiter, row);
+        : parseDelimitedRow(line, schema.delimiter, row);
     if (data.length !== columns.length)
       throw new Error(`Row ${row} · Expected ${columns.length} columns, found ${data.length}.`);
     if (currencies.some((index) => data[index]!.toUpperCase() !== "INR"))

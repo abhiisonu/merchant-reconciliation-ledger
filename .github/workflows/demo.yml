@@ -29,6 +29,7 @@ jobs:
           cp demo/index.html demo/demo.js site/
           cp fixtures/indian-merchant-worked.csv site/sample.csv
           cp packages/domain/dist/*.js site/engine/
+          echo "$GITHUB_SHA" > site/version.txt
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

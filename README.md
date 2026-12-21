@@ -6,7 +6,7 @@ A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did
 
 ![Financial overview and unsettled bank credits](docs/images/overview.png)
 
-[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md)
+[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md)
 
 [Interactive reconciliation demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) runs the matching engine in your browser using synthetic evidence. The full transactional application is available locally. [90-second walkthrough](https://github.com/abhiisonu/merchant-reconciliation-ledger/releases/tag/placement-v1).
 
@@ -59,7 +59,7 @@ In **Invoices & Payments**, select **Payments** and **View returns**. Start with
 
 ### Gateway and bank statement formats
 
-The import screen recognizes selected settlement-report and Indian bank credit layouts. Review the converted rows before committing. The sample files are synthetic records modeled on these layouts. Fees and applicable tax are combined into the deduction; refunds are handled through the return workflow, and unsupported rows are reported. See [format notes](docs/IMPORT_FORMATS.md).
+The import screen recognizes a documented Razorpay settlement API JSON export, selected decimal-INR settlement CSV layouts and Indian bank credit statements. Review the converted rows before committing. The sample files are synthetic records modeled on these layouts. The reported credit determines whether fee includes tax when available. Unsupported transfer groups require separate review. See [format notes](docs/IMPORT_FORMATS.md).
 
 ## Verify
 

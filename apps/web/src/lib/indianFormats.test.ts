@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   convertIndianExportCsv,
+  convertRazorpayApiExport,
   detectIndianFormat,
   extractUtrFromNarration,
   normalizeIndianDate,
@@ -36,7 +37,7 @@ describe("indianFormats", () => {
     const csv = [
       "entity_id,type,order_id,settlement_id,settlement_utr,created_at,amount,fee,tax",
       "pay_RZP001,payment,order_901,set_001,UTR9988776655,02/12/2026,10000.00,200.00,36.00",
-      "rfnd_001,refund,order_901,set_001,UTR9988776655,03/12/2026,500.00,0,0",
+      "rfnd_001,refund,order_901,set_002,UTR9988776656,03/12/2026,500.00,0,0",
     ].join("\n");
     expect(detectIndianFormat(csv)).toBe("razorpay-settlement");
     const result = convertIndianExportCsv(csv);
@@ -67,4 +68,25 @@ describe("indianFormats", () => {
       "bank,HDFCN263541234567,HDFCN263541234567,2026-12-02,976400,0",
     ]);
   });
+});
+
+it("uses documented paise and settlement timestamps, with tax reconciled against credit", () => {
+  const payment = {entity_id:"pay_TEST", type:"payment", order_id:"order_TEST",
+    settlement_id:"setl_TEST", settlement_utr:"BANK123456", created_at:1764527400,
+    settled_at:1764700200, amount:100000, fee:2360, tax:360, credit:97640, debit:0,
+    currency:"INR", settled:true, on_hold:false};
+  const source = (items: unknown[]) => JSON.stringify({entity:"collection",count:items.length,items});
+  const result = convertRazorpayApiExport(source([payment]))!;
+  expect(result.convertedRows).toBe(2);
+  expect(result.csv).toContain("100000,2360");
+  const refund = {...payment,entity_id:"rfnd_TEST",type:"refund"};
+  expect(convertRazorpayApiExport(source([payment,refund]))?.convertedRows).toBe(0);
+  expect(convertRazorpayApiExport(source([{...payment,currency:"USD"}]))?.convertedRows).toBe(0);
+  expect(convertRazorpayApiExport(source([{...payment,credit:99000}]))?.convertedRows).toBe(0);
+});
+
+it("rejects malformed monetary grouping and does not invent bank references", () => {
+  expect(parseInrToPaise("1,2,34.56")).toBeNull();
+  const csv = "Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.\n01/12/2026,UNKNOWN,,0,500.00";
+  expect(convertIndianExportCsv(csv)?.convertedRows).toBe(0);
 });

@@ -75,7 +75,13 @@ export async function evaluateReconciliation(client: PoolClient, tolerancePaise:
     feePaise: r.fee,
   }));
 
-  return runDeterministicReconciliation(rows, decided, { tolerancePaise });
+  const { rows: closedTransfers } = await client.query<{ reference: string }>(
+    `SELECT DISTINCT substring(payout_external_id FROM '^UTR_([A-Z0-9]{6,24})--') AS reference
+     FROM settlements WHERE payout_external_id ~ '^UTR_[A-Z0-9]{6,24}--'`
+  );
+  return runDeterministicReconciliation(rows, decided, {
+    tolerancePaise, closedTransferReferences: new Set(closedTransfers.map(row => row.reference)),
+  });
 }
 
 interface QueueEntry {

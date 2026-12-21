@@ -795,5 +795,18 @@ it("posts the complete UTR-linked gateway settlement from independent bank evide
     expect((await listSettlements(client)).length).toBe(2);
     expect((await getTrialBalance(client)).find(r=>r.account==="Bank")?.debitPaise).toBe("1464600");
     expect((await verifyIntegrity(client)).healthy).toBe(true);
+    await importCsv(client, { filename: "duplicate-transfer.csv", autoReconcile: false, csv: [
+      "kind,id,reference,date,amount_paise,fee_paise",
+      "payment,P3,R3,2026-12-04,100,0",
+      "payout,UTR_BANK123456--P3,P3,2026-12-04,100,0",
+      "bank,B2,BANK123456,2026-12-05,100,0",
+    ].join("\n") });
+    await runReconciliation(client);
+    for (const proposal of await listProposals(client,"pending"))
+      if (proposal.key.startsWith("book/")) await reviewProposal(client,proposal.key,"approved",proposal.evidence);
+    await runReconciliation(client);
+    expect((await listProposals(client,"pending")).some(p=>p.key.startsWith("settle-batch/"))).toBe(false);
+    expect((await listSettlements(client)).length).toBe(2);
+
   });
 });

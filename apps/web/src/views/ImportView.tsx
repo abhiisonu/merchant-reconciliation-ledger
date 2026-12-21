@@ -11,7 +11,7 @@ import {
   maxBytes,
   type Mapping,
 } from "../lib/importMapping.js";
-import { convertIndianExportCsv } from "../lib/indianFormats.js";
+import { convertIndianExportCsv, convertRazorpayApiExport } from "../lib/indianFormats.js";
 import { type ProfileScope } from "../lib/importMappingProfiles.js";
 import { decodeTextWithFallback, xlsxToCsv } from "../lib/xlsx.js";
 import { ImportBatchHistory, type BatchRow } from "./import/ImportBatchHistory.js";
@@ -69,13 +69,13 @@ function JobStatus({ id }: { id: string }) {
       <span className="mono" title={id}>
         {id.slice(0, 8)}
       </span>{" "}
-      Â·{" "}
+      ·{" "}
       {job.isError ? (
         <button className="btn btn-sm" onClick={() => void job.refetch()}>
           Retry status check
         </button>
       ) : job.isFetching && !status ? (
-        "Checking statusâ€¦"
+        "Checking status…"
       ) : status === "dead_letter" ? (
         <span className="csv-error">Failed. Retry in Background Jobs. {job.data?.lastError}</span>
       ) : (
@@ -99,17 +99,17 @@ export default function ImportView({
   const [draft, setDraft] = useState(empty);
   const [mapping, setMapping] = useState<Mapping>();
   const indianPreset = useMemo(
-    () => (draft.csv.trim() && !looksLikeJson(draft.csv) ? convertIndianExportCsv(draft.csv) : null),
+    () => draft.csv.trim() ? (looksLikeJson(draft.csv) ? convertRazorpayApiExport(draft.csv) : convertIndianExportCsv(draft.csv)) : null,
     [draft.csv],
   );
   const source = useMemo(() => {
-    if (!draft.csv.trim()) return null;
+    if (!draft.csv.trim() || indianPreset) return null;
     try {
       return layout(draft.csv);
     } catch (error) {
       return error instanceof Error ? error : new Error("Could not read the header.");
     }
-  }, [draft.csv]);
+  }, [draft.csv, indianPreset]);
   const [dragging, setDragging] = useState(false);
   const [inspect, setInspect] = useState<BatchRow | null>(null);
   const batches = useQuery({
@@ -145,7 +145,7 @@ export default function ImportView({
       setDraft(empty);
       setMapping(undefined);
       onNotify(
-        `Imported ${r.inserted} rows Â· ${r.duplicates} duplicates Â· ${r.errors.length} quarantined`,
+        `Imported ${r.inserted} rows · ${r.duplicates} duplicates · ${r.errors.length} quarantined`,
       );
     },
   });
@@ -214,7 +214,7 @@ export default function ImportView({
           <span className="page-sub">
             {readOnly
               ? "Review past imports and quarantined rows."
-              : "Upload a file, paste records or review an invoice before importing."}
+              : "Upload a file or paste records, then validate the mapped evidence."}
           </span>
         </div>
         {!readOnly && (
@@ -275,16 +275,16 @@ export default function ImportView({
             <FileUp size={22} />
             <strong>
               {load.isPending
-                ? "Loading dataâ€¦"
+                ? "Loading data…"
                 : dragging
                   ? "Drop file here"
                   : "Choose a file or drop it here"}
             </strong>
-            <span className="csv-note">CSV, TSV, JSON or XLSX Â· Up to 2 MB and 5,000 rows</span>
+            <span className="csv-note">CSV, TSV, JSON or XLSX · Up to 2 MB and 5,000 rows</span>
           </button>
           <div className="row-between" style={{ paddingTop: 2 }}>
             <label htmlFor="csv-input" style={{ fontSize: 13.5 }}>
-              <strong>{draft.csv ? `Active Draft Â· ${draft.filename}` : "Paste CSV, TSV or JSON"}</strong>
+              <strong>{draft.csv ? `Active Draft · ${draft.filename}` : "Paste CSV, TSV or JSON"}</strong>
             </label>
             <div className="row-gap">
 
@@ -327,7 +327,7 @@ export default function ImportView({
           {indianPreset && (
             <div className="row-between" role="status" style={{ padding: "10px 12px", borderRadius: 6, background: "var(--bg-subtle)", border: "1px solid var(--border)" }}>
               <div style={{ fontSize: 13 }}>
-                <strong>Detected {indianPreset.label}</strong> Â· {indianPreset.convertedRows} row(s) ready
+                <strong>Detected {indianPreset.label}</strong> · {indianPreset.convertedRows} row(s) ready
                 {indianPreset.notes.length > 0 && (
                   <div style={{ color: "var(--text-muted)", marginTop: 2 }}>
                     {indianPreset.notes.join(" ")}
@@ -390,14 +390,14 @@ export default function ImportView({
           <div className="row-gap">
             <button
               className={preview ? "btn" : "btn btn-primary"}
-              disabled={busy || !draft.csv.trim() || source instanceof Error}
+              disabled={busy || !draft.csv.trim() || source instanceof Error || !!indianPreset}
               onClick={() => {
                 load.reset();
                 commit.reset();
                 validation.mutate();
               }}
             >
-              {validation.isPending ? "Validatingâ€¦" : "Validate Preview"}
+              {validation.isPending ? "Validating…" : "Validate Preview"}
             </button>
             <button
               className="btn btn-accent"
@@ -406,13 +406,13 @@ export default function ImportView({
                 if (preview) commit.mutate(preview);
               }}
             >
-              <FileUp size={14} /> {commit.isPending ? "Importingâ€¦" : "Commit Import & Reconcile"}
+              <FileUp size={14} /> {commit.isPending ? "Importing…" : "Commit Import & Reconcile"}
             </button>
           </div>
           {result && (
             <div className="csv-result" role="status">
-              <strong>Batch {result.batchId.slice(0, 8)} saved</strong> Â· {result.inserted} imported
-              Â· {result.duplicates} duplicates Â· {result.errors.length} quarantined
+              <strong>Batch {result.batchId.slice(0, 8)} saved</strong> · {result.inserted} imported
+              · {result.duplicates} duplicates · {result.errors.length} quarantined
               {result.jobId ? (
                 <JobStatus id={result.jobId} />
               ) : (

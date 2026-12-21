@@ -245,3 +245,36 @@ test("signing out clears the other open workspace tab", async ({ page, context }
   await expect(other.locator("#sec-workspace")).toHaveCount(0);
   await other.close();
 });
+
+
+test("imports actual-format gateway API JSON and bank CSV through the preview", async ({page}) => {
+  await page.goto("/");
+  await page.getByLabel("Username").fill("analyst");
+  await page.getByLabel("Password", { exact: true }).fill("synthetic-demo");
+  await page.getByRole("button", { name: /sign in to workspace/i }).click();
+  await page.locator(".nav-btn").filter({hasText:/Import/i}).click();
+  const token = Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+  const utr = "BANK"+token.toUpperCase();
+  const gateway = JSON.stringify({entity:"collection",count:1,items:[{
+    entity_id:"PAY"+token,type:"payment",order_id:"ORD"+token,settlement_id:"SET"+token,
+    settlement_utr:utr,currency:"INR",created_at:1796083200,settled_at:1796169600,
+    amount:100000,fee:2360,tax:360,credit:97640,debit:0,settled:true,on_hold:false,
+  }]});
+  const bank = "Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.\n03/12/2026,UTR "+utr+","+utr+",0,976.40";
+  for (const [name, mimeType, content, rows] of [
+    ["gateway.json","application/json",gateway,2],
+    ["bank.csv","text/csv",bank,1],
+  ]) {
+    await page.locator('input[type="file"]').setInputFiles({name,mimeType,buffer:Buffer.from(content)});
+    const convert = page.getByRole("button",{name:"Convert to canonical CSV"});
+    await expect(convert).toBeEnabled();
+    await convert.click();
+    const previewResponse = page.waitForResponse(r=>r.url().endsWith("/api/v1/imports/preview") && r.request().method()==="POST");
+    await page.getByRole("button",{name:"Validate Preview"}).click();
+    expect((await (await previewResponse).json()).validCount).toBe(rows);
+    const importResponse = page.waitForResponse(r=>r.url().endsWith("/api/v1/imports") && r.request().method()==="POST");
+    await page.getByRole("button",{name:"Commit Import & Reconcile"}).click();
+    expect((await (await importResponse).json()).inserted).toBe(rows);
+    await expect(page.getByText(/Batch .* saved/)).toBeVisible();
+  }
+});

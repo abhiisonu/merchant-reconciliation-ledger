@@ -22,3 +22,10 @@ The fixture test independently checks that two gateway payment portions totaling
 `node scripts/benchmark-index.mjs` creates a temporary 100,000-row evidence table and executes the same selective lookup five times before and after creating the composite index. On the local test database, median execution time was 12.534 ms (sequential scan) and 0.055 ms (index scan), with one returned record in every trial. This isolates a specific query; overall API speed should not be inferred from that ratio.
 
 The same script generated 100, 1,000 and 5,000 independently referenced invoice/payment pairs. The engine returned every expected proposal in 7.58 ms, 37.34 ms and 102.51 ms respectively. Process RSS was 80 MiB after all measurements. These are synthetic workload measurements, not production guarantees.
+
+
+## Representative merchant workload (synthetic)
+
+Run `pnpm --filter @rupeetrace/api exec tsx ../../scripts/benchmark-merchant.mjs` in the repository. This is a deterministic independently labeled cohort of 400 transfer groups, 1,400 payment records and 400 bank rows. It includes variable payment amounts, gateway deductions, tax included in the source fee, missing credits, unexplained shortfalls, duplicate bank references and correctly linked transfers. Three attempts compare all proposed settlements and amounts with the separately generated expected set.
+
+Each run processed 4,600 canonical records. All 280 eligible transfers were proposed, with no ineligible proposals. The other groups remained unresolved. Conversion took 71.64–97.71 ms, matching 37.33–54.74 ms, and process RSS was 94–117 MiB. Timings are local measurements that include runtime warmup, not production estimates. Real merchant exports have not been supplied.
