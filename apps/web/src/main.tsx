@@ -236,7 +236,7 @@ function AppShell() {
 
   const { data: loginOptions } = useQuery({
     queryKey: ["login-options"],
-    queryFn: () => apiFetch<{ demo: boolean }>("login-options"),
+    queryFn: () => apiFetch<{ demo: boolean; publicDemo?: boolean }>("login-options"),
     staleTime: Infinity,
   });
   const demo = loginOptions?.demo ?? false;
@@ -418,6 +418,7 @@ function AppShell() {
       <>
         <LoginScreen
           demo={demo}
+          publicDemo={loginOptions?.publicDemo ?? false}
           onSignedIn={(me) => {
             setWriteIdentity(me);
             announceSessionChange();
@@ -741,7 +742,7 @@ function AppShell() {
                 }
               >
                 {route.view === "dashboard" && (
-                  <DashboardView demo={demo} readOnly={readOnly} onNavigate={navigate} onNotify={notify} />
+                  <DashboardView demo={demo || !!loginOptions?.publicDemo} readOnly={readOnly} onNavigate={navigate} onNotify={notify} />
                 )}
                 {route.view === "reconciliation" && <ReconciliationView onNotify={notify} readOnly={readOnly} />}
                 {route.view === "exceptions" && <ExceptionsView onNotify={notify} readOnly={readOnly} />}

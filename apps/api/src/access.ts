@@ -86,6 +86,9 @@ export function registerAccess(
   pool: Pool,
   disabled: ReadonlySet<string> = new Set(),
 ): void {
+  const publicDemo = process.env.PUBLIC_DEMO_MODE === "true";
+  if (publicDemo && (process.env.COOKIE_SECURE !== "true" || process.env.DEMO_MODE === "true"))
+    throw new Error("Public demo requires secure cookies and isolated guest mode");
   const secureFlag = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
 
   app.addHook("onRequest", async (req, reply) => {
@@ -104,9 +107,13 @@ export function registerAccess(
       return reply.code(403).send({ message: "Invalid origin" });
     }
 
+    if (publicDemo && (pathname === invitationRedemptionPath || pathname === recoveryRedemptionPath))
+      return reply.code(403).send({message:"Identity management is unavailable in the public sandbox."});
+
     if (
       (req.method === "GET" && pathname === "/api/v1/login-options") ||
       pathname === "/api/v1/login" ||
+      (publicDemo && pathname === "/api/v1/demo/session" && req.method === "POST") ||
       pathname === "/api/v1/webhooks/gateway" ||
       (req.method === "POST" &&
         (pathname === invitationRedemptionPath ||
@@ -121,7 +128,7 @@ export function registerAccess(
       )
     ).rows[0];
 
-    if (!m || disabled.has(m.login)) {
+    if (!m || disabled.has(m.login) || (publicDemo && !m.login.startsWith("guest-"))) {
       return reply
         .code(401)
         .send({ message: "Sign in to open your workspace" });
@@ -131,6 +138,18 @@ export function registerAccess(
     const expected = req.headers["x-rupeetrace-session"];
     if (expected !== undefined && expected !== encodeURIComponent(JSON.stringify([m.tenant, m.login, m.role]))) {
       return reply.code(401).send({ message: "Workspace changed. Refresh before submitting again." });
+    }
+    if (publicDemo && m.login.startsWith("guest-")) {
+      if (req.method !== "GET" && req.method !== "HEAD" && pathname !== "/api/v1/logout") {
+        if (pathname.startsWith("/api/v1/identity/") || pathname.startsWith("/api/v1/account-recovery") ||
+            pathname.startsWith("/api/v1/invitations"))
+          return reply.code(403).send({message: "Guest workspaces do not manage identities."});
+        const budget = await pool.query(
+          "UPDATE sessions SET demo_write_count = demo_write_count + 1 WHERE token=$1 AND expires_at>now() AND demo_write_count<150 RETURNING token",
+          [tokenHash(req)],
+        );
+        if (!budget.rowCount) return reply.code(429).send({message:"Guest workspace action limit reached."});
+      }
     }
     context.set(req, m);
 
@@ -155,9 +174,41 @@ export function registerAccess(
 
   app.get("/api/v1/login-options", async () => ({
     demo: process.env.DEMO_MODE === "true",
+    publicDemo,
   }));
 
+  if (publicDemo) app.post("/api/v1/demo/session", async (req, reply) => {
+    const secret = randomBytes(32).toString("hex");
+    const login = "guest-" + randomBytes(12).toString("hex");
+    const credentials = await passwordCredentials(randomBytes(32).toString("hex"));
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(7132402)");
+      const count = await client.query<{ count: string }>("SELECT count(*)::text AS count FROM members WHERE login LIKE 'guest-%'");
+      // Limit lifetime allocation on a free database. Existing guests retain their sessions.
+      if (Number(count.rows[0]?.count) >= 300) {
+        await client.query("ROLLBACK");
+        return reply.code(503).send({message:"The public demo has reached its workspace capacity. Please try the browser demonstration."});
+      }
+      await client.query("INSERT INTO members(login,tenant,role,salt,digest) VALUES($1,$1,'analyst',$2,$3)",
+        [login, credentials.salt, credentials.digest]);
+      await client.query("INSERT INTO sessions(token,login,expires_at) VALUES($1,$2,now()+interval '1 hour')",
+        [createHash("sha256").update(secret).digest("hex"),login]);
+      await client.query("SET LOCAL ROLE rupeetrace_workspace");
+      await client.query("SELECT set_config('app.tenant',$1,true),set_config('app.actor',$1,true),set_config('app.trace_id',$2,true)", [login,req.id]);
+      await ensureAccounts(client);
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally { client.release(); }
+    reply.header("set-cookie", "rx="+secret+"; Path=/; HttpOnly; SameSite=Strict; Max-Age=3600; Secure");
+    return {login,tenant:login,role:"analyst"};
+  });
+
   app.post("/api/v1/login", async (req, reply) => {
+    if (publicDemo) return reply.code(403).send({message:"Use an isolated guest workspace."});
     const parsed = z
       .object({
         login: z.string().regex(/^[\w-]{1,50}$/),

@@ -23,3 +23,27 @@ jobs:
       - run: pnpm --filter @rupeetrace/api exec tsx ../../scripts/benchmark-merchant.mjs
       - if: failure()
         run: docker compose --profile demo logs --tail 30
+
+  public-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - name: Create disposable secrets and launch sandbox
+        run: |
+          for key in PUBLIC_DB_PASSWORD DEMO_API_PASSWORD DEMO_WORKER_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+      - run: docker compose -p public-ci -f compose.public.yaml up -d --build --wait
+      - run: PUBLIC_DEMO_URL=http://localhost:8100 node scripts/verify-public.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test tests/hosted.spec.mjs --workers=1
+      - if: failure()
+        run: docker compose -p public-ci -f compose.public.yaml logs --tail 35

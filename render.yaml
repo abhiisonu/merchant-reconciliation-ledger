@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: rupeetrace-live
+    runtime: docker
+    plan: free
+    dockerCommand: node apps/api/dist/hosted.js
+    healthCheckPath: /health/ready
+    envVars:
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: DEMO_API_PASSWORD
+        generateValue: true
+      - key: DEMO_WORKER_PASSWORD
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "1"

@@ -13,10 +13,12 @@ export interface SessionUser {
 
 export function LoginScreen({
   demo,
+  publicDemo = false,
   onSignedIn,
   onNotify,
 }: {
   demo: boolean;
+  publicDemo?: boolean;
   onSignedIn: (user: SessionUser) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }) {
@@ -54,9 +56,21 @@ export function LoginScreen({
         <div className="login-card">
           <div className="brand"><BrandMark/><span className="brand-title">RupeeTrace</span></div>
           <div>
-            <h1 className="page-title">Sign in to your ledger</h1>
+            <h1 className="page-title">{publicDemo ? "Explore the live ledger" : "Sign in to your ledger"}</h1>
             <p>Review your receipts, settlements and bank entries.</p>
           </div>
+          {publicDemo ? (
+            <div className="row-gap" style={{flexDirection:"column",alignItems:"stretch"}}>
+              <p>Explore a private synthetic workspace for one hour. Load the sample merchant records, review matches and inspect the PostgreSQL ledger. Do not upload real financial data.</p>
+              {authError && <p role="alert" className="auth-error">{authError}</p>}
+              <button className="btn btn-accent" disabled={authBusy} onClick={async () => {
+                setAuthBusy(true);setAuthError("");
+                try { onSignedIn(await apiFetch<SessionUser>("demo/session",{body:{}})); }
+                catch(err){setAuthError((err as Error).message);}
+                finally{setAuthBusy(false);}
+              }}>{authBusy ? "Opening workspace…" : "Explore live demo"} <ArrowRight size={17}/></button>
+            </div>
+          ) : <>
           <form
             style={{ display: "flex", flexDirection: "column", gap: 12 }}
             onSubmit={async (e) => {
@@ -185,6 +199,7 @@ export function LoginScreen({
             />
           )}
 
+          </>}
           {demo && (
             <div className="demo-roles">
               <strong>Demo access</strong>

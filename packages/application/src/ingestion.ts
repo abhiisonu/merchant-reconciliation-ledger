@@ -7,7 +7,7 @@ import { ConflictError, NotFoundError, ValidationError } from "./errors.js";
 
 export function previewCsv(csv: string) {
   try {
-    const parsed = parseCsvDocument(csv, 5000);
+    const parsed = parseCsvDocument(csv, process.env.PUBLIC_DEMO_MODE === "true" ? 500 : 5000);
     return {
       totalRows: parsed.totalRows,
       validCount: parsed.validRows.length,
@@ -39,7 +39,7 @@ export async function importCsv(
 }> {
   let parsed;
   try {
-    parsed = parseCsvDocument(req.csv, 5000);
+    parsed = parseCsvDocument(req.csv, process.env.PUBLIC_DEMO_MODE === "true" ? 500 : 5000);
   } catch (err) {
     throw new ConflictError(
       err instanceof Error ? err.message : "Invalid CSV format",
@@ -47,6 +47,15 @@ export async function importCsv(
   }
 
   await lockReconciliation(client);
+  if (process.env.PUBLIC_DEMO_MODE === "true") {
+    if (req.csv.split(/\r?\n/).some(line => Buffer.byteLength(line,"utf8") > 512))
+      throw new ValidationError("Public demo input rows are limited to 512 bytes.");
+    const {rows} = await client.query<{total: string}>(
+      "SELECT coalesce(sum(total_rows),0)::text AS total FROM import_batches",
+    );
+    if (Number(rows[0]?.total ?? "0") + parsed.totalRows > 500)
+      throw new ConflictError("Guest workspace lifetime import limit (500 submitted rows) exceeded.");
+  }
   const countRes = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM evidence`,
   );
@@ -171,8 +180,9 @@ export async function importCsv(
     }
   }
 
-  if (currentTotal + inserted > 50000) {
-    throw new ConflictError("Workspace evidence limit (50,000 rows) exceeded");
+  const evidenceLimit = process.env.PUBLIC_DEMO_MODE === "true" ? 500 : 50000;
+  if (currentTotal + inserted > evidenceLimit) {
+    throw new ConflictError("Workspace evidence limit ("+evidenceLimit.toLocaleString("en-US")+" rows) exceeded");
   }
 
   if (quarantineRows.length > 0) {

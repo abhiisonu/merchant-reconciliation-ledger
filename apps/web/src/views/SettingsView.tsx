@@ -183,7 +183,7 @@ export default function SettingsView({
         {user.role === "admin" && <InvitePanel />}
         {user.role === "admin" && __WORKSPACE_MODULES__.recovery && <RecoveryPanel />}
       </div>
-      {__WORKSPACE_MODULES__.identity && <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {__WORKSPACE_MODULES__.identity && !user.login.startsWith("guest-") && <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <IdentityLifecyclePanel user={user} onSignedOut={onSignedOut} />
       </div>}
       <section id="sec-sessions" className="card" aria-label="Active sessions">

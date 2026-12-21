@@ -38,7 +38,7 @@ export function makeIdempotencyKey(prefix: string, ...parts: string[]): string {
 // Run the offline guard immediately instead of deferring writes until reconnect.
 export const mutationDefaults = { networkMode: "always", retry: false } as const;
 
-const publicWrites = new Set(["login", "invitations/redeem", "account-recovery/redeem"]);
+const publicWrites = new Set(["login", "demo/session", "invitations/redeem", "account-recovery/redeem"]);
 let writeIdentity: string | undefined;
 
 // Bind requests to the identity displayed by this tab. The API checks this

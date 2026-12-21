@@ -47,7 +47,7 @@ export function buildApp(
       ],
     },
     requestIdHeader: "x-request-id",
-    bodyLimit: 2_500_000,
+    bodyLimit: process.env.PUBLIC_DEMO_MODE === "true" ? 200_000 : 2_500_000,
   });
 
   captureOperations(app);
@@ -64,6 +64,7 @@ export function buildApp(
   });
 
   registerRateLimiter(app, [
+    { prefix: "/api/v1/demo/session", capacity: 10, refillPerSec: 0.05 },
     { prefix: "/api/v1/webhooks/gateway", capacity: 120, refillPerSec: 10 },
     { prefix: "/api/v1/documents/recognize", capacity: 8, refillPerSec: 0.25 },
     { prefix: "/api/v1/documents/recognize-async", capacity: 12, refillPerSec: 0.5 },
@@ -78,6 +79,7 @@ export function buildApp(
     { prefix: "/api/v1/imports", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run-async", capacity: 30, refillPerSec: 2 },
+    ...(process.env.PUBLIC_DEMO_MODE === "true" ? [{prefix:"/api/v1",capacity:150,refillPerSec:5}] : []),
   ]);
 
   let requestsTotal = 0;
@@ -151,6 +153,7 @@ export function buildApp(
   });
 
   app.get("/metrics", async (_req, reply) => {
+    if (process.env.PUBLIC_DEMO_MODE === "true") return reply.code(404).send();
     reply.header("content-type", "text/plain; version=0.0.4; charset=utf-8");
     const circuitNumeric =
       dbBreaker.getState() === "CLOSED" ? 0 : dbBreaker.getState() === "HALF_OPEN" ? 1 : 2;
