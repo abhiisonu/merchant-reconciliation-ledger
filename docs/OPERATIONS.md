@@ -14,7 +14,7 @@ Compose runs PostgreSQL 17, a one-shot migration service, the API serving the co
 
 For database interruption testing, create a separate disposable demo with a Compose project name beginning with rtverify. Set COMPOSE_PROJECT_NAME to that project and run `node scripts/verify-outage.mjs`. This deliberately stops the database and restarts it in cleanup. The test checks liveness, readiness, circuit recovery and process continuity. If interrupted during shutdown, start the database with `docker compose start db` in that verification project. Never point the exercise at a shared service.
 
-For a disposable local demo only, set DATABASE_URL to its loopback owner connection and run `node scripts/verify-lease.mjs` after building. This queues work for a unique synthetic tenant and verifies that an obsolete worker cannot commit. Use `node scripts/verify-restore.mjs` to restore a custom dump into a new database and verify accounting, audit and archive fingerprints. Set COMPOSE_PROJECT_NAME if using a nondefault project. The automated restore drill removes its own scratch database and temporary dump after checking them.
+For a disposable local demo only, set DATABASE_URL to its loopback owner connection and run `node scripts/verify-lease.mjs` after building. This queues work for a unique synthetic tenant and verifies that an obsolete worker cannot commit. Stop incoming writes and the worker before running the parity drill. It compares a dump snapshot with the source; concurrent writes can cause an expected mismatch. Use `node scripts/verify-restore.mjs` to restore a custom dump into a new database and verify accounting, audit and archive fingerprints. Set COMPOSE_PROJECT_NAME if using a nondefault project. The automated restore drill removes its own scratch database and temporary dump after checking them.
 
 ## Recovery drill
 
@@ -26,7 +26,7 @@ Run from the repository root in PowerShell. Use a new target database for every 
 docker compose exec -T db psql -U rupeetrace -d rupeetrace_drill -c "SELECT count(*), sum(amount) FROM postings"
 ```
 
-The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 35 migrations through `034_hardening_and_indexes.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
+The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 37 migration records through `036_retire_logical_clock.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
 
 ## Performance
 

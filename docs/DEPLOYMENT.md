@@ -45,6 +45,6 @@ The local verification used an isolated database and a short-lived test certific
 - Before upgrading, back up the database and test the upgrade against a restored copy. Pause the API and worker during maintenance, apply migrations, deploy the new release and repeat the checks. An older application image can only be restored against a compatible schema. Otherwise, restore the pre-upgrade database and reconcile any writes made after the backup.
 - Rotate PostgreSQL passwords with `psql` and `\password`. Replace the mounted secret files and recreate the affected application services.
 
-External hosting requires an authorized host, a domain and certificate operations. Public deployment should be preceded by load tests with representative tenants, a log review and a recovery rehearsal. The local demo includes OCR. Its hardened overlay also isolates the OCR network. The restricted runtime disables OCR by default.
+External hosting requires an authorized host, a domain and certificate operations. Public deployment should be preceded by load tests with representative tenants, a log review and a recovery rehearsal. The placement edition runs the API, PostgreSQL and worker. The public Pages demonstration runs the matching engine in the browser. It has no shared database or live financial data.
 
 Docker Compose file secret behavior is documented in [Docker's secrets guide](https://docs.docker.com/compose/how-tos/use-secrets/). The proxy uses [NGINX's documented HTTPS configuration](https://nginx.org/en/docs/http/configuring_https_servers.html).

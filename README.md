@@ -6,7 +6,7 @@ A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did
 
 ![Financial overview and unsettled bank credits](docs/images/overview.png)
 
-[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md)
+[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md) · [Verification results](docs/VERIFICATION.md)
 
 [Interactive reconciliation demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) runs the matching engine in your browser using synthetic evidence. The full transactional application is available locally. [90-second walkthrough](https://github.com/abhiisonu/merchant-reconciliation-ledger/releases/tag/placement-v1).
 
