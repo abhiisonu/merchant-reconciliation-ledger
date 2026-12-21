@@ -51,7 +51,7 @@ async function recoverStaleLocks(): Promise<number> {
          locked_at = NULL,
          locked_by = NULL,
          updated_at = now()
-     WHERE status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts >= max_attempts`,
+     WHERE job_type IN ('reconciliation.run', 'integrity.verify') AND status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts >= max_attempts`,
   );
   const res = await pool.query(
     `UPDATE background_jobs
@@ -61,7 +61,7 @@ async function recoverStaleLocks(): Promise<number> {
          locked_at = NULL,
          locked_by = NULL,
          updated_at = now()
-     WHERE status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts < max_attempts`,
+     WHERE job_type IN ('reconciliation.run', 'integrity.verify') AND status = 'running' AND locked_at < now() - interval '2 minutes' AND attempts < max_attempts`,
   );
   return (dead.rowCount ?? 0) + (res.rowCount ?? 0);
 }
@@ -69,21 +69,19 @@ async function recoverStaleLocks(): Promise<number> {
 async function upsertHeartbeat(): Promise<void> {
   await pool.query(
     `INSERT INTO worker_heartbeats (
-       worker_id, concurrency, processed_total, failed_total, outbox_relayed_total, last_heartbeat_at
+       worker_id, concurrency, processed_total, failed_total, last_heartbeat_at
      )
-     VALUES ($1, $2, $3::bigint, $4::bigint, $5::bigint, now())
+     VALUES ($1, $2, $3::bigint, $4::bigint, now())
      ON CONFLICT (worker_id) DO UPDATE
      SET concurrency = EXCLUDED.concurrency,
          processed_total = EXCLUDED.processed_total,
          failed_total = EXCLUDED.failed_total,
-         outbox_relayed_total = EXCLUDED.outbox_relayed_total,
          last_heartbeat_at = now()`,
     [
       workerId,
       env.WORKER_CONCURRENCY,
       processedTotal.toString(),
       failedTotal.toString(),
-      "0",
     ],
   );
   try {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { Pool } from "pg";
+import { rotateHostedCredentials } from "./hostedCredentials.js";
 
 const ownerUrl = process.env.MIGRATION_DATABASE_URL;
 function servicePassword(value: string | undefined) {
@@ -26,24 +26,7 @@ await new Promise<void>((resolve,reject)=>{
   migration.once("error",reject);
   migration.once("exit",code=>code===0?resolve():reject(new Error("Migration failed")));
 });
-const pool = new Pool({connectionString:ownerUrl,max:1});
-try {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(7132403)");
-    for (const [login,role,password] of [
-      ["merchant_api_login","merchant_api",apiPassword],
-      ["merchant_worker_login","merchant_worker",workerPassword],
-    ] as const) {
-      const exists = await client.query("SELECT 1 FROM pg_roles WHERE rolname=$1",[login]);
-      // Role names are static and passwords constrained to hexadecimal above.
-      if (!exists.rowCount) await client.query(`CREATE ROLE ${login} LOGIN INHERIT IN ROLE ${role} PASSWORD '${password}'`);
-    }
-    await client.query("COMMIT");
-  } catch(err) { await client.query("ROLLBACK"); throw err; }
-  finally {client.release();}
-} finally { await pool.end(); }
+await rotateHostedCredentials(ownerUrl, apiPassword, workerPassword);
 function serviceUrl(login:string,password:string) {
   const url=new URL(ownerUrl!);
   url.username=login;url.password=password;

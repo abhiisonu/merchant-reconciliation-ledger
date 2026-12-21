@@ -294,12 +294,11 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
                 concurrency: number;
                 processed_total: string;
                 failed_total: string;
-                outbox_relayed_total: string;
                 started_at: Date;
                 last_heartbeat_at: Date;
               }>(
                 `SELECT worker_id, concurrency, processed_total::text, failed_total::text,
-                        outbox_relayed_total::text, started_at, last_heartbeat_at
+                        started_at, last_heartbeat_at
                  FROM worker_heartbeats
                  WHERE last_heartbeat_at >= now() - interval '1 day'
                  ORDER BY last_heartbeat_at DESC
@@ -320,7 +319,6 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
                 concurrency: w.concurrency,
                 processedTotal: w.processed_total,
                 failedTotal: w.failed_total,
-                outboxRelayedTotal: w.outbox_relayed_total,
                 startedAt: w.started_at.toISOString(),
                 lastHeartbeatAt: w.last_heartbeat_at.toISOString(),
               })),

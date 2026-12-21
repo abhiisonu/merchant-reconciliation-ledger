@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { streamLedgerCsv } from "./routes/exports.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -34,8 +35,7 @@ import {
 import { afterAll, describe, expect, it } from "vitest";
 
 const DATABASE_URL =
-  process.env.DATABASE_URL ??
-  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace";
+  isolatedTestDatabaseUrl();
 
 const pool = createPgPool(DATABASE_URL, 8);
 const runId = randomUUID().slice(0, 8);

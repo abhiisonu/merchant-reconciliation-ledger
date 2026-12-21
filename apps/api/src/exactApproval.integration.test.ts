@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { randomUUID } from "node:crypto";
 import {
   MAX_EXACT_APPROVALS,
@@ -15,8 +16,7 @@ import { buildApp } from "./app.js";
 import { registerApiRoutes } from "./routes.js";
 
 const pool = createPgPool(
-  process.env.DATABASE_URL ??
-    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
+  isolatedTestDatabaseUrl(),
   4,
 );
 const app = buildApp(pool);
@@ -61,7 +61,7 @@ it("queues the requested fee tolerance and defaults omitted options to zero", as
   }
 });
 
-it("previews changes for auditors without saving a run or mutating either queue", async () => {
+it("previews changes for auditors without saving a run or mutating the job queue", async () => {
   const { cookie, ctx } = await workspace("auditor");
   await withTransaction(pool, ctx, { write: true }, (c) =>
     importCsv(c, {
@@ -92,7 +92,7 @@ it("previews changes for auditors without saving a run or mutating either queue"
       (SELECT count(*) FROM reconciliation_runs) AS runs,
       (SELECT count(*) FROM audit_events) AS audit,
       (SELECT count(*) FROM decisions) AS decisions,
-      (SELECT count(*) FROM outbox_events) AS events,
+      (SELECT count(*) FROM background_jobs) AS jobs,
       (SELECT count(*) FROM journals) AS journals`)
       ).rows[0],
     }));

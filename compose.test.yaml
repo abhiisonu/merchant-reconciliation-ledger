@@ -1,0 +1,16 @@
+services:
+  db:
+    image: postgres:17.9
+    environment:
+      POSTGRES_USER: rupeetrace
+      POSTGRES_PASSWORD: disposable-test-only
+      POSTGRES_DB: rupeetrace
+    ports:
+      - "127.0.0.1::5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rupeetrace -d rupeetrace"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

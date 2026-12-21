@@ -1,10 +1,10 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { fetchLedgerCsvBatch } from "@rupeetrace/application";
 import { createPgPool } from "@rupeetrace/database";
 import { expect, it } from "vitest";
 
 it("exports every posting once across numeric width boundaries and protects spreadsheet text", async () => {
-  const pool = createPgPool(process.env.DATABASE_URL ??
-    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace");
+  const pool = createPgPool(isolatedTestDatabaseUrl());
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

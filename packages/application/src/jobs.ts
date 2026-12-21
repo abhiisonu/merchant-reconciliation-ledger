@@ -35,6 +35,7 @@ export async function listJobs(
   }>(
     `SELECT id::text, job_type, status, attempts, max_attempts, last_error, created_at, updated_at
      FROM background_jobs
+     WHERE job_type IN ('reconciliation.run', 'integrity.verify')
      ORDER BY created_at DESC
      LIMIT $1`,
     [limit],
@@ -54,17 +55,14 @@ export async function listJobs(
 export async function retryDeadLetterJob(
   client: PoolClient,
   id: string,
-  allowDocumentOcr = false,
 ): Promise<void> {
   const res = await client.query(
     `UPDATE background_jobs
      SET status = 'queued', attempts = 0, next_run_at = now(), last_error = NULL, updated_at = now()
      WHERE id = $1::uuid AND status = 'dead_letter'
-       AND (job_type <> 'document.ocr' OR ($2::boolean AND EXISTS (
-         SELECT FROM preserved_documents d WHERE d.digest=background_jobs.payload->>'digest'
-       )))
+       AND job_type IN ('reconciliation.run', 'integrity.verify')
      RETURNING id`,
-    [id, allowDocumentOcr],
+    [id],
   );
   if (res.rowCount === 0) {
     throw new NotFoundError("Dead-letter job not found");

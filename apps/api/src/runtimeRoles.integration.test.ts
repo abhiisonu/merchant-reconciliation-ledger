@@ -1,10 +1,10 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { randomUUID } from "node:crypto";
 import { createPgPool } from "@rupeetrace/database";
 import { afterAll, expect, it } from "vitest";
 
 const pool = createPgPool(
-  process.env.DATABASE_URL ??
-    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
+  isolatedTestDatabaseUrl(),
   1,
 );
 afterAll(async () => {
@@ -71,10 +71,9 @@ it("limits tenant-less service permissions and scopes workspace access to the se
       await client.query(
         "INSERT INTO background_jobs(job_type) VALUES ('integrity.verify')",
       );
-      await client.query(
-        "INSERT INTO outbox_events(topic,aggregate_type,aggregate_id) VALUES ('test','test',$1)",
-        [tenant],
-      );
+      await denied("SELECT * FROM outbox_events LIMIT 0");
+      await denied("SELECT * FROM merkle_checkpoints LIMIT 0");
+      await denied("SELECT * FROM preserved_documents LIMIT 0");
       expect(
         (await client.query("SELECT tenant FROM background_jobs")).rows,
       ).toEqual([{ tenant }]);
@@ -93,12 +92,8 @@ it("limits tenant-less service permissions and scopes workspace access to the se
       [tenants],
     );
     expect(jobs.rowCount).toBe(2);
-    const events = await client.query(
-      `SELECT id FROM outbox_events WHERE tenant=ANY($1::text[])
-       FOR UPDATE SKIP LOCKED`,
-      [tenants],
-    );
-    expect(events.rowCount).toBe(2);
+    await denied("SELECT * FROM outbox_events LIMIT 0");
+    await denied("UPDATE outbox_events SET status = 'delivered' WHERE false");
     await client.query(
       "INSERT INTO worker_heartbeats(worker_id,concurrency) VALUES ($1,1)",
       [login],

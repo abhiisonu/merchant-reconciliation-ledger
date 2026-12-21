@@ -2,10 +2,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const SCAN_DIRS = ["apps", "packages", "scripts", "tests", ".github"];
-const EXT_RE = /\.(ts|tsx|js|mjs|sql|yml|yaml|css|json)$/;
+const SCAN_DIRS = ["apps", "packages", "scripts", "tests", "demo", ".github"];
+const EXT_RE = /\.(ts|tsx|js|mjs|sql|yml|yaml|css|json|html)$/;
 // Zero-width spaces/joiners and Trojan-Source bidirectional overrides
-const FORBIDDEN_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u;
+const FORBIDDEN_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFFD]/u;
 const ALLOWED_BOM_TEST = /reconciliation\.test\.ts$/;
 
 async function walk(dir) {
@@ -41,7 +41,7 @@ async function main() {
       const text = await readFile(file, "utf8");
       const m = text.match(FORBIDDEN_RE);
       if (m) {
-        hits.push(`${file.replace(ROOT + "\\", "").replace(ROOT + "/", "")} contains hidden/bidi codepoint U+${m[0].codePointAt(0).toString(16).toUpperCase()}`);
+        hits.push(`${file.replace(ROOT + "\\", "").replace(ROOT + "/", "")} contains forbidden Unicode codepoint U+${m[0].codePointAt(0).toString(16).toUpperCase()}`);
       }
     }
   }

@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { createHmac, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPgPool } from "@rupeetrace/database";
@@ -8,8 +9,7 @@ import { registerApiRoutes } from "./routes.js";
 import { registerWorkbench } from "./workbench.js";
 
 const DATABASE_URL =
-  process.env.DATABASE_URL ??
-  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace";
+  isolatedTestDatabaseUrl();
 
 const SECRET = "test-webhook-secret-9988";
 

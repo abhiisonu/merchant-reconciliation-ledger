@@ -63,7 +63,7 @@ The import screen recognizes a documented Razorpay settlement API JSON export, s
 
 ## Verify
 
-Use Node.js 24 and pnpm 11.25.0 with the local demo running on its default ports. Tests write synthetic records. Use a separate disposable workspace for verification.
+Use Node.js 24, pnpm 11.25.0 and Docker. The package tests launch their own disposable PostgreSQL instance. The end-to-end and browser checks require a separate local demo running on its default ports.
 
 ```sh
 pnpm install --frozen-lockfile

@@ -271,26 +271,11 @@ export interface AuditEventDto {
   detail: Record<string, unknown>;
 }
 
-export interface OutboxEventDto {
-  id: string;
-  topic: string;
-  aggregateType: string;
-  aggregateId: string;
-  status: "pending" | "delivered" | "dead_letter";
-  attempts: number;
-  maxAttempts: number;
-  deliveryDigest: string | null;
-  lastError: string | null;
-  createdAt: string;
-  deliveredAt: string | null;
-}
-
 export interface WorkerHeartbeatDto {
   workerId: string;
   concurrency: number;
   processedTotal: string;
   failedTotal: string;
-  outboxRelayedTotal: string;
   startedAt: string;
   lastHeartbeatAt: string;
 }
@@ -300,16 +285,4 @@ export interface OperationsTelemetryDto {
   txRetriesTotal: Record<string, number>;
   txFailuresTotal: number;
   workers: WorkerHeartbeatDto[];
-  outboxCounts: {
-    pending: number;
-    delivered: number;
-    deadLetter: number;
-  };
-  recentOutbox: OutboxEventDto[];
-  latestMerkleCheckpoint: {
-    leafCount: number;
-    merkleRoot: string;
-    maxLamportTs: string;
-    createdAt: string;
-  } | null;
 }

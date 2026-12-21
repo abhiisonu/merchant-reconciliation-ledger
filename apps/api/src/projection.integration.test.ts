@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { randomUUID } from "node:crypto";
 import {
   importCsv,
@@ -14,8 +15,7 @@ import type { PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 const pool = createPgPool(
-  process.env.DATABASE_URL ??
-    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
+  isolatedTestDatabaseUrl(),
   2,
 );
 afterAll(async () => {

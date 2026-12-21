@@ -1,9 +1,9 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { randomUUID } from "node:crypto";
 import { createPgPool, withTransaction } from "@rupeetrace/database";
 import { afterAll, expect, test } from "vitest";
 
-const pool = createPgPool(process.env.DATABASE_URL ??
-  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace");
+const pool = createPgPool(isolatedTestDatabaseUrl());
 afterAll(() => pool.end());
 const workspace = () => ({ tenant: "period-" + randomUUID(), actor: "fixture" });
 

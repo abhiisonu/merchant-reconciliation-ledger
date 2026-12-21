@@ -8,7 +8,7 @@ The included [Render Blueprint](../render.yaml) starts a single free Docker web 
 
 1. Create a dedicated Neon Free project with PostgreSQL 17. Choose a direct (unpooled) TLS connection URL for the owner role. Do not reuse a personal or production database.
 2. In the Render dashboard, create a Blueprint from the repository's main branch. Choose the free web service. Set MIGRATION_DATABASE_URL to the direct connection URL in Render's secret environment field. Render generates two independent service secrets.
-3. The hosted entry point applies migrations, creates restricted runtime logins if absent, and starts the API and worker. Keep generated service secrets stable across redeploys. The service must have permission to create the database roles defined by the migrations.
+3. The hosted entry point applies migrations, creates or rotates restricted runtime logins, and starts the API and worker. Rotate secrets with a coordinated restart of both services, as established database connections remain valid until closed. The service must have permission to create the database roles defined by the migrations.
 4. Once Render provides its HTTPS URL, set PUBLIC_ORIGIN to that URL without a trailing slash. The service protects cookie sessions and serves the React frontend from the same origin.
 5. Set PUBLIC_DEMO_URL to the HTTPS origin and run `node scripts/verify-public.mjs`. Then run `pnpm exec playwright test tests/hosted.spec.mjs --workers=1` with the same variable. Verify the new guest workspace, sample import, background processing, approval, balance and tenant isolation. Only add the live URL to the README after these checks pass.
 

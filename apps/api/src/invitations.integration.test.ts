@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createPgPool } from "@rupeetrace/database";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -7,8 +8,7 @@ import { invitationRedemptionPath } from "./invitations.js";
 import { registerApiRoutes } from "./routes.js";
 
 const pool = createPgPool(
-  process.env.DATABASE_URL ??
-    "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace",
+  isolatedTestDatabaseUrl(),
   8,
 );
 const app = buildApp(pool);

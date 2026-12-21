@@ -1,3 +1,4 @@
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as application from "@rupeetrace/application";
 import { randomUUID } from "node:crypto";
@@ -8,8 +9,7 @@ import { demoPassword } from "./credentials.js";
 import { totpAt } from "./identityLifecycle.js";
 
 const dbUrl =
-  process.env.DATABASE_URL ??
-  "postgres://rupeetrace:local-synthetic-only@127.0.0.1:55432/rupeetrace";
+  isolatedTestDatabaseUrl();
 
 function cookieOf(res: { headers: Record<string, unknown> }) {
   const raw = res.headers["set-cookie"];

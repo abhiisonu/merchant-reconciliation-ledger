@@ -18,7 +18,6 @@ interface OperationsTelemetry {
     concurrency: number;
     processedTotal: string;
     failedTotal: string;
-    outboxRelayedTotal: string;
     lastHeartbeatAt: string;
   }[];
 

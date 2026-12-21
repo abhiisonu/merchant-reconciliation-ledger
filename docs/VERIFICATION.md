@@ -17,3 +17,9 @@ The implementation in e44d3ad passed the following local checks on a disposable 
 The restored database contained 2,067 audit events. A concurrent-write restore comparison initially failed because the source changed after the dump snapshot. The quiescent repeat passed. See [operations](OPERATIONS.md) and [benchmarks](BENCHMARKS.md) for commands and limitations.
 
 [GitHub Actions](https://github.com/abhiisonu/merchant-reconciliation-ledger/actions) provides independent build evidence. The public Pages deployment exposes its deployed commit in [version.txt](https://abhiisonu.github.io/merchant-reconciliation-ledger/version.txt).
+
+## Maintenance follow-up
+
+Local maintenance verification passed all 161 package tests (66 API, 56 web, 30 domain, 6 database and 3 application), along with build, type checks, lint, architecture and Unicode checks. Dependency audit reported no known production vulnerabilities. The 4,600-record synthetic merchant benchmark again matched all 280 expected settlements.
+
+The package verification now provisions an isolated PostgreSQL 17 cluster for each run. Credential rotation is covered by authentication checks for both service logins before and after changing both passwords. Legacy runtime grants are denied by the database role regression. Page publication is manual while deployment is paused.
