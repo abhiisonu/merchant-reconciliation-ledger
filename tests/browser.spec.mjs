@@ -303,7 +303,11 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
       bankRows=[{id:"txn_Test",reference:"BANK123456",date:"2026-12-22",credit:"7800",debit:"0"}];
       return route.fulfill({json:{inserted:1,credits:1,received:1}});
     }
-    if(path.endsWith("/offsets/preview"))return route.fulfill({json:{group:{utr:"BANK123456",date:"2026-12-22",payments:[{id:"pay_Test",gross:10000,fee:200}],returns:[{id:"rfnd_Test",paymentId:"pay_Test",kind:"refund",principal:2000,fee:0}]},banks:[{id:"txn_Test",amount:"7800",date:"2026-12-22"}]}});
+    if(path.endsWith("/offsets/preview")){
+      const input=route.request().postDataJSON();
+      if(input.settlementId)return route.fulfill({json:{group:{utr:"RECOVERY001",date:"2026-12-22",payments:[],returns:[],recoveries:[{id:"adj_Test",disputeId:"disp_Test",credit:1000}]},banks:[{id:"txn_Recovery",amount:"1000",date:"2026-12-22"}]}});
+      return route.fulfill({json:{group:{utr:"BANK123456",date:"2026-12-22",payments:[{id:"pay_Test",gross:10000,fee:200}],returns:[{id:"rfnd_Test",paymentId:"pay_Test",kind:"refund",principal:2000,fee:0}]},banks:[{id:"txn_Test",amount:"7800",date:"2026-12-22"}]}});
+    }
     if(path.endsWith("/offsets/post"))return route.fulfill({json:{id:"batch-test",journalId:"1"}});
     if(path.endsWith("/disputes")&&method==="GET")return route.fulfill({json:disputeRows});
     if(path.endsWith("/disputes/sync")){
@@ -356,6 +360,14 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await modal.getByLabel("Transfer UTR").fill("BANK123456");
   await modal.getByRole("button",{name:"Preview mixed settlement"}).click();
   await modal.getByLabel("Independent bank credit").selectOption("txn_Test");
+  page.once("dialog",dialog=>dialog.accept());
+  await modal.getByRole("button",{name:"Post mixed settlement"}).click();
+  await expect(modal.getByLabel("Independent bank credit")).toHaveCount(0);
+  await modal.getByLabel("Transfer UTR").fill("RECOVERY001");
+  await modal.getByLabel("Settlement ID (if UTR is missing from report)").fill("setl_Recovery");
+  await modal.getByRole("button",{name:"Preview mixed settlement"}).click();
+  await expect(modal.getByText(/1 recovery credit/)).toBeVisible();
+  await modal.getByLabel("Independent bank credit").selectOption("txn_Recovery");
   page.once("dialog",dialog=>dialog.accept());
   await modal.getByRole("button",{name:"Post mixed settlement"}).click();
   await expect(modal.getByLabel("Independent bank credit")).toHaveCount(0);

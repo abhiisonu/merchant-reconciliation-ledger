@@ -332,6 +332,7 @@ export async function rollbackImportBatch(
        SELECT external_id FROM payments WHERE external_id = ANY($2::text[]) AND (allocated_paise > 0 OR returned_paise > 0 OR journal_id IS NOT NULL)
        UNION ALL
        SELECT payout_external_id FROM settlements WHERE payout_external_id = ANY($2::text[]) OR bank_external_id = ANY($2::text[])
+       UNION ALL SELECT bank_external_id FROM gateway_offset_batches WHERE bank_external_id = ANY($2::text[])
        LIMIT 1`,
       [keys, extIds],
     );

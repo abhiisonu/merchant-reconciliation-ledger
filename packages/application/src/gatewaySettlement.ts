@@ -90,11 +90,21 @@ export type OffsetReturn = {
   principal: number;
   fee: number;
 };
+export type RecoveryCredit = {
+  id: string;
+  disputeId: string;
+  paymentId: string;
+  credit: number;
+  deducted: number;
+  feeReversed: boolean;
+  providerFee: number;
+};
 export type OffsetGroup = {
   utr: string;
   date: string;
   payments: OffsetPayment[];
   returns: OffsetReturn[];
+  recoveries?: RecoveryCredit[];
 };
 export async function postOffsetSettlement(
   client: PoolClient,
@@ -109,6 +119,18 @@ export async function postOffsetSettlement(
         date: group.date,
         payments: [...group.payments].sort((a, b) => a.id.localeCompare(b.id)),
         returns: [...group.returns].sort((a, b) => a.id.localeCompare(b.id)),
+        ...((group.recoveries?.length ?? 0) > 0
+          ? {
+              recoveries: [...group.recoveries!]
+                .sort((a, b) => a.id.localeCompare(b.id))
+                .map(({ id, disputeId, paymentId, credit }) => ({
+                  id,
+                  disputeId,
+                  paymentId,
+                  credit,
+                })),
+            }
+          : {}),
       }),
     )
     .digest("hex");
@@ -125,8 +147,13 @@ export async function postOffsetSettlement(
       );
     return { id: prior.id, journalId: prior.journalId };
   }
-  if (!group.payments.length || !group.returns.length)
-    throw new ValidationError("A mixed payout needs payments and offsets");
+  const recoveries = group.recoveries ?? [];
+  if (!group.returns.length && !recoveries.length)
+    throw new ValidationError(
+      "A mixed payout needs a verified deduction or recovery",
+    );
+  if (new Set(recoveries.map((row) => row.id)).size !== recoveries.length)
+    throw new ConflictError("Duplicate recovery report members");
   const ids = new Set(group.payments.map((row) => row.id));
   const returnIds = new Set(group.returns.map((row) => row.id));
   if (
@@ -143,7 +170,11 @@ export async function postOffsetSettlement(
     (sum, row) => sum + BigInt(row.principal) + BigInt(row.fee),
     0n,
   );
-  const net = gross - fees - debit;
+  const recoveryCredit = recoveries.reduce(
+    (sum, row) => sum + BigInt(row.credit),
+    0n,
+  );
+  const net = gross - fees - debit + recoveryCredit;
   const bank = (
     await client.query<{
       amount: string;
@@ -176,7 +207,15 @@ export async function postOffsetSettlement(
     "SELECT 1 FROM settlements WHERE bank_external_id=$1 OR payment_external_id=ANY($2::text[]) LIMIT 1",
     [bankId, [...ids]],
   );
-  if (duplicate.rowCount)
+  if (
+    duplicate.rowCount ||
+    (
+      await client.query(
+        "SELECT 1 FROM gateway_offset_batches WHERE bank_external_id=$1",
+        [bankId],
+      )
+    ).rowCount
+  )
     throw new ConflictError("Payment or bank credit already settled");
   for (const row of group.payments) {
     const booked = (
@@ -215,7 +254,10 @@ export async function postOffsetSettlement(
   }
   const legs = [
     { account: "Bank", amountPaise: net.toString() },
-    { account: "Gateway clearing", amountPaise: (debit - gross).toString() },
+    {
+      account: "Gateway clearing",
+      amountPaise: (debit - gross - recoveryCredit).toString(),
+    },
   ];
   if (fees)
     legs.push({ account: "Processing fees", amountPaise: fees.toString() });
@@ -227,7 +269,7 @@ export async function postOffsetSettlement(
   });
   const batch = (
     await client.query<{ id: string }>(
-      `INSERT INTO gateway_offset_batches(utr,bank_external_id,booked_on,journal_id,debit,report_sha256) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+      `INSERT INTO gateway_offset_batches(utr,bank_external_id,booked_on,journal_id,debit,report_sha256,recovery_credit) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
       [
         group.utr,
         bankId,
@@ -235,6 +277,7 @@ export async function postOffsetSettlement(
         journalId,
         debit.toString(),
         digest,
+        recoveryCredit.toString(),
       ],
     )
   ).rows[0]!;
@@ -274,6 +317,8 @@ export async function postOffsetSettlement(
       batch.id,
     );
   }
+  for (const row of recoveries)
+    await postRecovery(client, row, batch.id, bank.business_date);
   await client.query(
     "UPDATE match_proposals SET status='stale',updated_at=now() WHERE status='pending'",
   );
@@ -286,9 +331,124 @@ export async function postOffsetSettlement(
         bankId,
         journalId,
         debit: debit.toString(),
+        recoveryCredit: recoveryCredit.toString(),
         net: net.toString(),
       }),
     ],
   );
   return { id: batch.id, journalId };
+}
+
+async function postRecovery(
+  client: PoolClient,
+  row: RecoveryCredit,
+  batchId: string,
+  date: string,
+) {
+  if (
+    (
+      await client.query(
+        "SELECT 1 FROM gateway_recovery_items WHERE provider_id=$1",
+        [row.id],
+      )
+    ).rowCount
+  )
+    throw new ConflictError("Recovery already recorded in another settlement");
+  const original = (
+    await client.query<{
+      id: string;
+      amount: string;
+      fee: string;
+      principal_recovered: string;
+      fee_recovered: string;
+    }>(
+      `
+    SELECT r.id,r.amount_paise::text AS amount,r.fee_paise::text AS fee,
+      coalesce((SELECT sum(principal) FROM gateway_recovery_items WHERE return_id=r.id),0)::text AS principal_recovered,
+      coalesce((SELECT sum(fee) FROM gateway_recovery_items WHERE return_id=r.id),0)::text AS fee_recovered
+    FROM payment_returns r JOIN payments p ON p.id=r.payment_id
+    WHERE r.reference=$1 AND r.kind='chargeback' AND p.external_id=$2 AND r.booked_on<=$3
+      AND NOT EXISTS(SELECT FROM payment_returns WHERE reverses=r.id)
+    `,
+      [row.disputeId, row.paymentId, date],
+    )
+  ).rows[0];
+  if (!original)
+    throw new ConflictError("Recovery requires the original booked chargeback");
+  // Provider deduction and fee state describe cumulative entitlements. Only
+  // the independently settled credit is booked, never an anticipated refund.
+  const principalLimit =
+    BigInt(original.amount) -
+    BigInt(row.deducted) -
+    BigInt(original.principal_recovered);
+  if (row.feeReversed && BigInt(row.providerFee) !== BigInt(original.fee))
+    throw new ConflictError(
+      "Provider reversed fee does not match the original booked fee",
+    );
+  const feeLimit = row.feeReversed
+    ? BigInt(original.fee) - BigInt(original.fee_recovered)
+    : 0n;
+  const credit = BigInt(row.credit);
+  if (
+    principalLimit < 0n ||
+    feeLimit < 0n ||
+    credit <= 0n ||
+    credit > principalLimit + feeLimit
+  )
+    throw new ConflictError(
+      "Provider recovery exceeds the remaining verified chargeback",
+    );
+  let principal = 0n,
+    fee = 0n;
+  if (credit === principalLimit + feeLimit) {
+    principal = principalLimit;
+    fee = feeLimit;
+  } else if (feeLimit === 0n) {
+    principal = credit;
+  } else if (principalLimit === 0n) {
+    fee = credit;
+  } else
+    throw new ConflictError(
+      "Recovery credit cannot be attributed unambiguously to principal or fee",
+    );
+  const legs = [
+    { account: "Gateway clearing", amountPaise: credit.toString() },
+  ];
+  if (principal > 0n)
+    legs.push({
+      account: "Unapplied receipts",
+      amountPaise: (-principal).toString(),
+    });
+  if (fee > 0n)
+    legs.push({ account: "Processing fees", amountPaise: (-fee).toString() });
+  const journalId = await postJournal(client, {
+    source: "gateway-recovery/" + row.id,
+    bookedOn: date,
+    eventType: "gateway_recovery",
+    legs,
+  });
+  await client.query(
+    `INSERT INTO gateway_recovery_items(provider_id,batch_id,return_id,journal_id,principal,fee,booked_on) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      row.id,
+      batchId,
+      original.id,
+      journalId,
+      principal.toString(),
+      fee.toString(),
+      date,
+    ],
+  );
+  await client.query(
+    "INSERT INTO audit_events(action,entity_type,entity_id,detail) VALUES('settlement.recovery_posted','gateway_recovery',$1,$2::jsonb)",
+    [
+      row.id,
+      JSON.stringify({
+        disputeId: row.disputeId,
+        journalId,
+        principal: principal.toString(),
+        fee: fee.toString(),
+      }),
+    ],
+  );
 }

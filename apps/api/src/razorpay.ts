@@ -369,6 +369,16 @@ export class RazorpayApi {
       .object({ id: providerId("doc"), purpose: z.literal("dispute_evidence") })
       .parse(await this.call("/documents", form));
   }
+  async getSettlement(id: string) {
+    return z
+      .object({
+        id: providerId("setl"),
+        status: z.string(),
+        amount: z.number().int().nonnegative(),
+        utr: z.string().nullable(),
+      })
+      .parse(await this.call("/settlements/" + providerId("setl").parse(id)));
+  }
   async settlements(date: string) {
     const [year, month, day] = date.split("-");
     const items: unknown[] = [];

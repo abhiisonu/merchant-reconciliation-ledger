@@ -434,7 +434,7 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
         LEFT JOIN posted r ON r.source = 'reverse/' || j.source
         LEFT JOIN match_proposals m ON m.key = j.source AND m.status = 'approved'
         LEFT JOIN gateway_offset_batches o ON o.journal_id=s.journal_id
-        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net-coalesce(o.debit,0)
+        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)
            OR s.statuses <> 1 OR s.reversed <> (r.id IS NOT NULL)
            OR (r.id IS NOT NULL AND r.inverse IS DISTINCT FROM j.legs)
            OR (o.id IS NULL AND (m.id IS NULL OR NOT (m.evidence ? ('bank/' || s.bank_id))
@@ -446,11 +446,11 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
              OR o.debit<>(SELECT coalesce(sum(amount_paise+fee_paise),0) FROM payment_returns WHERE offset_batch_id=o.id)))
            OR s.booked_on <> j.booked_on OR (s.payouts > 1 AND NOT s.original_fees)
            OR j.legs <> jsonb_strip_nulls(jsonb_build_object(
-                'Bank', s.net-coalesce(o.debit,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0), 'Processing fees', nullif(s.fee, 0))))
+                'Bank', s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0)-coalesce(o.recovery_credit,0), 'Processing fees', nullif(s.fee, 0))))
        + (SELECT count(*) FROM posted j WHERE j.event_type IN ('settle', 'settle-batch')
           AND split_part(j.source, '/', 1) IN ('settle', 'settle-batch')
           AND NOT EXISTS (SELECT 1 FROM settlement_journals s WHERE s.journal_id = j.id))
-       + (SELECT count(*) FROM gateway_offset_batches o WHERE NOT EXISTS(SELECT FROM settlement_journals s WHERE s.journal_id=o.journal_id)) AS settlements`,
+       AS settlements`,
   );
   const { invoices, payments, bookings, allocations, settlements } = counts!;
   return [
@@ -482,15 +482,50 @@ export async function verifyIntegrity(
 ): Promise<IntegrityReportDto> {
   const checks: IntegrityCheckDto[] = [];
   const returns = await client.query<{mismatches: string}>(`
-    WITH totals AS (
-      SELECT payment_id, sum(CASE WHEN kind='reversal' THEN -amount_paise ELSE amount_paise END) AS returned
-      FROM payment_returns GROUP BY payment_id
+    WITH changes AS (
+      SELECT payment_id, CASE WHEN kind='reversal' THEN -amount_paise ELSE amount_paise END AS amount FROM payment_returns
+      UNION ALL
+      SELECT r.payment_id,-g.principal FROM gateway_recovery_items g JOIN payment_returns r ON r.id=g.return_id
+    ), totals AS (
+      SELECT payment_id,sum(amount) AS returned FROM changes GROUP BY payment_id
     )
     SELECT count(*)::text AS mismatches FROM payments p LEFT JOIN totals t ON t.payment_id=p.id
     WHERE p.returned_paise<>coalesce(t.returned,0) OR p.allocated_paise+p.returned_paise>p.amount_paise`);
   checks.push({name:"payment_return_totals",passed:returns.rows[0]!.mismatches==="0",
     detail:`${returns.rows[0]!.mismatches} payments disagree with their refund and chargeback histories`});
 
+  const offsetChecks=await client.query<{mismatches:string}>(`
+    WITH settlements_total AS (
+      SELECT journal_id,sum(gross_paise) gross,sum(fee_paise) fee FROM settlements GROUP BY journal_id
+    ), deductions AS (
+      SELECT offset_batch_id,sum(amount_paise+fee_paise) debit FROM payment_returns WHERE offset_batch_id IS NOT NULL GROUP BY offset_batch_id
+    ), recoveries AS (
+      SELECT batch_id,sum(principal+fee) credit FROM gateway_recovery_items GROUP BY batch_id
+    ), journal_legs AS (
+      SELECT journal_id,jsonb_object_agg(account,amount) legs FROM postings GROUP BY journal_id
+    )
+    SELECT (
+      SELECT count(*) FROM gateway_offset_batches b
+      LEFT JOIN settlements_total s ON s.journal_id=b.journal_id
+      LEFT JOIN deductions d ON d.offset_batch_id=b.id LEFT JOIN recoveries g ON g.batch_id=b.id
+      LEFT JOIN journals j ON j.id=b.journal_id LEFT JOIN journal_legs l ON l.journal_id=b.journal_id
+      LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=b.bank_external_id
+      WHERE b.debit<>coalesce(d.debit,0) OR b.recovery_credit<>coalesce(g.credit,0)
+      OR j.id IS NULL OR j.event_type<>'offset-settlement' OR j.source<>'offset-settlement/'||b.utr OR j.booked_on<>b.booked_on
+      OR e.id IS NULL OR e.reference<>b.utr OR e.business_date<>b.booked_on
+      OR EXISTS(SELECT FROM rolled_back_evidence r WHERE r.kind='bank' AND r.external_id=b.bank_external_id)
+      OR e.amount<>coalesce(s.gross,0)-coalesce(s.fee,0)-b.debit+b.recovery_credit
+      OR l.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Bank',e.amount,'Gateway clearing',-coalesce(s.gross,0)+b.debit-b.recovery_credit,'Processing fees',nullif(coalesce(s.fee,0),0)))
+    ) + (
+      SELECT count(*) FROM gateway_recovery_items g JOIN payment_returns r ON r.id=g.return_id
+      LEFT JOIN journals j ON j.id=g.journal_id LEFT JOIN journal_legs l ON l.journal_id=g.journal_id
+      WHERE r.kind<>'chargeback' OR r.booked_on>g.booked_on OR j.id IS NULL OR j.booked_on<>g.booked_on OR j.event_type<>'gateway_recovery'
+      OR l.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Gateway clearing',g.principal::numeric+g.fee,'Unapplied receipts',nullif(-g.principal,0),'Processing fees',nullif(-g.fee,0)))
+    ) + (
+      SELECT count(*) FROM (SELECT return_id,sum(principal) principal,sum(fee) fee FROM gateway_recovery_items GROUP BY return_id) g JOIN payment_returns r ON r.id=g.return_id
+      WHERE g.principal>r.amount_paise OR g.fee>r.fee_paise OR EXISTS(SELECT FROM payment_returns v WHERE v.reverses=r.id)
+    ) AS mismatches`);
+  checks.push({name:"gateway_offset_integrity",passed:offsetChecks.rows[0]!.mismatches==="0",detail:`${offsetChecks.rows[0]!.mismatches} inconsistent gateway offset or recovery records`});
   const unbalanced = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM (
        SELECT journal_id FROM postings GROUP BY journal_id HAVING sum(amount) <> 0 OR count(*) < 2

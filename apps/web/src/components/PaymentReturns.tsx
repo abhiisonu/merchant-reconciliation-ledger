@@ -16,6 +16,8 @@ interface Entry {
   reason: string;
   fundingAccount?: string;
   offsetBatchId?: string|null;
+  recoveredPrincipal?: string;
+  recoveredFee?: string;
 }
 
 export function PaymentReturns({
@@ -114,13 +116,14 @@ export function PaymentReturns({
                 {e.date} · {formatInr(e.amountPaise)} · Journal #{e.journalId}
               </p>
               <p>{e.reason}</p>
+              {(BigInt(e.recoveredPrincipal??"0")+BigInt(e.recoveredFee??"0"))>0n&&<p>Recovered {formatInr(e.recoveredPrincipal??"0")} principal and {formatInr(e.recoveredFee??"0")} fee.</p>}
               {e.offsetBatchId && <p>Deducted from gateway clearing in a mixed settlement.</p>}
             </div>
             {e.reversed ? (
               <span>Reversed</span>
             ) : (
               !readOnly &&
-              e.kind !== "reversal" && !e.offsetBatchId && (
+              e.kind !== "reversal" && !e.offsetBatchId && BigInt(e.recoveredPrincipal??"0")+BigInt(e.recoveredFee??"0")===0n && (
                 <button
                   className="btn btn-sm"
                   disabled={write.isPending}

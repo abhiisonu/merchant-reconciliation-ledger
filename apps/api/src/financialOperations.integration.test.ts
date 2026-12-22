@@ -97,6 +97,11 @@ const disputes = new Map<string, Record<string, unknown>>([
     },
   ],
 ]);
+const recoveryReports: Record<string, unknown>[] = [];
+const recoveryTransfers = new Map<
+  string,
+  { id: string; status: string; amount: number; utr: string }
+>();
 let accepts = 0,
   submits = 0,
   uploads = 0,
@@ -140,7 +145,20 @@ const fakeFetch: typeof fetch = async (input, init) => {
     "Basic " +
       Buffer.from("rzp_test_Gateway123:fixture-api-secret").toString("base64"),
   );
-  if (path === "/v1/settlements/recon/combined") return json({ items: report });
+  if (path === "/v1/settlements/recon/combined")
+    return json({
+      items: url.searchParams.get("day") === "31" ? recoveryReports : report,
+    });
+  if (path === "/v1/settlements/setl_Test")
+    return json({
+      id: "setl_Test",
+      status: "processed",
+      amount: 5700,
+      utr: "BANK123456",
+    });
+  if (path.startsWith("/v1/settlements/setl_Recovery"))
+    return json(recoveryTransfers.get(path.split("/").at(-1)!));
+
   if (path === "/v1/payments/pay_old/refunds/rfnd_old")
     return json({
       id: "rfnd_old",
@@ -383,5 +401,153 @@ it("synchronizes independent bank evidence, resolves disputes and atomically pos
     expect(credit.credit.status).toBe("settled");
     const integrity = await verifyIntegrity(client);
     expect(integrity.checks.filter((check) => !check.passed)).toEqual([]);
+  });
+});
+
+it("posts a won-dispute principal and a standalone fee reversal from independently confirmed credits", async () => {
+  const original = disputes.get("disp_loss")!;
+  original.status = "won";
+  original.amount_deducted = 0;
+  const settledAt = Date.parse("2026-05-31T12:00:00+05:30") / 1000;
+  const row = {
+    currency: "INR",
+    settled: true,
+    on_hold: false,
+    settled_at: settledAt,
+    tax: 0,
+    type: "adjustment",
+    debit: 0,
+    fee: 0,
+    payment_id: "pay_old",
+    dispute_id: "disp_loss",
+  };
+  recoveryReports.push(
+    {
+      ...row,
+      entity_id: "adj_RecoveryPrincipal",
+      settlement_id: "setl_Recovery1",
+      settlement_utr: null,
+      credit: 1000,
+      amount: 1000,
+    },
+    {
+      ...row,
+      entity_id: "adj_RecoveryFee",
+      settlement_id: "setl_Recovery2",
+      settlement_utr: "RECOVERY002",
+      credit: 100,
+      amount: 100,
+    },
+    {
+      ...row,
+      entity_id: "adj_RecoveryDuplicate",
+      settlement_id: "setl_Recovery3",
+      settlement_utr: "RECOVERY003",
+      credit: 100,
+      amount: 100,
+    },
+  );
+  recoveryTransfers.set("setl_Recovery1", {
+    id: "setl_Recovery1",
+    status: "processed",
+    amount: 1000,
+    utr: "RECOVERY001",
+  });
+  for (const [id, utr] of [
+    ["setl_Recovery2", "RECOVERY002"],
+    ["setl_Recovery3", "RECOVERY003"],
+  ] as const)
+    recoveryTransfers.set(id, { id, utr, status: "processed", amount: 100 });
+
+  await withTransaction(pool, ctx, { write: true }, (client) =>
+    importCsv(client, {
+      filename: "recoveries.csv",
+      autoReconcile: false,
+      csv: [
+        "kind,id,reference,date,amount_paise,fee_paise",
+        "bank,rec_bank1,RECOVERY001,2026-05-31,1000,0",
+        "bank,rec_bank2,RECOVERY002,2026-05-31,100,0",
+        "bank,rec_bank3,RECOVERY003,2026-05-31,100,0",
+      ].join("\n"),
+    }),
+  );
+  const first = {
+    date: "2026-05-31",
+    utr: "RECOVERY001",
+    settlementId: "setl_Recovery1",
+    bankId: "rec_bank1",
+  };
+  expect(
+    (await post("offsets/preview", { date: first.date, utr: first.utr }))
+      .statusCode,
+  ).toBe(409);
+  recoveryTransfers.get("setl_Recovery1")!.amount = 999;
+  expect((await post("offsets/preview", first)).statusCode).toBe(409);
+  recoveryTransfers.get("setl_Recovery1")!.amount = 1000;
+  const preview = await post("offsets/preview", first);
+  expect(preview.statusCode, preview.body).toBe(200);
+  expect(preview.json().group.recoveries).toHaveLength(1);
+  const posted = await post("offsets/post", first);
+  expect(posted.statusCode, posted.body).toBe(200);
+  // Fee reverses after the principal was recovered. Replaying earlier bank credit is still safe.
+  original.fee = { amount: 100, currency: "INR", reversed: true };
+  expect((await post("offsets/post", first)).json().journalId).toBe(
+    posted.json().journalId,
+  );
+  const fee = await post("offsets/post", {
+    date: "2026-05-31",
+    utr: "RECOVERY002",
+    bankId: "rec_bank2",
+  });
+  expect(fee.statusCode, fee.body).toBe(200);
+  const repeatedCredit = await post("offsets/post", {
+    date: "2026-05-31",
+    utr: "RECOVERY003",
+    bankId: "rec_bank3",
+  });
+  expect(repeatedCredit.statusCode, repeatedCredit.body).toBe(409);
+  await withTransaction(pool, ctx, { write: true }, async (client) => {
+    const balances = (
+      await client.query(
+        "SELECT account,net_balance_paise::text AS balance FROM account_balances WHERE account IN ('Bank','Gateway clearing','Processing fees','Unapplied receipts') ORDER BY account",
+      )
+    ).rows;
+    expect(balances).toEqual([
+      { account: "Bank", balance: "6800" },
+      { account: "Gateway clearing", balance: "5000" },
+      { account: "Processing fees", balance: "200" },
+      { account: "Unapplied receipts", balance: "-12000" },
+    ]);
+    expect(
+      (
+        await client.query(
+          "SELECT returned_paise::text FROM payments WHERE external_id='pay_old'",
+        )
+      ).rows[0]?.returned_paise,
+    ).toBe("3000");
+    expect(
+      (
+        await client.query(
+          "SELECT provider_id,principal::text,fee::text FROM gateway_recovery_items ORDER BY provider_id",
+        )
+      ).rows,
+    ).toEqual([
+      { provider_id: "adj_RecoveryFee", principal: "0", fee: "100" },
+      { provider_id: "adj_RecoveryPrincipal", principal: "1000", fee: "0" },
+    ]);
+    const credit = await traceCredit(client, "rec_bank1");
+    expect(credit.credit.status).toBe("settled");
+    expect(credit.recoveries).toHaveLength(1);
+    await runReconciliation(client);
+    const proposals = await listProposals(client, "pending");
+    expect(
+      proposals.some(
+        (row) =>
+          row.evidence.includes("bank/rec_bank1") ||
+          row.evidence.includes("bank/rec_bank2"),
+      ),
+    ).toBe(false);
+    const report = await verifyIntegrity(client);
+    expect(report.checks.filter((check) => !check.passed)).toEqual([]);
   });
 });

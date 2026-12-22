@@ -51,6 +51,7 @@ type Trace = {
     allocations: { invoice: string; amount: string }[];
   })[];
   offsets?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
+  recoveries?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
   entries: {
     journal: string;
     source: string;
@@ -179,6 +180,10 @@ export function CreditTrace({
                 ))}
               </section>
             )}
+            {!!data.recoveries?.length && <section><h4>Gateway recovery credits</h4>
+              {data.recoveries.map(row=><div className="row-between" key={row.reference}>
+                <span>{row.reference} · Journal #{row.journal}</span><strong>{money((BigInt(row.amount)+BigInt(row.fee)).toString())}</strong>
+              </div>)}</section>}
             {data.payouts.map((p) => (
               <section key={p.payout}>
                 <h4>

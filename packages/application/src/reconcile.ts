@@ -44,7 +44,8 @@ export async function evaluateReconciliation(client: PoolClient, tolerancePaise:
        SELECT 1 FROM settlements s
        WHERE (e.kind = 'payout' AND s.payout_external_id = e.external_id)
           OR (e.kind = 'bank' AND s.bank_external_id = e.external_id)
-     ) AND NOT EXISTS (
+     ) AND NOT EXISTS (SELECT 1 FROM gateway_offset_batches o WHERE e.kind='bank' AND o.bank_external_id=e.external_id)
+     AND NOT EXISTS (
        SELECT 1 FROM rolled_back_evidence r
        WHERE r.kind = e.kind AND r.external_id = e.external_id
      )

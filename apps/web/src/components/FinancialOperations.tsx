@@ -31,6 +31,7 @@ type Preview = {
     utr: string;
     date: string;
     payments: { id: string; gross: number; fee: number }[];
+    recoveries?: { id: string; disputeId: string; credit: number }[];
     returns: {
       id: string;
       paymentId: string;
@@ -78,6 +79,7 @@ export function FinancialOperations({
   });
   const [from, setFrom] = useState(today),
     [to, setTo] = useState(today);
+  const [settlementId, setSettlementId] = useState("");
   const [day, setDay] = useState(today),
     [utr, setUtr] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null),
@@ -119,6 +121,10 @@ export function FinancialOperations({
     ? preview.group.payments.reduce((n, r) => n + BigInt(r.gross - r.fee), 0n) -
       preview.group.returns.reduce(
         (n, r) => n + BigInt(r.principal + r.fee),
+        0n,
+      ) +
+      (preview.group.recoveries ?? []).reduce(
+        (n, row) => n + BigInt(row.credit),
         0n,
       )
     : 0n;
@@ -228,13 +234,25 @@ export function FinancialOperations({
                   maxLength={24}
                 />
               </label>
+              <label>
+                Settlement ID (if UTR is missing from report)
+                <input
+                  className="input"
+                  value={settlementId}
+                  onChange={(e) => {
+                    setSettlementId(e.target.value.trim());
+                    setPreview(null);
+                  }}
+                  maxLength={64}
+                />
+              </label>
               <button
                 className="btn"
                 disabled={mutation.isPending || !day || !utr}
                 onClick={() =>
                   post(
                     "razorpay/offsets/preview",
-                    { date: day, utr },
+                    { date: day, utr, settlementId: settlementId || undefined },
                     (data) => {
                       setPreview(data as Preview);
                       setBankId("");
@@ -250,12 +268,18 @@ export function FinancialOperations({
                 <p>
                   <strong>Net bank credit {formatInr(net.toString())}</strong> ·{" "}
                   {preview.group.payments.length} payment(s),{" "}
-                  {preview.group.returns.length} deduction(s)
+                  {preview.group.returns.length} deduction(s),{" "}
+                  {(preview.group.recoveries ?? []).length} recovery credit(s)
                 </p>
                 {preview.group.returns.map((row) => (
                   <p key={row.id}>
                     {row.kind} {row.id} ·{" "}
                     {formatInr(String(row.principal + row.fee))}
+                  </p>
+                ))}
+                {(preview.group.recoveries ?? []).map((row) => (
+                  <p key={row.id}>
+                    Recovery {row.disputeId} · {formatInr(String(row.credit))}
                   </p>
                 ))}
                 <label>
@@ -283,7 +307,8 @@ export function FinancialOperations({
                     mutation.isPending ||
                     !bankId ||
                     net <= 0n ||
-                    !preview.group.returns.length
+                    (!preview.group.returns.length &&
+                      !preview.group.recoveries?.length)
                   }
                   onClick={() => {
                     if (
@@ -293,7 +318,12 @@ export function FinancialOperations({
                     )
                       post(
                         "razorpay/offsets/post",
-                        { date: day, utr, bankId },
+                        {
+                          date: day,
+                          utr,
+                          bankId,
+                          settlementId: settlementId || undefined,
+                        },
                         () => setPreview(null),
                       );
                   }}

@@ -31,3 +31,7 @@ Local package verification passed 162 tests, including the new PostgreSQL-backed
 ## Bank, offsets and disputes
 
 Local verification with a disposable database passed 163 package tests, including bank synchronization replay and changed-data rejection, evidence upload, dispute draft/submit/accept and signed webhook replay, exact mixed settlement posting with refund and chargeback fees, duplicate transfer replay, bank credit status and balanced journal integrity. Provider requests use a contract simulator; actual gateway and bank accounts have not been connected.
+
+## Gateway recovery
+
+Verification covers a later won-dispute principal credit, a separate reversed fee, an absent report UTR resolved through the settlement ID, exact provider transfer and bank evidence, unchanged replay after provider status changes, excess recovery rejection, restored payment availability, and zero financial integrity discrepancies. Live provider verification still requires merchant credentials.

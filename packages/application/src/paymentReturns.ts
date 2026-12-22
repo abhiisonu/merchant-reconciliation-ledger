@@ -28,6 +28,8 @@ export async function listPaymentReturns(
       `SELECT r.id, r.kind,r.reference,r.amount_paise::text AS "amountPaise",
     r.fee_paise::text AS "feePaise",r.booked_on::text AS date,r.reason,r.actor,
     r.journal_id::text AS "journalId",r.reverses,r.funding_account AS "fundingAccount",r.offset_batch_id AS "offsetBatchId",
+    coalesce((SELECT sum(principal) FROM gateway_recovery_items WHERE return_id=r.id),0)::text AS "recoveredPrincipal",
+    coalesce((SELECT sum(fee) FROM gateway_recovery_items WHERE return_id=r.id),0)::text AS "recoveredFee",
     EXISTS (SELECT FROM payment_returns v WHERE v.reverses=r.id) AS reversed
     FROM payment_returns r WHERE r.payment_id=$1 ORDER BY r.created_at DESC LIMIT 100`,
       [paymentId],

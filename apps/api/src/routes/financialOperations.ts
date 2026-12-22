@@ -39,7 +39,7 @@ const reportRow = z.object({
   on_hold: z.literal(false),
   settled_at: z.number().int().positive(),
   settlement_id: z.string(),
-  settlement_utr: z.string(),
+  settlement_utr: z.string().nullish(),
   payment_id: z.string().nullable().optional(),
   dispute_id: z.string().nullable().optional(),
   order_id: z.string().nullable().optional(),
@@ -130,34 +130,74 @@ async function verifiedOffsetGroup(
   api: RazorpayApi,
   day: string,
   utr: string,
+  settlementIdHint?: string,
 ): Promise<OffsetGroup> {
   const report = await api.settlements(day);
-  const group = report.items.filter(
-    (item) =>
-      typeof item === "object" &&
-      item !== null &&
-      "settlement_utr" in item &&
-      String(item.settlement_utr).toUpperCase() === utr,
+  const identity = z.object({
+    settlement_id: z.string(),
+    settlement_utr: z.string().nullish(),
+  });
+  const identified = report.items.flatMap((item) => {
+    const parsed = identity.safeParse(item);
+    return parsed.success ? [{ item, ...parsed.data }] : [];
+  });
+  const candidates = new Set(
+    identified
+      .filter((row) => row.settlement_utr?.toUpperCase() === utr)
+      .map((row) => row.settlement_id),
   );
-  if (!group.length) throw new NotFoundError("Settlement transfer not found");
-  const rows = z.array(reportRow).parse(group);
-  const settlementId = rows[0]!.settlement_id;
+  if (settlementIdHint) candidates.add(settlementIdHint);
+  if (candidates.size !== 1)
+    throw new ConflictError(
+      "Supply the unique settlement ID when the report lacks a UTR",
+    );
+  const settlementId = [...candidates][0]!;
+  const group = identified.filter((row) => row.settlement_id === settlementId);
   if (
-    rows.some(
-      (row) =>
-        row.settlement_id !== settlementId || indiaDate(row.settled_at) !== day,
-    ) ||
     report.items.some(
       (item) =>
         typeof item === "object" &&
         item !== null &&
         "settlement_id" in item &&
         item.settlement_id === settlementId &&
-        !group.includes(item),
+        !group.some((row) => row.item === item),
+    )
+  )
+    throw new ConflictError("Incomplete settlement report identity");
+  if (!group.length) throw new NotFoundError("Settlement transfer not found");
+  const rows = z.array(reportRow).parse(group.map((row) => row.item));
+  if (
+    rows.some(
+      (row) =>
+        (row.settlement_utr != null &&
+          row.settlement_utr.toUpperCase() !== utr) ||
+        indiaDate(row.settled_at) !== day,
     )
   )
     throw new ConflictError("Incomplete or conflicting settlement group");
-  const result: OffsetGroup = { utr, date: day, payments: [], returns: [] };
+  {
+    const transfer = await api.getSettlement(settlementId);
+    const net = rows.reduce(
+      (sum, row) => sum + BigInt(row.credit) - BigInt(row.debit),
+      0n,
+    );
+    if (
+      transfer.id !== settlementId ||
+      transfer.status !== "processed" ||
+      transfer.utr?.toUpperCase() !== utr ||
+      BigInt(transfer.amount) !== net
+    )
+      throw new ConflictError(
+        "Settlement transfer does not confirm the UTR and total",
+      );
+  }
+  const result: OffsetGroup = {
+    utr,
+    date: day,
+    payments: [],
+    returns: [],
+    recoveries: [],
+  };
   for (const row of rows) {
     if (row.type === "payment") {
       const fee = row.amount - row.credit;
@@ -200,6 +240,31 @@ async function verifiedOffsetGroup(
       const remote = await api.getDispute(row.dispute_id);
       const principal = remote.amount_deducted ?? 0,
         fee = remote.fee && !remote.fee.reversed ? remote.fee.amount : 0;
+      if (row.credit > 0 && row.debit === 0 && row.type === "adjustment") {
+        if (
+          !["won", "lost", "closed"].includes(remote.status) ||
+          remote.id !== row.dispute_id ||
+          (row.payment_id && row.payment_id !== remote.payment_id) ||
+          row.amount !== row.credit ||
+          (remote.status !== "won" && !remote.fee?.reversed)
+        )
+          throw new ConflictError(
+            "Dispute recovery is not verified by the provider",
+          );
+        result.recoveries!.push({
+          id: z
+            .string()
+            .regex(/^[A-Za-z0-9_-]{1,64}$/)
+            .parse(row.entity_id),
+          disputeId: remote.id,
+          paymentId: remote.payment_id,
+          credit: row.credit,
+          deducted: principal,
+          feeReversed: remote.fee?.reversed === true,
+          providerFee: remote.fee?.amount ?? 0,
+        });
+        continue;
+      }
       if (
         remote.status !== "lost" ||
         principal <= 0 ||
@@ -307,9 +372,18 @@ export function registerFinancialOperations(
     if (!s) return;
     try {
       const input = z
-        .object({ date, utr: z.string().regex(/^[A-Z0-9]{6,24}$/) })
+        .object({
+          date,
+          utr: z.string().regex(/^[A-Z0-9]{6,24}$/),
+          settlementId: providerId("setl").optional(),
+        })
         .parse(req.body);
-      const group = await verifiedOffsetGroup(s.api, input.date, input.utr);
+      const group = await verifiedOffsetGroup(
+        s.api,
+        input.date,
+        input.utr,
+        input.settlementId,
+      );
       const banks = await tx(
         s.ctx,
         false,
@@ -334,10 +408,16 @@ export function registerFinancialOperations(
         .object({
           date,
           utr: z.string().regex(/^[A-Z0-9]{6,24}$/),
+          settlementId: providerId("setl").optional(),
           bankId: z.string().min(1).max(120),
         })
         .parse(req.body);
-      const group = await verifiedOffsetGroup(s.api, input.date, input.utr);
+      const group = await verifiedOffsetGroup(
+        s.api,
+        input.date,
+        input.utr,
+        input.settlementId,
+      );
       return await tx(s.ctx, true, (client) =>
         postOffsetSettlement(client, group, input.bankId),
       );
