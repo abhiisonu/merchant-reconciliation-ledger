@@ -405,7 +405,7 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByText("Classified",{exact:true})).toBeVisible();
   page.once("dialog",dialog=>dialog.accept());
   await modal.getByRole("button",{name:"Resolve confirmed loss"}).click();
-  await expect(modal.getByText(/disp_Hold.*Lost/)).toBeVisible();
+  await expect(modal.getByText(/disp_Hold.*Held.*0\.00.*Lost.*5\.00/)).toBeVisible();
   await modal.getByRole("button",{name:"Sync disputes"}).click();
   await modal.getByRole("button",{name:"Respond to dispute"}).click();
   await modal.getByRole("textbox",{name:"Explanation",exact:true}).fill("Proof of delivery");

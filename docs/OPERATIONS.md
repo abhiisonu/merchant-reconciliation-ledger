@@ -51,7 +51,7 @@ Migration 039 withdraws runtime grants on retired outbox, Merkle and document ar
 
 ## Shared infrastructure and synchronization
 
-The production API uses PostgreSQL-backed token buckets with atomic consumption and worker-side expiration. Configure `RAZORPAY_SYNC_ENABLED=true` for a dedicated merchant workspace after configuring its provider credentials. Optional `RAZORPAY_SYNC_FROM` establishes the initial bank catch-up date. Jobs run on a 15-minute cadence, claim renewable-by-expiration leases, back off after failures, and use overlapping date windows for bank imports. The Financial Operations panel displays the last successful sync and failure count. All instances must use the same database; database primary failover is an external infrastructure responsibility.
+The production API uses PostgreSQL-backed token buckets with atomic consumption and worker-side expiration. Configure `RAZORPAY_SYNC_ENABLED=true` for a dedicated merchant workspace after configuring its provider credentials. Optional `RAZORPAY_SYNC_FROM` establishes the initial bank catch-up date. Jobs run on a 15-minute cadence, claim expiring leases, back off after failures, and use overlapping date windows for bank imports. The Financial Operations panel displays the last successful sync and failure count. All instances must use the same database; database primary failover is an external infrastructure responsibility.
 
 Run the disposable multi-instance verification locally:
 
