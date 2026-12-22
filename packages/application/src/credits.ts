@@ -15,10 +15,10 @@ const credits = `WITH linked AS (
 ), credits AS (
  SELECT e.external_id AS id, e.reference, e.business_date::text AS date, e.amount::text AS amount,
  e.row_number AS "rowNumber", e.file_hash AS digest,
- coalesce(l.net,0)::text AS booked,
- CASE WHEN l.active=0 THEN 'reversed' WHEN l.net=e.amount THEN 'settled'
+ (coalesce(l.net,0)-coalesce(o.debit,0))::text AS booked,
+ CASE WHEN l.active=0 THEN 'reversed' WHEN l.net-coalesce(o.debit,0)=e.amount THEN 'settled'
  WHEN l.active>0 THEN 'difference' ELSE 'unmatched' END AS status
- FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id WHERE e.kind='bank'
+ FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id LEFT JOIN gateway_offset_batches o ON o.bank_external_id=e.external_id WHERE e.kind='bank'
  AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id)
 )`;
 
@@ -108,12 +108,15 @@ export async function traceCredit(c: PoolClient, id: string) {
       [id],
     )
   ).rows;
+  const offsets=(await c.query(`SELECT r.reference,r.kind,r.amount_paise::text AS amount,r.fee_paise::text AS fee,r.journal_id::text AS journal
+    FROM payment_returns r JOIN gateway_offset_batches o ON o.id=r.offset_batch_id
+    WHERE o.bank_external_id=$1 ORDER BY r.reference`,[id])).rows;
   const entries = (
     await c.query(
       `SELECT j.id::text AS journal,j.source,j.booked_on::text AS date,p.account,p.amount::text AS amount
  FROM journals j JOIN postings p ON p.journal_id=j.id
- WHERE j.source=ANY($1::text[]) ORDER BY j.id,p.account`,
-      [payouts.flatMap((p) => [p.source, "reverse/" + p.source])],
+ WHERE j.source=ANY($1::text[]) OR j.id::text=ANY($2::text[]) ORDER BY j.id,p.account`,
+      [payouts.flatMap((p) => [p.source, "reverse/" + p.source]),offsets.map(r=>r.journal)],
     )
   ).rows;
   const issues = (
@@ -133,6 +136,7 @@ export async function traceCredit(c: PoolClient, id: string) {
   return {
     credit,
     payouts,
+    offsets,
     entries,
     issues,
     proposals,

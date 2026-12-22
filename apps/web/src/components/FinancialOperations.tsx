@@ -1,0 +1,507 @@
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch, formatInr } from "../lib/api.js";
+
+type FinanceStatus = {
+  enabled: boolean;
+  bankEnabled: boolean;
+  canManage: boolean;
+};
+type Bank = {
+  id: string;
+  reference: string | null;
+  date: string;
+  credit: string;
+  debit: string;
+};
+type Dispute = {
+  id: string;
+  payment_id: string;
+  amount: string;
+  status: string;
+  phase: string;
+  respond_by: string | null;
+  deducted: string;
+  fee: string;
+  reason: string;
+  balance_sufficient: boolean | null;
+};
+type Preview = {
+  group: {
+    utr: string;
+    date: string;
+    payments: { id: string; gross: number; fee: number }[];
+    returns: {
+      id: string;
+      paymentId: string;
+      kind: string;
+      principal: number;
+      fee: number;
+    }[];
+  };
+  banks: { id: string; amount: string; date: string }[];
+};
+const today = () => new Date().toISOString().slice(0, 10);
+function amountPaise(value: string) {
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(value))
+    throw new Error("Enter a valid INR amount");
+  const [whole, part = ""] = value.split(".");
+  return Number(BigInt(whole!) * 100n + BigInt(part.padEnd(2, "0")));
+}
+function fileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(new Error("Could not read the file"));
+    reader.readAsDataURL(file);
+  });
+}
+export function FinancialOperations({
+  onNotify,
+}: {
+  onNotify: (message: string, error?: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const status = useQuery({
+    queryKey: ["finance-status"],
+    queryFn: () => apiFetch<FinanceStatus>("razorpay/finance/status"),
+  });
+  const banks = useQuery({
+    queryKey: ["bank-sync"],
+    queryFn: () => apiFetch<Bank[]>("razorpay/bank/transactions"),
+    enabled: status.data?.enabled === true,
+  });
+  const disputes = useQuery({
+    queryKey: ["disputes"],
+    queryFn: () => apiFetch<Dispute[]>("razorpay/disputes"),
+    enabled: status.data?.enabled === true,
+  });
+  const [from, setFrom] = useState(today),
+    [to, setTo] = useState(today);
+  const [day, setDay] = useState(today),
+    [utr, setUtr] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null),
+    [bankId, setBankId] = useState("");
+  const [selected, setSelected] = useState<Dispute | null>(null),
+    [summary, setSummary] = useState(""),
+    [contest, setContest] = useState("");
+  const [proof, setProof] = useState("billing_proof"),
+    [documents, setDocuments] = useState<string[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const mutation = useMutation({
+    mutationFn: ({ path, body }: { path: string; body: unknown }) =>
+      apiFetch<unknown>(path, { method: "POST", body }),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bank-sync"] }),
+        qc.invalidateQueries({ queryKey: ["disputes"] }),
+        qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+    },
+    onError: (error: Error) => onNotify(error.message, true),
+  });
+  const post = (
+    path: string,
+    body: unknown,
+    onSuccess?: (data: unknown) => void,
+  ) =>
+    mutation.mutate(
+      { path, body },
+      {
+        onSuccess: (data) => {
+          onSuccess?.(data);
+          onNotify("Operation completed.");
+        },
+      },
+    );
+  const manage = status.data?.canManage === true;
+  const net = preview
+    ? preview.group.payments.reduce((n, r) => n + BigInt(r.gross - r.fee), 0n) -
+      preview.group.returns.reduce(
+        (n, r) => n + BigInt(r.principal + r.fee),
+        0n,
+      )
+    : 0n;
+  if (status.isPending) return <p>Loading financial operations…</p>;
+  if (!status.data?.enabled)
+    return <p>Merchant financial operations are unavailable.</p>;
+  return (
+    <div style={{ display: "grid", gap: 16, marginTop: 16 }}>
+      <section className="card">
+        <h3>Bank synchronization</h3>
+        <p>
+          Import movements from the configured RazorpayX business account.
+          Credits with a bank reference enter reconciliation; debits remain
+          available for review.
+        </p>
+        {!status.data.bankEnabled && (
+          <p>Bank synchronization requires separate RazorpayX credentials.</p>
+        )}
+        {manage && status.data.bankEnabled && (
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "end",
+            }}
+          >
+            <label>
+              From
+              <input
+                className="input"
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label>
+              To
+              <input
+                className="input"
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+            <button
+              className="btn btn-primary"
+              disabled={mutation.isPending || !from || !to}
+              onClick={() => post("razorpay/bank/sync", { from, to })}
+            >
+              Sync bank
+            </button>
+          </div>
+        )}
+        {banks.isError && <p>Unable to read bank transactions.</p>}
+        {banks.data?.slice(0, 20).map((row) => (
+          <div className="row-between" key={row.id}>
+            <span>
+              {row.date} · {row.reference ?? row.id}
+            </span>
+            <span>
+              {BigInt(row.credit) > 0
+                ? "Credit " + formatInr(row.credit)
+                : "Debit " + formatInr(row.debit)}
+            </span>
+          </div>
+        ))}
+      </section>
+      <section className="card">
+        <h3>Mixed settlement</h3>
+        <p>
+          Verify provider credits and refund or chargeback deductions against
+          the exact independent bank credit. Posting updates the ledger in one
+          transaction.
+        </p>
+        {manage && (
+          <>
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                alignItems: "end",
+              }}
+            >
+              <label>
+                Settlement date
+                <input
+                  className="input"
+                  type="date"
+                  value={day}
+                  onChange={(e) => {
+                    setDay(e.target.value);
+                    setPreview(null);
+                  }}
+                />
+              </label>
+              <label>
+                Transfer UTR
+                <input
+                  className="input"
+                  value={utr}
+                  onChange={(e) => {
+                    setUtr(e.target.value.toUpperCase());
+                    setPreview(null);
+                  }}
+                  maxLength={24}
+                />
+              </label>
+              <button
+                className="btn"
+                disabled={mutation.isPending || !day || !utr}
+                onClick={() =>
+                  post(
+                    "razorpay/offsets/preview",
+                    { date: day, utr },
+                    (data) => {
+                      setPreview(data as Preview);
+                      setBankId("");
+                    },
+                  )
+                }
+              >
+                Preview mixed settlement
+              </button>
+            </div>
+            {preview && (
+              <div style={{ marginTop: 12 }}>
+                <p>
+                  <strong>Net bank credit {formatInr(net.toString())}</strong> ·{" "}
+                  {preview.group.payments.length} payment(s),{" "}
+                  {preview.group.returns.length} deduction(s)
+                </p>
+                {preview.group.returns.map((row) => (
+                  <p key={row.id}>
+                    {row.kind} {row.id} ·{" "}
+                    {formatInr(String(row.principal + row.fee))}
+                  </p>
+                ))}
+                <label>
+                  Independent bank credit
+                  <select
+                    className="input"
+                    value={bankId}
+                    onChange={(e) => setBankId(e.target.value)}
+                  >
+                    <option value="">Select matching credit</option>
+                    {preview.banks.map((row) => (
+                      <option
+                        key={row.id}
+                        value={row.id}
+                        disabled={BigInt(row.amount) !== net || row.date < day}
+                      >
+                        {row.id} · {formatInr(row.amount)} · {row.date}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  className="btn btn-primary"
+                  disabled={
+                    mutation.isPending ||
+                    !bankId ||
+                    net <= 0n ||
+                    !preview.group.returns.length
+                  }
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Post this exact net settlement and its return journals?",
+                      )
+                    )
+                      post(
+                        "razorpay/offsets/post",
+                        { date: day, utr, bankId },
+                        () => setPreview(null),
+                      );
+                  }}
+                >
+                  Post mixed settlement
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+      <section className="card">
+        <div className="row-between">
+          <h3>Payment disputes</h3>
+          {manage && (
+            <button
+              className="btn"
+              disabled={mutation.isPending}
+              onClick={() => post("razorpay/disputes/sync", {})}
+            >
+              Sync disputes
+            </button>
+          )}
+        </div>
+        {disputes.isError && <p>Unable to load disputes.</p>}
+        {disputes.data?.length === 0 && <p>No synchronized disputes.</p>}
+        {disputes.data?.map((row) => (
+          <div key={row.id} className="card" style={{ marginTop: 8 }}>
+            <div className="row-between">
+              <strong>
+                {row.id} · {formatInr(row.amount)}
+              </strong>
+              <span className="badge">{row.status}</span>
+            </div>
+            <p>
+              {row.payment_id} · {row.phase} · {row.reason} · Deducted{" "}
+              {formatInr(row.deducted)} · Fee {formatInr(row.fee)}
+            </p>
+            {row.respond_by && (
+              <p>
+                Respond by{" "}
+                {new Date(Number(row.respond_by) * 1000).toLocaleString(
+                  "en-IN",
+                  { timeZone: "Asia/Kolkata" },
+                )}{" "}
+                IST
+              </p>
+            )}
+            {row.balance_sufficient === false && (
+              <p role="alert">Gateway balance is insufficient.</p>
+            )}
+            {manage &&
+              ["open", "action_required"].includes(row.status) &&
+              Number(row.respond_by) > Date.now() / 1000 && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setSelected(row);
+                    setContest((Number(row.amount) / 100).toFixed(2));
+                    setSummary("");
+                    setDocuments([]);
+                    setFile(null);
+                  }}
+                >
+                  Respond to dispute
+                </button>
+              )}
+          </div>
+        ))}
+        {selected && (
+          <div className="card" style={{ marginTop: 12 }}>
+            <h4>Respond to {selected.id}</h4>
+            <label>
+              Contest amount (INR)
+              <input
+                className="input"
+                inputMode="decimal"
+                value={contest}
+                onChange={(e) => setContest(e.target.value)}
+              />
+            </label>
+            <label>
+              Explanation
+              <textarea
+                className="input"
+                maxLength={1000}
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+              />
+            </label>
+            <label>
+              Evidence type
+              <select
+                className="input"
+                value={proof}
+                onChange={(e) => setProof(e.target.value)}
+              >
+                <option value="billing_proof">Billing proof</option>
+                <option value="shipping_proof">Shipping proof</option>
+                <option value="explanation_letter">Explanation letter</option>
+                <option value="term_and_conditions">
+                  Terms and conditions
+                </option>
+              </select>
+            </label>
+            <label>
+              Evidence file (PDF, PNG or JPEG; up to 1 MB)
+              <input
+                type="file"
+                accept="application/pdf,image/png,image/jpeg"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <button
+              className="btn"
+              disabled={mutation.isPending || !file || documents.length >= 10}
+              onClick={async () => {
+                if (!file) return;
+                try {
+                  if (file.size > 1_000_000)
+                    throw new Error("Evidence file exceeds 1 MB");
+                  const base64 = await fileBase64(file);
+                  post(
+                    "razorpay/disputes/" + selected.id + "/evidence",
+                    {
+                      name: file.name.replace(/[^A-Za-z0-9._-]/g, "_"),
+                      mime: file.type,
+                      base64,
+                    },
+                    (data) => {
+                      setDocuments((items) => [
+                        ...items,
+                        (data as { id: string }).id,
+                      ]);
+                      setFile(null);
+                    },
+                  );
+                } catch (error) {
+                  onNotify((error as Error).message, true);
+                }
+              }}
+            >
+              Upload evidence
+            </button>
+            {documents.length > 0 && (
+              <p>{documents.length} evidence document(s) uploaded</p>
+            )}
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                marginTop: 8,
+              }}
+            >
+              {(["draft", "submit"] as const).map((action) => (
+                <button
+                  key={action}
+                  className={action === "submit" ? "btn btn-primary" : "btn"}
+                  disabled={mutation.isPending || !documents.length}
+                  onClick={() => {
+                    try {
+                      post(
+                        "razorpay/disputes/" + selected.id + "/respond",
+                        {
+                          action,
+                          amount: amountPaise(contest),
+                          summary,
+                          proofType: proof,
+                          documents,
+                        },
+                        () => {
+                          if (action === "submit") setSelected(null);
+                        },
+                      );
+                    } catch (error) {
+                      onNotify((error as Error).message, true);
+                    }
+                  }}
+                >
+                  {action === "draft" ? "Save draft" : "Submit contest"}
+                </button>
+              ))}
+              <button
+                className="btn"
+                disabled={mutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Accept this dispute? The decision is irreversible.",
+                    )
+                  )
+                    post(
+                      "razorpay/disputes/" + selected.id + "/respond",
+                      { action: "accept", confirm: selected.id },
+                      () => setSelected(null),
+                    );
+                }}
+              >
+                Accept loss
+              </button>
+              <button className="btn" onClick={() => setSelected(null)}>
+                Close response
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { FinancialOperations } from "./FinancialOperations.js";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "./Modal.js";
@@ -44,6 +45,7 @@ export function RazorpayCollection({
   onNotify: (message: string, error?: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const [financeOpen, setFinanceOpen] = useState(false);
   const status = useQuery({
     queryKey: ["razorpay-status"],
     queryFn: () => apiFetch<Status>("razorpay/status"),
@@ -381,6 +383,12 @@ export function RazorpayCollection({
               </div>
             </form>
           )}
+          <button className="btn" onClick={() => setFinanceOpen(!financeOpen)}>
+            {financeOpen
+              ? "Hide financial operations"
+              : "Bank sync, offsets and disputes"}
+          </button>
+          {financeOpen && <FinancialOperations onNotify={onNotify} />}
           <section className="card" style={{ marginTop: 16 }}>
             <h3>Settlement report</h3>
             <p>

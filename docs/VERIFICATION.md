@@ -27,3 +27,7 @@ The package verification now provisions an isolated PostgreSQL 17 cluster for ea
 ## Razorpay collection
 
 Local package verification passed 162 tests, including the new PostgreSQL-backed collection lifecycle. The transport simulator verifies credential use, provider request identity, lost responses, concurrent link creation and refunds, administrative access, signed and replayed webhooks, out-of-order refund delivery, settlement evidence and the existing accounting return/integrity checks. The real Razorpay Test Mode checkout, settlement and webhook delivery require independently provisioned merchant credentials and a reachable endpoint.
+
+## Bank, offsets and disputes
+
+Local verification with a disposable database passed 163 package tests, including bank synchronization replay and changed-data rejection, evidence upload, dispute draft/submit/accept and signed webhook replay, exact mixed settlement posting with refund and chargeback fees, duplicate transfer replay, bank credit status and balanced journal integrity. Provider requests use a contract simulator; actual gateway and bank accounts have not been connected.

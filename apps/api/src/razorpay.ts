@@ -29,6 +29,71 @@ const linkSchema = z.object({
     .nullable()
     .optional(),
 });
+const nonnegative = z.number().int().nonnegative();
+const disputeSchema = z.object({
+  id: providerId("disp"),
+  payment_id: providerId("pay"),
+  amount,
+  currency: z.literal("INR"),
+  status: z.enum([
+    "open",
+    "under_review",
+    "won",
+    "lost",
+    "closed",
+    "action_required",
+  ]),
+  phase: z.string().min(1).max(64),
+  respond_by: nonnegative.nullable().optional(),
+  amount_deducted: nonnegative.optional(),
+  reason_code: z.string().max(128),
+  reason_description: z.string().max(2000).optional(),
+  is_balance_sufficient: z.boolean().optional(),
+  fee: z
+    .object({
+      amount: nonnegative,
+      currency: z.literal("INR"),
+      reversed: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+  evidence: z
+    .object({ submitted_at: nonnegative.nullable().optional() })
+    .nullable()
+    .optional(),
+});
+const bankSchema = z.object({
+  id: providerId("txn"),
+  account_number: z.string(),
+  currency: z.literal("INR"),
+  credit: nonnegative,
+  debit: nonnegative,
+  created_at: nonnegative,
+  source: z.object({
+    entity: z.string(),
+    bank_reference: z.string().nullable().optional(),
+    utr: z.string().nullable().optional(),
+  }),
+});
+export type RazorpayDispute = z.infer<typeof disputeSchema>;
+export function razorpayBankConfig(env = process.env) {
+  const gateway = razorpayConfig(env);
+  const key = env.RAZORPAYX_KEY_ID,
+    secret = env.RAZORPAYX_KEY_SECRET,
+    account = env.RAZORPAYX_ACCOUNT_NUMBER;
+  if (
+    !gateway ||
+    !key ||
+    !secret ||
+    !account ||
+    !/^\d{6,30}$/.test(account) ||
+    !new RegExp("^rzp_" + gateway.mode + "_[A-Za-z0-9]+$").test(key)
+  )
+    return undefined;
+  return { ...gateway, key, secret, account };
+}
+export const indiaDate = (seconds: number) =>
+  new Date((seconds + 19800) * 1000).toISOString().slice(0, 10);
 const paymentSchema = z.object({
   id: providerId("pay"),
   order_id: providerId("order").nullable(),
@@ -101,19 +166,23 @@ export class RazorpayApi {
     path: string,
     body?: unknown,
     idempotency?: string,
+    method?: "PATCH",
   ): Promise<unknown> {
+    const form = body instanceof FormData;
     const response = await this.request("https://api.razorpay.com/v1" + path, {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers: {
         Authorization:
           "Basic " +
           Buffer.from(this.config.key + ":" + this.config.secret).toString(
             "base64",
           ),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(body === undefined || form
+          ? {}
+          : { "Content-Type": "application/json" }),
         ...(idempotency ? { "X-Refund-Idempotency": idempotency } : {}),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(10_000),
       redirect: "error",
     });
@@ -212,6 +281,93 @@ export class RazorpayApi {
       if (page.items.length < 100) return refunds;
     }
     throw new Error("Refund history exceeds the supported collection limit");
+  }
+  async bankTransactions(account: string, from: number, to: number) {
+    const rows: z.infer<typeof bankSchema>[] = [];
+    for (let skip = 0; skip < 5000; skip += 100) {
+      const page = z
+        .object({ items: z.array(bankSchema).max(100) })
+        .parse(
+          await this.call(
+            `/transactions?account_number=${encodeURIComponent(account)}&from=${from}&to=${to}&count=100&skip=${skip}`,
+          ),
+        );
+      for (const row of page.items) {
+        if (
+          row.account_number !== account ||
+          row.created_at < from ||
+          row.created_at > to ||
+          row.credit > 0 === row.debit > 0
+        )
+          throw new Error("Unexpected bank transaction");
+        rows.push(row);
+      }
+      if (page.items.length < 100)
+        return rows.map((row) => {
+          const ref = (
+            row.source.bank_reference ??
+            row.source.utr ??
+            ""
+          ).toUpperCase();
+          return {
+            id: row.id,
+            reference: /^[A-Z0-9_-]{1,64}$/.test(ref) ? ref : null,
+            date: indiaDate(row.created_at),
+            credit: row.credit,
+            debit: row.debit,
+          };
+        });
+    }
+    throw new Error("Bank statement window exceeds 5000 transactions");
+  }
+  async getDispute(id: string) {
+    return disputeSchema.parse(
+      await this.call("/disputes/" + providerId("disp").parse(id)),
+    );
+  }
+  async listDisputes() {
+    const disputes: RazorpayDispute[] = [];
+    for (let skip = 0; skip < 1000; skip += 100) {
+      const page = z
+        .object({
+          items: z.array(disputeSchema).max(100),
+          has_more: z.boolean().optional(),
+        })
+        .parse(await this.call(`/disputes?count=100&skip=${skip}`));
+      disputes.push(...page.items);
+      if (page.has_more === false || page.items.length < 100) return disputes;
+    }
+    throw new Error("Dispute history exceeds the supported limit");
+  }
+  async acceptDispute(id: string) {
+    return disputeSchema.parse(
+      await this.call(
+        "/disputes/" + providerId("disp").parse(id) + "/accept",
+        {},
+      ),
+    );
+  }
+  async contestDispute(id: string, body: Record<string, unknown>) {
+    return disputeSchema.parse(
+      await this.call(
+        "/disputes/" + providerId("disp").parse(id) + "/contest",
+        body,
+        undefined,
+        "PATCH",
+      ),
+    );
+  }
+  async uploadEvidence(
+    name: string,
+    mime: string,
+    bytes: Uint8Array<ArrayBuffer>,
+  ) {
+    const form = new FormData();
+    form.set("purpose", "dispute_evidence");
+    form.set("file", new Blob([bytes], { type: mime }), name);
+    return z
+      .object({ id: providerId("doc"), purpose: z.literal("dispute_evidence") })
+      .parse(await this.call("/documents", form));
   }
   async settlements(date: string) {
     const [year, month, day] = date.split("-");

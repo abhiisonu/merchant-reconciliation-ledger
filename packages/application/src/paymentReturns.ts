@@ -16,6 +16,7 @@ interface ReturnInput {
 type Entry = Omit<ReturnInput, "kind"> & {
   kind: ReturnInput["kind"] | "reversal";
   reverses?: string;
+  offsetBatchId?: string;
 };
 
 export async function listPaymentReturns(
@@ -26,7 +27,7 @@ export async function listPaymentReturns(
     await client.query(
       `SELECT r.id, r.kind,r.reference,r.amount_paise::text AS "amountPaise",
     r.fee_paise::text AS "feePaise",r.booked_on::text AS date,r.reason,r.actor,
-    r.journal_id::text AS "journalId",r.reverses,
+    r.journal_id::text AS "journalId",r.reverses,r.funding_account AS "fundingAccount",r.offset_batch_id AS "offsetBatchId",
     EXISTS (SELECT FROM payment_returns v WHERE v.reverses=r.id) AS reversed
     FROM payment_returns r WHERE r.payment_id=$1 ORDER BY r.created_at DESC LIMIT 100`,
       [paymentId],
@@ -43,7 +44,7 @@ async function postReturn(client: PoolClient, input: Entry) {
       account: "Unapplied receipts",
       amountPaise: (direction * amount).toString(),
     },
-    { account: "Bank", amountPaise: (-direction * (amount + fee)).toString() },
+    { account: input.offsetBatchId ? "Gateway clearing" : "Bank", amountPaise: (-direction * (amount + fee)).toString() },
   ];
   if (fee > 0n)
     legs.push({
@@ -61,8 +62,8 @@ async function postReturn(client: PoolClient, input: Entry) {
       rows: [row],
     } = await client.query<{ id: string }>(
       `INSERT INTO payment_returns
-      (payment_id,journal_id,kind,reference,amount_paise,fee_paise,booked_on,reason,reverses)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      (payment_id,journal_id,kind,reference,amount_paise,fee_paise,booked_on,reason,reverses,funding_account,offset_batch_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
       [
         input.paymentId,
         journalId,
@@ -73,6 +74,8 @@ async function postReturn(client: PoolClient, input: Entry) {
         input.date,
         input.reason,
         input.reverses ?? null,
+        input.offsetBatchId ? "Gateway clearing" : "Bank",
+        input.offsetBatchId ?? null,
       ],
     );
     await client.query(
@@ -116,6 +119,10 @@ export async function recordPaymentReturn(
   await lockReconciliation(client);
   return postReturn(client, input);
 }
+export async function recordOffsetReturn(client: PoolClient,input: ReturnInput,offsetBatchId: string) {
+  await lockReconciliation(client);
+  return postReturn(client,{...input,offsetBatchId});
+}
 export async function reversePaymentReturn(
   client: PoolClient,
   id: string,
@@ -132,7 +139,7 @@ export async function reversePaymentReturn(
       feePaise: string;
     }>(
       `SELECT payment_id AS "paymentId", amount_paise::text AS "amountPaise", fee_paise::text AS "feePaise"
-     FROM payment_returns WHERE id=$1 AND kind<>'reversal'`,
+     FROM payment_returns WHERE id=$1 AND kind<>'reversal' AND offset_batch_id IS NULL`,
       [id],
     )
   ).rows[0];

@@ -433,20 +433,24 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
        (SELECT count(*) FROM settlement_journals s LEFT JOIN posted j ON j.id = s.journal_id
         LEFT JOIN posted r ON r.source = 'reverse/' || j.source
         LEFT JOIN match_proposals m ON m.key = j.source AND m.status = 'approved'
-        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net
+        LEFT JOIN gateway_offset_batches o ON o.journal_id=s.journal_id
+        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net-coalesce(o.debit,0)
            OR s.statuses <> 1 OR s.reversed <> (r.id IS NOT NULL)
            OR (r.id IS NOT NULL AND r.inverse IS DISTINCT FROM j.legs)
-           OR m.id IS NULL OR NOT (m.evidence ? ('bank/' || s.bank_id))
+           OR (o.id IS NULL AND (m.id IS NULL OR NOT (m.evidence ? ('bank/' || s.bank_id))
            OR (s.payouts = 1 AND j.source <> s.single_source)
            OR (s.payouts = 1 AND NOT s.direct_reference
                AND (m.rule_id <> 'MANUAL-NET' OR NOT s.original_fees))
-           OR (s.payouts > 1 AND j.source <> s.batch_source)
+           OR (s.payouts > 1 AND j.source <> s.batch_source)))
+           OR (o.id IS NOT NULL AND (j.source<>'offset-settlement/'||o.utr OR o.bank_external_id<>s.bank_id OR o.booked_on<>s.booked_on OR NOT s.original_fees OR s.reversed
+             OR o.debit<>(SELECT coalesce(sum(amount_paise+fee_paise),0) FROM payment_returns WHERE offset_batch_id=o.id)))
            OR s.booked_on <> j.booked_on OR (s.payouts > 1 AND NOT s.original_fees)
            OR j.legs <> jsonb_strip_nulls(jsonb_build_object(
-                'Bank', s.net, 'Gateway clearing', -s.gross, 'Processing fees', nullif(s.fee, 0))))
+                'Bank', s.net-coalesce(o.debit,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0), 'Processing fees', nullif(s.fee, 0))))
        + (SELECT count(*) FROM posted j WHERE j.event_type IN ('settle', 'settle-batch')
           AND split_part(j.source, '/', 1) IN ('settle', 'settle-batch')
-          AND NOT EXISTS (SELECT 1 FROM settlement_journals s WHERE s.journal_id = j.id)) AS settlements`,
+          AND NOT EXISTS (SELECT 1 FROM settlement_journals s WHERE s.journal_id = j.id))
+       + (SELECT count(*) FROM gateway_offset_batches o WHERE NOT EXISTS(SELECT FROM settlement_journals s WHERE s.journal_id=o.journal_id)) AS settlements`,
   );
   const { invoices, payments, bookings, allocations, settlements } = counts!;
   return [

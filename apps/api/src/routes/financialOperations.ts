@@ -1,0 +1,477 @@
+import {
+  ConflictError,
+  NotFoundError,
+  postOffsetSettlement,
+  syncBankMovements,
+  lockReconciliation,
+  type OffsetGroup,
+} from "@rupeetrace/application";
+import { withTransaction } from "@rupeetrace/database";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { Pool, PoolClient } from "pg";
+import { z } from "zod";
+import { member } from "../access.js";
+import {
+  indiaDate,
+  providerId,
+  RazorpayApi,
+  razorpayBankConfig,
+  razorpayConfig,
+  type RazorpayDispute,
+} from "../razorpay.js";
+import { mapError } from "./shared.js";
+
+type Factory = (
+  cfg: NonNullable<ReturnType<typeof razorpayConfig>>,
+) => RazorpayApi;
+const date = z.iso.date();
+const money = z.number().int().nonnegative();
+const reportRow = z.object({
+  entity_id: z.string().min(1).max(64),
+  type: z.string(),
+  currency: z.literal("INR"),
+  amount: money,
+  credit: money,
+  debit: money,
+  fee: money,
+  tax: money,
+  settled: z.literal(true),
+  on_hold: z.literal(false),
+  settled_at: z.number().int().positive(),
+  settlement_id: z.string(),
+  settlement_utr: z.string(),
+  payment_id: z.string().nullable().optional(),
+  dispute_id: z.string().nullable().optional(),
+  order_id: z.string().nullable().optional(),
+});
+const proofType = z.enum([
+  "billing_proof",
+  "shipping_proof",
+  "explanation_letter",
+  "term_and_conditions",
+]);
+const fields =
+  "id,payment_id,amount::text,status,phase,respond_by::text,deducted::text,fee::text,reason,balance_sufficient";
+export async function storeDispute(
+  client: PoolClient,
+  dispute: RazorpayDispute,
+) {
+  await lockReconciliation(client);
+  const previous = (
+    await client.query<{
+      payment_id: string;
+      amount: string;
+      status: string;
+      phase: string;
+      deducted: string;
+      fee: string;
+      respond_by: string | null;
+    }>(`SELECT ${fields} FROM razorpay_disputes WHERE id=$1`, [dispute.id])
+  ).rows[0];
+  if (
+    previous &&
+    (previous.payment_id !== dispute.payment_id ||
+      Number(previous.amount) !== dispute.amount)
+  )
+    throw new ConflictError("Dispute identity changed");
+  const deducted = dispute.amount_deducted ?? 0,
+    fee = dispute.fee && !dispute.fee.reversed ? dispute.fee.amount : 0;
+  if (deducted > dispute.amount)
+    throw new ConflictError("Dispute deduction exceeds its principal");
+  if (
+    previous &&
+    ["won", "lost", "closed"].includes(previous.status) &&
+    previous.phase === dispute.phase &&
+    ["open", "under_review"].includes(dispute.status)
+  )
+    return previous;
+  await client.query(
+    `INSERT INTO razorpay_disputes(id,payment_id,amount,status,phase,respond_by,deducted,fee,reason,balance_sufficient)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(tenant,id) DO UPDATE SET status=excluded.status,phase=excluded.phase,respond_by=excluded.respond_by,deducted=excluded.deducted,fee=excluded.fee,reason=excluded.reason,balance_sufficient=excluded.balance_sufficient,updated_at=now()`,
+    [
+      dispute.id,
+      dispute.payment_id,
+      dispute.amount,
+      dispute.status,
+      dispute.phase,
+      dispute.respond_by ?? null,
+      deducted,
+      fee,
+      dispute.reason_code,
+      dispute.is_balance_sufficient ?? null,
+    ],
+  );
+  if (
+    !previous ||
+    previous.status !== dispute.status ||
+    previous.phase !== dispute.phase ||
+    Number(previous.deducted) !== deducted ||
+    Number(previous.fee) !== fee
+  )
+    await client.query(
+      "INSERT INTO audit_events(action,entity_type,entity_id,detail) VALUES('razorpay.dispute_status','razorpay_dispute',$1,$2::jsonb)",
+      [
+        dispute.id,
+        JSON.stringify({
+          status: dispute.status,
+          phase: dispute.phase,
+          deducted,
+          fee,
+        }),
+      ],
+    );
+  return (
+    await client.query(`SELECT ${fields} FROM razorpay_disputes WHERE id=$1`, [
+      dispute.id,
+    ])
+  ).rows[0];
+}
+async function verifiedOffsetGroup(
+  api: RazorpayApi,
+  day: string,
+  utr: string,
+): Promise<OffsetGroup> {
+  const report = await api.settlements(day);
+  const group = report.items.filter(
+    (item) =>
+      typeof item === "object" &&
+      item !== null &&
+      "settlement_utr" in item &&
+      String(item.settlement_utr).toUpperCase() === utr,
+  );
+  if (!group.length) throw new NotFoundError("Settlement transfer not found");
+  const rows = z.array(reportRow).parse(group);
+  const settlementId = rows[0]!.settlement_id;
+  if (
+    rows.some(
+      (row) =>
+        row.settlement_id !== settlementId || indiaDate(row.settled_at) !== day,
+    ) ||
+    report.items.some(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        "settlement_id" in item &&
+        item.settlement_id === settlementId &&
+        !group.includes(item),
+    )
+  )
+    throw new ConflictError("Incomplete or conflicting settlement group");
+  const result: OffsetGroup = { utr, date: day, payments: [], returns: [] };
+  for (const row of rows) {
+    if (row.type === "payment") {
+      const fee = row.amount - row.credit;
+      if (
+        !row.amount ||
+        row.debit !== 0 ||
+        fee < 0 ||
+        (fee !== row.fee && fee !== row.fee + row.tax)
+      )
+        throw new ConflictError("Invalid payment settlement amounts");
+      result.payments.push({
+        id: providerId("pay").parse(row.entity_id),
+        reference: row.order_id ?? row.entity_id,
+        date: day,
+        gross: row.amount,
+        fee,
+      });
+    } else if (row.type === "refund" && row.payment_id) {
+      const paymentId = providerId("pay").parse(row.payment_id);
+      const remote = await api.getRefund(paymentId, row.entity_id);
+      if (
+        remote.status !== "processed" ||
+        remote.payment_id !== paymentId ||
+        remote.id !== row.entity_id ||
+        remote.amount !== row.amount ||
+        row.debit !== row.amount ||
+        row.credit !== 0 ||
+        row.fee !== 0 ||
+        row.tax !== 0
+      )
+        throw new ConflictError("Refund debit is not independently verified");
+      result.returns.push({
+        id: remote.id,
+        paymentId,
+        kind: "refund",
+        principal: remote.amount,
+        fee: 0,
+      });
+    } else if (row.dispute_id) {
+      const remote = await api.getDispute(row.dispute_id);
+      const principal = remote.amount_deducted ?? 0,
+        fee = remote.fee && !remote.fee.reversed ? remote.fee.amount : 0;
+      if (
+        remote.status !== "lost" ||
+        principal <= 0 ||
+        row.credit !== 0 ||
+        row.debit !== principal + fee ||
+        (row.payment_id && row.payment_id !== remote.payment_id)
+      )
+        throw new ConflictError(
+          "Dispute debit requires a confirmed loss and fee",
+        );
+      result.returns.push({
+        id: remote.id,
+        paymentId: remote.payment_id,
+        kind: "chargeback",
+        principal,
+        fee,
+      });
+    } else
+      throw new ConflictError(
+        "Unsupported settlement member; review the entire transfer",
+      );
+  }
+  return result;
+}
+export function registerFinancialOperations(
+  app: FastifyInstance,
+  pool: Pool,
+  apiFactory: Factory,
+) {
+  function service(req: FastifyRequest, reply: FastifyReply, admin = false) {
+    const cfg = razorpayConfig(),
+      m = member(req);
+    if (!cfg || cfg.tenant !== m.tenant) {
+      reply.code(503).send({ message: "Merchant gateway is unavailable" });
+      return;
+    }
+    if (admin && m.role !== "admin") {
+      reply.code(403).send({ message: "Administrator access required" });
+      return;
+    }
+    return {
+      cfg,
+      api: apiFactory(cfg),
+      ctx: { tenant: m.tenant, actor: m.login },
+    };
+  }
+  const tx = <T>(
+    ctx: { tenant: string; actor: string },
+    write: boolean,
+    fn: (client: PoolClient) => Promise<T>,
+  ) => withTransaction(pool, ctx, { write }, fn);
+  app.get("/api/v1/razorpay/finance/status", async (req) => {
+    const cfg = razorpayConfig(),
+      m = member(req);
+    return {
+      enabled: cfg?.tenant === m.tenant,
+      bankEnabled: razorpayBankConfig()?.tenant === m.tenant,
+      canManage: cfg?.tenant === m.tenant && m.role === "admin",
+    };
+  });
+  app.post("/api/v1/razorpay/bank/sync", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const config = razorpayBankConfig();
+      if (!config)
+        return reply
+          .code(503)
+          .send({ message: "RazorpayX bank credentials are unavailable" });
+      const input = z.object({ from: date, to: date }).parse(req.body);
+      const from = Date.parse(input.from + "T00:00:00+05:30") / 1000,
+        to = Date.parse(input.to + "T23:59:59+05:30") / 1000;
+      if (to < from || to - from > 31 * 86400)
+        throw new ConflictError("Select a date range of at most 31 days");
+      const rows = await apiFactory(config).bankTransactions(
+        config.account,
+        from,
+        to,
+      );
+      return await tx(s.ctx, true, (client) => syncBankMovements(client, rows));
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.get("/api/v1/razorpay/bank/transactions", async (req, reply) => {
+    const s = service(req, reply);
+    if (!s) return;
+    try {
+      return await tx(
+        s.ctx,
+        false,
+        async (client) =>
+          (
+            await client.query(
+              "SELECT id,reference,booked_on::text AS date,credit::text,debit::text FROM bank_sync_transactions ORDER BY booked_on DESC,id DESC LIMIT 100",
+            )
+          ).rows,
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/offsets/preview", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const input = z
+        .object({ date, utr: z.string().regex(/^[A-Z0-9]{6,24}$/) })
+        .parse(req.body);
+      const group = await verifiedOffsetGroup(s.api, input.date, input.utr);
+      const banks = await tx(
+        s.ctx,
+        false,
+        async (client) =>
+          (
+            await client.query(
+              "SELECT e.external_id AS id,e.amount::text,e.business_date::text AS date FROM evidence e WHERE kind='bank' AND reference=$1 AND NOT EXISTS(SELECT FROM rolled_back_evidence r WHERE r.kind=e.kind AND r.external_id=e.external_id)",
+              [input.utr],
+            )
+          ).rows,
+      );
+      return { group, banks };
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/offsets/post", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const input = z
+        .object({
+          date,
+          utr: z.string().regex(/^[A-Z0-9]{6,24}$/),
+          bankId: z.string().min(1).max(120),
+        })
+        .parse(req.body);
+      const group = await verifiedOffsetGroup(s.api, input.date, input.utr);
+      return await tx(s.ctx, true, (client) =>
+        postOffsetSettlement(client, group, input.bankId),
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.get("/api/v1/razorpay/disputes", async (req, reply) => {
+    const s = service(req, reply);
+    if (!s) return;
+    try {
+      return await tx(
+        s.ctx,
+        false,
+        async (client) =>
+          (
+            await client.query(
+              `SELECT ${fields} FROM razorpay_disputes ORDER BY updated_at DESC LIMIT 100`,
+            )
+          ).rows,
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/disputes/sync", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const rows = await s.api.listDisputes();
+      await tx(s.ctx, true, async (client) => {
+        for (const row of rows) await storeDispute(client, row);
+      });
+      return { received: rows.length };
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/disputes/:id/evidence", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const { id } = z.object({ id: providerId("disp") }).parse(req.params);
+      const current = await s.api.getDispute(id);
+      checkOpen(current);
+      const input = z
+        .object({
+          name: z.string().regex(/^[A-Za-z0-9._-]{1,120}$/),
+          mime: z.enum(["application/pdf", "image/png", "image/jpeg"]),
+          base64: z
+            .string()
+            .min(4)
+            .max(1_400_000)
+            .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        })
+        .parse(req.body);
+      const bytes = Buffer.from(input.base64, "base64");
+      if (
+        bytes.length > 1_000_000 ||
+        bytes.toString("base64") !== input.base64 ||
+        (input.mime === "application/pdf" &&
+          bytes.subarray(0, 5).toString() !== "%PDF-") ||
+        (input.mime === "image/png" &&
+          bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") ||
+        (input.mime === "image/jpeg" &&
+          bytes.subarray(0, 3).toString("hex") !== "ffd8ff")
+      )
+        throw new ConflictError("Invalid evidence file");
+      const document = await s.api.uploadEvidence(
+        input.name,
+        input.mime,
+        new Uint8Array(bytes),
+      );
+      await tx(s.ctx, true, async (client) => {
+        await storeDispute(client, current);
+        await client.query(
+          "INSERT INTO audit_events(action,entity_type,entity_id,detail) VALUES('razorpay.evidence_uploaded','razorpay_dispute',$1,$2::jsonb)",
+          [id, JSON.stringify({ documentId: document.id })],
+        );
+      });
+      return document;
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  function checkOpen(dispute: RazorpayDispute) {
+    if (
+      !["open", "action_required"].includes(dispute.status) ||
+      !dispute.respond_by ||
+      dispute.respond_by <= Date.now() / 1000
+    )
+      throw new ConflictError("Dispute is not open for a response");
+  }
+  app.post("/api/v1/razorpay/disputes/:id/respond", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const { id } = z.object({ id: providerId("disp") }).parse(req.params);
+      const input = z
+        .discriminatedUnion("action", [
+          z.object({ action: z.literal("accept"), confirm: z.string() }),
+          z.object({
+            action: z.enum(["draft", "submit"]),
+            amount: money,
+            summary: z.string().trim().max(1000),
+            proofType,
+            documents: z.array(providerId("doc")).min(1).max(10),
+          }),
+        ])
+        .parse(req.body);
+      const current = await s.api.getDispute(id);
+      if (input.action === "accept" && current.status === "lost")
+        return await tx(s.ctx, true, (client) => storeDispute(client, current));
+      if (input.action === "submit" && current.status === "under_review")
+        return await tx(s.ctx, true, (client) => storeDispute(client, current));
+      checkOpen(current);
+      if (input.action === "accept" && input.confirm !== id)
+        throw new ConflictError(
+          "Confirm the exact dispute ID before accepting",
+        );
+      if (input.action !== "accept" && input.amount > current.amount)
+        throw new ConflictError("Contest amount exceeds dispute");
+      const next =
+        input.action === "accept"
+          ? await s.api.acceptDispute(id)
+          : await s.api.contestDispute(id, {
+              action: input.action,
+              amount: input.amount,
+              summary: input.summary,
+              [input.proofType]: input.documents,
+            });
+      return await tx(s.ctx, true, (client) => storeDispute(client, next));
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+}

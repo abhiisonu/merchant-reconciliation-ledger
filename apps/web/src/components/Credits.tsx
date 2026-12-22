@@ -50,6 +50,7 @@ type Trace = {
     explanation: string;
     allocations: { invoice: string; amount: string }[];
   })[];
+  offsets?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
   entries: {
     journal: string;
     source: string;
@@ -167,6 +168,17 @@ export function CreditTrace({
                 resolved.
               </div>
             )}
+            {!!data.offsets?.length && (
+              <section>
+                <h4>Gateway deductions</h4>
+                {data.offsets.map(row => (
+                  <div className="row-between" key={row.reference}>
+                    <span>{row.kind} · {row.reference} · Journal #{row.journal}</span>
+                    <strong>{money((BigInt(row.amount) + BigInt(row.fee)).toString())}</strong>
+                  </div>
+                ))}
+              </section>
+            )}
             {data.payouts.map((p) => (
               <section key={p.payout}>
                 <h4>
@@ -180,7 +192,7 @@ export function CreditTrace({
                     Fee<b>− {money(p.fee)}</b>
                   </span>
                   <span>
-                    Net credit<b>{money(p.net)}</b>
+                    {data.offsets?.length ? "Before deductions" : "Net credit"}<b>{money(p.net)}</b>
                   </span>
                 </div>
                 {p.reportedFee !== p.fee && (
@@ -190,7 +202,7 @@ export function CreditTrace({
                   </p>
                 )}
                 <p>
-                  Payment <b>{p.payment}</b> · Approved by {p.actor}
+                  Payment <b>{p.payment}</b> {p.actor && <>· Approved by {p.actor}</>}
                 </p>
                 {p.allocations.length === 0 ? (
                   <p>No active invoice allocations.</p>

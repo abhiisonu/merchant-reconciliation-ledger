@@ -293,10 +293,27 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByText(/collection is disabled/)).toBeVisible();
   await modal.getByRole("button",{name:"Close",exact:true}).click();
   // Exercise the UI against the API contract without buying or refunding a real payment.
-  let links=[],refunds=[];
+  let links=[],refunds=[],bankRows=[],disputeRows=[];
   await page.route("**/api/v1/razorpay/**",async route=>{
     const path=new URL(route.request().url()).pathname;
     const method=route.request().method();
+    if(path.endsWith("/finance/status"))return route.fulfill({json:{enabled:true,bankEnabled:true,canManage:true}});
+    if(path.endsWith("/bank/transactions"))return route.fulfill({json:bankRows});
+    if(path.endsWith("/bank/sync")){
+      bankRows=[{id:"txn_Test",reference:"BANK123456",date:"2026-12-22",credit:"7800",debit:"0"}];
+      return route.fulfill({json:{inserted:1,credits:1,received:1}});
+    }
+    if(path.endsWith("/offsets/preview"))return route.fulfill({json:{group:{utr:"BANK123456",date:"2026-12-22",payments:[{id:"pay_Test",gross:10000,fee:200}],returns:[{id:"rfnd_Test",paymentId:"pay_Test",kind:"refund",principal:2000,fee:0}]},banks:[{id:"txn_Test",amount:"7800",date:"2026-12-22"}]}});
+    if(path.endsWith("/offsets/post"))return route.fulfill({json:{id:"batch-test",journalId:"1"}});
+    if(path.endsWith("/disputes")&&method==="GET")return route.fulfill({json:disputeRows});
+    if(path.endsWith("/disputes/sync")){
+      disputeRows=[{id:"disp_Test",payment_id:"pay_Test",amount:"1000",status:"open",phase:"chargeback",respond_by:String(Math.floor(Date.now()/1000)+86400),deducted:"0",fee:"0",reason:"fraud",balance_sufficient:true}];
+      return route.fulfill({json:{received:1}});
+    }
+    if(path.endsWith("/disputes/disp_Test/evidence"))return route.fulfill({json:{id:"doc_Test",purpose:"dispute_evidence"}});
+    if(path.endsWith("/disputes/disp_Test/respond")){
+      disputeRows[0]={...disputeRows[0],status:"under_review"};return route.fulfill({json:disputeRows[0]});
+    }
     if(path.endsWith("/status"))return route.fulfill({json:{enabled:true,mode:"test",canManage:true}});
     if(path.endsWith("/links")&&method==="GET")return route.fulfill({json:{links,refunds}});
     if(path.endsWith("/links")&&method==="POST"){
@@ -332,4 +349,22 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await modal.getByLabel("Refund amount (INR)").fill("20.00");
   await modal.getByRole("button",{name:"Confirm refund"}).click();
   await expect(modal.getByText(/rfnd_Test/)).toBeVisible();
+  await modal.getByRole("button",{name:"Bank sync, offsets and disputes"}).click();
+  await modal.getByRole("button",{name:"Sync bank"}).click();
+  await expect(modal.getByText(/BANK123456/).first()).toBeVisible();
+  await modal.getByLabel("Settlement date",{exact:true}).first().fill("2026-12-22");
+  await modal.getByLabel("Transfer UTR").fill("BANK123456");
+  await modal.getByRole("button",{name:"Preview mixed settlement"}).click();
+  await modal.getByLabel("Independent bank credit").selectOption("txn_Test");
+  page.once("dialog",dialog=>dialog.accept());
+  await modal.getByRole("button",{name:"Post mixed settlement"}).click();
+  await expect(modal.getByLabel("Independent bank credit")).toHaveCount(0);
+  await modal.getByRole("button",{name:"Sync disputes"}).click();
+  await modal.getByRole("button",{name:"Respond to dispute"}).click();
+  await modal.getByLabel("Explanation").fill("Proof of delivery");
+  await modal.locator('input[type="file"]').setInputFiles({name:"proof.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
+  await modal.getByRole("button",{name:"Upload evidence"}).click();
+  await expect(modal.getByText("1 evidence document(s) uploaded")).toBeVisible();
+  await modal.getByRole("button",{name:"Submit contest"}).click();
+  await expect(modal.getByText("under_review",{exact:true})).toBeVisible();
 });

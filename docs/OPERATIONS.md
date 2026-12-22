@@ -26,7 +26,7 @@ Run from the repository root in PowerShell. Use a new target database for every 
 docker compose exec -T db psql -U rupeetrace -d rupeetrace_drill -c "SELECT count(*), sum(amount) FROM postings"
 ```
 
-The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 41 migration records through `040_razorpay_collection.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
+The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 42 migration records through `041_bank_disputes_offsets.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
 
 ## Performance
 

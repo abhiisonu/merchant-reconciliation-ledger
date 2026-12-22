@@ -14,6 +14,8 @@ interface Entry {
   journalId: string;
   reversed: boolean;
   reason: string;
+  fundingAccount?: string;
+  offsetBatchId?: string|null;
 }
 
 export function PaymentReturns({
@@ -112,12 +114,13 @@ export function PaymentReturns({
                 {e.date} · {formatInr(e.amountPaise)} · Journal #{e.journalId}
               </p>
               <p>{e.reason}</p>
+              {e.offsetBatchId && <p>Deducted from gateway clearing in a mixed settlement.</p>}
             </div>
             {e.reversed ? (
               <span>Reversed</span>
             ) : (
               !readOnly &&
-              e.kind !== "reversal" && (
+              e.kind !== "reversal" && !e.offsetBatchId && (
                 <button
                   className="btn btn-sm"
                   disabled={write.isPending}

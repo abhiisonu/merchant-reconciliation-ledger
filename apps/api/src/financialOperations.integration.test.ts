@@ -1,0 +1,387 @@
+import { createHmac, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { createPgPool, withTransaction } from "@rupeetrace/database";
+import {
+  importCsv,
+  listProposals,
+  reviewProposal,
+  runReconciliation,
+  verifyIntegrity,
+  traceCredit,
+} from "@rupeetrace/application";
+import { provision, registerAccess } from "./access.js";
+import { buildApp } from "./app.js";
+import { registerRazorpayRoutes } from "./routes/razorpayRoutes.js";
+import { RazorpayApi } from "./razorpay.js";
+import { isolatedTestDatabaseUrl } from "./testDatabase.js";
+
+const tenant = "finance-" + randomUUID().slice(0, 8),
+  login = tenant + "-admin";
+const pool = createPgPool(isolatedTestDatabaseUrl()),
+  app = buildApp(pool);
+const original = { ...process.env };
+const secret = "fixture-signature-only";
+const account = "123456789012";
+const timestamp = Date.parse("2026-05-30T12:00:00+05:30") / 1000;
+const base = {
+  currency: "INR",
+  settled: true,
+  on_hold: false,
+  settled_at: timestamp,
+  settlement_id: "setl_Test",
+  settlement_utr: "BANK123456",
+  tax: 0,
+};
+const report = [
+  {
+    ...base,
+    entity_id: "pay_new",
+    type: "payment",
+    amount: 10000,
+    credit: 9800,
+    debit: 0,
+    fee: 200,
+    order_id: "order_new",
+  },
+  {
+    ...base,
+    entity_id: "rfnd_old",
+    type: "refund",
+    amount: 3000,
+    credit: 0,
+    debit: 3000,
+    fee: 0,
+    payment_id: "pay_old",
+  },
+  {
+    ...base,
+    entity_id: "disp_loss",
+    type: "adjustment",
+    amount: 1000,
+    credit: 0,
+    debit: 1100,
+    fee: 100,
+    payment_id: "pay_old",
+    dispute_id: "disp_loss",
+  },
+];
+const disputes = new Map<string, Record<string, unknown>>([
+  [
+    "disp_loss",
+    {
+      id: "disp_loss",
+      payment_id: "pay_old",
+      amount: 1000,
+      currency: "INR",
+      status: "open",
+      phase: "chargeback",
+      respond_by: Math.floor(Date.now() / 1000) + 86400,
+      reason_code: "fraud",
+      amount_deducted: 0,
+      is_balance_sufficient: true,
+      fee: { amount: 100, currency: "INR", reversed: false },
+    },
+  ],
+  [
+    "disp_contest",
+    {
+      id: "disp_contest",
+      payment_id: "pay_new",
+      amount: 900,
+      currency: "INR",
+      status: "open",
+      phase: "chargeback",
+      respond_by: Math.floor(Date.now() / 1000) + 86400,
+      reason_code: "not_received",
+      is_balance_sufficient: false,
+    },
+  ],
+]);
+let accepts = 0,
+  submits = 0,
+  uploads = 0,
+  alterBank = false;
+const fakeFetch: typeof fetch = async (input, init) => {
+  const url = new URL(String(input)),
+    path = url.pathname;
+  const json = (data: unknown, status = 200) =>
+    new Response(JSON.stringify(data), { status });
+  const auth = new Headers(init?.headers).get("Authorization");
+  if (path === "/v1/transactions") {
+    expect(auth).toBe(
+      "Basic " +
+        Buffer.from("rzp_test_Bank123:fixture-bank-secret").toString("base64"),
+    );
+    expect(url.searchParams.get("account_number")).toBe(account);
+    return json({
+      items: [
+        {
+          id: "txn_credit",
+          account_number: account,
+          currency: "INR",
+          credit: alterBank ? 5701 : 5700,
+          debit: 0,
+          created_at: timestamp,
+          source: { entity: "bank_transfer", bank_reference: "BANK123456" },
+        },
+        {
+          id: "txn_debit",
+          account_number: account,
+          currency: "INR",
+          credit: 0,
+          debit: 2000,
+          created_at: timestamp,
+          source: { entity: "payout", utr: "DEBIT123" },
+        },
+      ],
+    });
+  }
+  expect(auth).toBe(
+    "Basic " +
+      Buffer.from("rzp_test_Gateway123:fixture-api-secret").toString("base64"),
+  );
+  if (path === "/v1/settlements/recon/combined") return json({ items: report });
+  if (path === "/v1/payments/pay_old/refunds/rfnd_old")
+    return json({
+      id: "rfnd_old",
+      payment_id: "pay_old",
+      amount: 3000,
+      currency: "INR",
+      status: "processed",
+      receipt: null,
+    });
+  if (path === "/v1/disputes")
+    return json({
+      entity: "collection",
+      items: [...disputes.values()],
+      has_more: false,
+    });
+  if (path === "/v1/documents") {
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect((init!.body as FormData).get("purpose")).toBe("dispute_evidence");
+    uploads++;
+    return json({ id: "doc_Proof1", purpose: "dispute_evidence" });
+  }
+  const match = /^\/v1\/disputes\/([^/]+)(?:\/(accept|contest))?$/.exec(path);
+  if (match) {
+    const row = disputes.get(match[1]!)!;
+    if (match[2] === "accept") {
+      accepts++;
+      row.status = "lost";
+      row.amount_deducted = row.amount;
+    }
+    if (match[2] === "contest") {
+      expect(init?.method).toBe("PATCH");
+      const body = JSON.parse(String(init?.body));
+      expect(body.billing_proof).toEqual(["doc_Proof1"]);
+      if (body.action === "submit") {
+        submits++;
+        row.status = "under_review";
+      }
+    }
+    return json(row);
+  }
+  return json({}, 404);
+};
+let cookie: string;
+const ctx = { tenant, actor: login };
+beforeAll(async () => {
+  Object.assign(process.env, {
+    RAZORPAY_TENANT: tenant,
+    RAZORPAY_KEY_ID: "rzp_test_Gateway123",
+    RAZORPAY_KEY_SECRET: "fixture-api-secret",
+    RAZORPAY_WEBHOOK_SECRET: secret,
+    RAZORPAYX_KEY_ID: "rzp_test_Bank123",
+    RAZORPAYX_KEY_SECRET: "fixture-bank-secret",
+    RAZORPAYX_ACCOUNT_NUMBER: account,
+  });
+  delete process.env.PUBLIC_DEMO_MODE;
+  delete process.env.DEMO_MODE;
+  await provision(pool, login, "synthetic-finance-password", tenant, "admin");
+  registerAccess(app, pool);
+  registerRazorpayRoutes(app, pool, (cfg) => new RazorpayApi(cfg, fakeFetch));
+  await app.ready();
+  const session = await app.inject({
+    method: "POST",
+    url: "/api/v1/login",
+    headers: { "x-rupeetrace-client": "local" },
+    payload: { login, password: "synthetic-finance-password" },
+  });
+  expect(session.statusCode).toBe(200);
+  cookie = String(session.headers["set-cookie"]).split(";")[0]!;
+  await withTransaction(pool, ctx, { write: true }, async (client) => {
+    await importCsv(client, {
+      filename: "offset.csv",
+      autoReconcile: false,
+      csv: [
+        "kind,id,reference,date,amount_paise,fee_paise",
+        "payment,pay_old,order_old,2026-05-28,5000,0",
+        "payment,pay_new,order_new,2026-05-29,10000,0",
+      ].join("\n"),
+    });
+    await runReconciliation(client);
+    for (const proposal of await listProposals(client, "pending"))
+      await reviewProposal(client, proposal.key, "approved", proposal.evidence);
+  });
+});
+afterAll(async () => {
+  for (const key of [
+    "RAZORPAY_TENANT",
+    "RAZORPAY_KEY_ID",
+    "RAZORPAY_KEY_SECRET",
+    "RAZORPAY_WEBHOOK_SECRET",
+    "RAZORPAYX_KEY_ID",
+    "RAZORPAYX_KEY_SECRET",
+    "RAZORPAYX_ACCOUNT_NUMBER",
+    "DEMO_MODE",
+    "PUBLIC_DEMO_MODE",
+  ]) {
+    if (original[key] === undefined) delete process.env[key];
+    else process.env[key] = original[key];
+  }
+  await app.close();
+  await pool.end();
+});
+const post = (path: string, payload: object) =>
+  app.inject({
+    method: "POST",
+    url: "/api/v1/razorpay/" + path,
+    payload,
+    headers: { cookie, "x-rupeetrace-client": "local" },
+  });
+const get = (path: string) =>
+  app.inject({ url: "/api/v1/razorpay/" + path, headers: { cookie } });
+it("synchronizes independent bank evidence, resolves disputes and atomically posts mixed payout offsets", async () => {
+  expect((await get("finance/status")).json()).toMatchObject({
+    bankEnabled: true,
+    canManage: true,
+  });
+  const dates = { from: "2026-05-30", to: "2026-05-30" };
+  const first = await post("bank/sync", dates);
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.json()).toEqual({ inserted: 2, credits: 1, received: 2 });
+  expect((await post("bank/sync", dates)).json().inserted).toBe(0);
+  expect((await get("bank/transactions")).json()).toHaveLength(2);
+  alterBank = true;
+  expect((await post("bank/sync", dates)).statusCode).toBe(409);
+  alterBank = false;
+  expect((await post("disputes/sync", {})).json().received).toBe(2);
+  expect(
+    (
+      await post("disputes/disp_loss/respond", {
+        action: "accept",
+        confirm: "wrong",
+      })
+    ).statusCode,
+  ).toBe(409);
+  expect(
+    (
+      await post("disputes/disp_loss/respond", {
+        action: "accept",
+        confirm: "disp_loss",
+      })
+    ).json().status,
+  ).toBe("lost");
+  expect(
+    (
+      await post("disputes/disp_loss/respond", {
+        action: "accept",
+        confirm: "disp_loss",
+      })
+    ).statusCode,
+  ).toBe(200);
+  expect(accepts).toBe(1);
+  const proof = {
+    name: "invoice.pdf",
+    mime: "application/pdf",
+    base64: Buffer.from("%PDF-1.4\nfixture").toString("base64"),
+  };
+  expect(
+    (await post("disputes/disp_contest/evidence", { ...proof, base64: "eA==" }))
+      .statusCode,
+  ).toBe(409);
+  const uploaded = await post("disputes/disp_contest/evidence", proof);
+  expect(uploaded.statusCode, uploaded.body).toBe(200);
+  expect(uploads).toBe(1);
+  const contest = {
+    action: "draft",
+    amount: 900,
+    summary: "Delivery evidence",
+    proofType: "billing_proof",
+    documents: [uploaded.json().id],
+  };
+  expect(
+    (await post("disputes/disp_contest/respond", contest)).json().status,
+  ).toBe("open");
+  expect(
+    (
+      await post("disputes/disp_contest/respond", {
+        ...contest,
+        action: "submit",
+      })
+    ).json().status,
+  ).toBe("under_review");
+  expect(submits).toBe(1);
+  const raw = JSON.stringify({
+    event: "payment.dispute.under_review",
+    payload: { dispute: { entity: { id: "disp_contest" } } },
+  });
+  const signed = () =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/razorpay",
+      payload: raw,
+      headers: {
+        "content-type": "application/json",
+        "x-razorpay-event-id": "evt-dispute1",
+        "x-razorpay-signature": createHmac("sha256", secret)
+          .update(raw)
+          .digest("hex"),
+      },
+    });
+  expect((await signed()).statusCode).toBe(200);
+  expect((await signed()).json().status).toBe("duplicate");
+  const input = { date: "2026-05-30", utr: "BANK123456" };
+  const preview = await post("offsets/preview", input);
+  expect(preview.statusCode, preview.body).toBe(200);
+  expect(preview.json().group.returns).toHaveLength(2);
+  expect(
+    (await post("offsets/post", { ...input, bankId: "txn_debit" })).statusCode,
+  ).toBe(409);
+  const posted = await post("offsets/post", { ...input, bankId: "txn_credit" });
+  expect(posted.statusCode, posted.body).toBe(200);
+  expect(
+    (await post("offsets/post", { ...input, bankId: "txn_credit" })).json()
+      .journalId,
+  ).toBe(posted.json().journalId);
+  await withTransaction(pool, ctx, { write: false }, async (client) => {
+    const balances = (
+      await client.query(
+        "SELECT account,net_balance_paise::text AS balance FROM account_balances WHERE account IN ('Bank','Gateway clearing','Processing fees','Unapplied receipts') ORDER BY account",
+      )
+    ).rows;
+    expect(balances).toEqual([
+      { account: "Bank", balance: "5700" },
+      { account: "Gateway clearing", balance: "5000" },
+      { account: "Processing fees", balance: "300" },
+      { account: "Unapplied receipts", balance: "-11000" },
+    ]);
+    const returns = (
+      await client.query(
+        "SELECT kind,amount_paise::text AS amount,funding_account FROM payment_returns ORDER BY kind",
+      )
+    ).rows;
+    expect(returns).toEqual([
+      {
+        kind: "chargeback",
+        amount: "1000",
+        funding_account: "Gateway clearing",
+      },
+      { kind: "refund", amount: "3000", funding_account: "Gateway clearing" },
+    ]);
+    const credit = await traceCredit(client, "txn_credit");
+    expect(credit.credit.status).toBe("settled");
+    const integrity = await verifyIntegrity(client);
+    expect(integrity.checks.filter((check) => !check.passed)).toEqual([]);
+  });
+});

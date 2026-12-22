@@ -30,3 +30,5 @@ The placement edition omits OCR services, Redis, Merkle proof endpoints and simu
 ## Optional payment collection
 
 A dedicated merchant API installation can call Razorpay Payment Links, Payments, Refunds and Settlement Reports. The server persists request identities before external calls and verifies incoming events with the merchant webhook secret. Verified capture evidence is ingested into the existing reconciliation workflow. Gateway refunds remain distinct from accounting returns because the latter require independent bank debit evidence. The public demonstration disables the gateway integration. See [Razorpay collection](RAZORPAY.md).
+
+The optional finance extension synchronizes a separate RazorpayX account using read-only transaction requests. Mixed payout posting validates an exact independent bank credit and uses a single database transaction for the batch settlement and gateway-funded return journals. Dispute state and deadlines are synchronized from authenticated provider requests; financial deductions are booked only with verified settlement evidence.

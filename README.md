@@ -63,7 +63,7 @@ The import screen recognizes a documented Razorpay settlement API JSON export, s
 
 ## Payment collection
 
-An independently configured merchant workspace can create Razorpay-hosted payment links, verify capture, track refunds, and retrieve settlement reports for reconciliation. See [gateway integration](docs/RAZORPAY.md) for setup, supported operations and accounting boundaries.
+An independently configured merchant workspace can create Razorpay-hosted payment links, verify capture, track refunds, synchronize RazorpayX bank transactions, reconcile mixed payout deductions, and accept or contest gateway disputes. See [gateway integration](docs/RAZORPAY.md) for setup, supported operations and accounting boundaries.
 
 ## Verify
 

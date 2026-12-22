@@ -19,6 +19,10 @@ import {
   type RazorpayRefund,
 } from "../razorpay.js";
 import { mapError } from "./shared.js";
+import {
+  registerFinancialOperations,
+  storeDispute,
+} from "./financialOperations.js";
 
 const uuid = z.string().uuid();
 const money = z.number().int().positive().max(1_000_000_000);
@@ -58,6 +62,7 @@ const providerEvent = z.object({
         entity: z.object({ reference_id: z.string(), id: z.string() }),
       })
       .optional(),
+    dispute: z.object({ entity: z.object({ id: z.string() }) }).optional(),
     refund: z
       .object({ entity: z.object({ id: z.string(), payment_id: z.string() }) })
       .optional(),
@@ -248,6 +253,7 @@ export function registerRazorpayRoutes(
   apiFactory = (cfg: NonNullable<ReturnType<typeof razorpayConfig>>) =>
     new RazorpayApi(cfg),
 ) {
+  registerFinancialOperations(app, pool, apiFactory);
   const configured = () => razorpayConfig();
   function service(req: FastifyRequest, reply: FastifyReply, admin = false) {
     const cfg = configured(),
@@ -523,6 +529,12 @@ export function registerRazorpayRoutes(
         const api = apiFactory(cfg);
         let apply: ((client: PoolClient) => Promise<unknown>) | undefined;
         if (
+          event.event.startsWith("payment.dispute.") &&
+          event.payload.dispute
+        ) {
+          const dispute = await api.getDispute(event.payload.dispute.entity.id);
+          apply = (client) => storeDispute(client, dispute);
+        } else if (
           event.event.startsWith("payment_link.") &&
           event.payload.payment_link
         ) {
