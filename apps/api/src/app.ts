@@ -66,6 +66,8 @@ export function buildApp(
   registerRateLimiter(app, [
     { prefix: "/api/v1/demo/session", capacity: 10, refillPerSec: 0.05 },
     { prefix: "/api/v1/webhooks/gateway", capacity: 120, refillPerSec: 10 },
+    { prefix: "/api/v1/webhooks/razorpay", capacity: 120, refillPerSec: 10 },
+    { prefix: "/api/v1/razorpay", capacity: 30, refillPerSec: 1 },
     { prefix: "/api/v1/invitations/redeem", capacity: 20, refillPerSec: 0.5 },
     { prefix: "/api/v1/account-recovery/redeem", capacity: 20, refillPerSec: 0.5 },
     { prefix: "/api/v1/account-recovery", capacity: 20, refillPerSec: 0.5 },

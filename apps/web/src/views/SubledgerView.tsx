@@ -1,3 +1,4 @@
+import { RazorpayCollection } from "../components/RazorpayCollection.js";
 import { PaymentReturns } from "../components/PaymentReturns.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
@@ -62,6 +63,7 @@ export default function SubledgerView({
   initialSearch?: string;
 }) {
   const qc = useQueryClient();
+  const [collectionOpen,setCollectionOpen]=useState(false);
   const [returnTarget, setReturnTarget]=useState<PaymentRow|null>(null);
   const [subtab, setSubtab] = useState<"invoices" | "payments" | "allocations" | "settlements">(
     initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements"
@@ -220,6 +222,8 @@ export default function SubledgerView({
         </div>
       </div>
 
+      {subtab === "payments" && <div style={{marginBottom:12}}><button className="btn" onClick={()=>setCollectionOpen(true)}>Razorpay collection</button></div>}
+      {collectionOpen && <RazorpayCollection close={()=>setCollectionOpen(false)} onNotify={onNotify} />}
       {subtab !== "settlements" && (
         <div className="row-between">
           <input

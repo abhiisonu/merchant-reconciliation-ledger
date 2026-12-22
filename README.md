@@ -61,6 +61,10 @@ In **Invoices & Payments**, select **Payments** and **View returns**. Start with
 
 The import screen recognizes a documented Razorpay settlement API JSON export, selected decimal-INR settlement CSV layouts and Indian bank credit statements. Review the converted rows before committing. The sample files are synthetic records modeled on these layouts. The reported credit determines whether fee includes tax when available. Unsupported transfer groups require separate review. See [format notes](docs/IMPORT_FORMATS.md).
 
+## Payment collection
+
+An independently configured merchant workspace can create Razorpay-hosted payment links, verify capture, track refunds, and retrieve settlement reports for reconciliation. See [gateway integration](docs/RAZORPAY.md) for setup, supported operations and accounting boundaries.
+
 ## Verify
 
 Use Node.js 24, pnpm 11.25.0 and Docker. The package tests launch their own disposable PostgreSQL instance. The end-to-end and browser checks require a separate local demo running on its default ports.
@@ -79,4 +83,4 @@ pnpm test:browser
 - [Browser test](tests/browser.spec.mjs) exercises the 11 views, an automated overview accessibility scan, mobile navigation, sign-out and read-only access.
 - [Operations and verification notes](docs/OPERATIONS.md) cover backup, restore, performance measurements and deployment limits.
 
-This is a local engineering demonstration. There are no live bank connections, real transfers or external delivery destinations. Demo credentials and database privileges are unsuitable for an internet-facing deployment.
+The local demonstration uses synthetic records. Optional Razorpay merchant collection is configured separately and disabled in demo mode. No bank account connection or live merchant transaction has been verified. Demo credentials and database privileges are unsuitable for an internet-facing deployment.

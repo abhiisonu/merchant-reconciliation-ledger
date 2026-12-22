@@ -16,11 +16,14 @@ export function captureOperations(app: FastifyInstance) {
     const path = url.replace(/:(\w+)/g, "{$1}");
     for (const verb of [method].flat()) {
       if (verb === "HEAD") continue;
-      const webhook = path === "/api/v1/webhooks/gateway";
+      const razorpay = path === "/api/v1/webhooks/razorpay";
+      const webhook = path === "/api/v1/webhooks/gateway" || razorpay;
       const authenticated = path.startsWith("/api/") && !publicApi.has(path) && !webhook;
       const parameters: object[] = Array.from(path.matchAll(/\{(\w+)\}/g), ([, name]) =>
         ({ name, in: "path", required: true, schema: { type: "string" } }));
-      if (webhook) {
+      if (razorpay) {
+        for (const name of ["X-Razorpay-Signature","X-Razorpay-Event-Id"]) parameters.push({name,in:"header",required:true,schema:{type:"string"}});
+      } else if (webhook) {
         for (const name of ["Tenant", "Signature", "Timestamp"]) {
           parameters.push({ name: "X-RupeeTrace-" + name, in: "header", required: true, schema: { type: "string" } });
         }

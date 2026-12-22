@@ -278,3 +278,58 @@ test("imports actual-format gateway API JSON and bank CSV through the preview", 
     await expect(page.getByText(/Batch .* saved/)).toBeVisible();
   }
 });
+
+
+test("Razorpay collection is disabled in the demo and the merchant controls handle gateway state", async ({page}) => {
+  await page.goto("/");
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password", {exact:true}).fill("synthetic-demo");
+  await page.getByRole("button", {name:/sign in to workspace/i}).click();
+  await expect(page.locator(".nav-btn")).toHaveCount(11);
+  await page.locator(".nav-btn").nth(6).click();
+  await page.getByRole("tab",{name:"Payments",exact:true}).click();
+  await page.getByRole("button",{name:"Razorpay collection"}).click();
+  let modal=page.getByRole("dialog",{name:"Razorpay payment collection"});
+  await expect(modal.getByText(/collection is disabled/)).toBeVisible();
+  await modal.getByRole("button",{name:"Close",exact:true}).click();
+  // Exercise the UI against the API contract without buying or refunding a real payment.
+  let links=[],refunds=[];
+  await page.route("**/api/v1/razorpay/**",async route=>{
+    const path=new URL(route.request().url()).pathname;
+    const method=route.request().method();
+    if(path.endsWith("/status"))return route.fulfill({json:{enabled:true,mode:"test",canManage:true}});
+    if(path.endsWith("/links")&&method==="GET")return route.fulfill({json:{links,refunds}});
+    if(path.endsWith("/links")&&method==="POST"){
+      const input=route.request().postDataJSON();
+      links=[{id:input.id,amount:String(input.amountPaise),description:input.description,provider_id:"plink_Test",url:"https://rzp.io/rzp/test",status:"created",payment_id:null,payment_reference:null}];
+      return route.fulfill({json:links[0]});
+    }
+    if(path.endsWith("/sync")){
+      links[0]={...links[0],status:"paid",payment_id:"pay_Test",payment_reference:"order_Test"};
+      return route.fulfill({json:links[0]});
+    }
+    if(path.endsWith("/refunds")){
+      const input=route.request().postDataJSON();
+      refunds=[{id:input.id,link_id:links[0].id,amount:String(input.amountPaise),provider_id:"rfnd_Test",status:"pending"}];
+      return route.fulfill({json:refunds[0]});
+    }
+    return route.fulfill({status:404,json:{message:"Unexpected test route"}});
+  });
+  // A new browser document clears React Query's cached disabled status.
+  await page.reload();
+  await page.locator(".nav-btn").nth(6).click();
+  await page.getByRole("tab",{name:"Payments",exact:true}).click();
+  await page.getByRole("button",{name:"Razorpay collection"}).click();
+  modal=page.getByRole("dialog",{name:"Razorpay payment collection"});
+  await expect(modal.getByText("Test payments",{exact:true})).toBeVisible();
+  await modal.getByLabel("Amount (INR)",{exact:true}).fill("100.00");
+  await modal.getByLabel("Description",{exact:true}).fill("Merchant invoice");
+  await modal.getByRole("button",{name:"Create link"}).click();
+  await expect(modal.getByRole("link",{name:"Open checkout"})).toHaveAttribute("href","https://rzp.io/rzp/test");
+  await modal.getByRole("button",{name:"Sync status"}).click();
+  await expect(modal.getByText(/pay_Test/)).toBeVisible();
+  await modal.getByRole("button",{name:"Request refund"}).click();
+  await modal.getByLabel("Refund amount (INR)").fill("20.00");
+  await modal.getByRole("button",{name:"Confirm refund"}).click();
+  await expect(modal.getByText(/rfnd_Test/)).toBeVisible();
+});

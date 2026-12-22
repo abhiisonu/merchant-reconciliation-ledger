@@ -101,6 +101,7 @@ export function registerAccess(
       req.method !== "GET" &&
       req.method !== "HEAD" &&
       pathname !== "/api/v1/webhooks/gateway" &&
+      pathname !== "/api/v1/webhooks/razorpay" &&
       (req.headers["x-rupeetrace-client"] !== "local" ||
         req.headers["sec-fetch-site"] === "cross-site")
     ) {
@@ -115,6 +116,7 @@ export function registerAccess(
       pathname === "/api/v1/login" ||
       (publicDemo && pathname === "/api/v1/demo/session" && req.method === "POST") ||
       pathname === "/api/v1/webhooks/gateway" ||
+      pathname === "/api/v1/webhooks/razorpay" ||
       (req.method === "POST" &&
         (pathname === invitationRedemptionPath ||
           pathname === recoveryRedemptionPath))

@@ -23,3 +23,7 @@ The restored database contained 2,067 audit events. A concurrent-write restore c
 Local maintenance verification passed all 161 package tests (66 API, 56 web, 30 domain, 6 database and 3 application), along with build, type checks, lint, architecture and Unicode checks. Dependency audit reported no known production vulnerabilities. The 4,600-record synthetic merchant benchmark again matched all 280 expected settlements.
 
 The package verification now provisions an isolated PostgreSQL 17 cluster for each run. Credential rotation is covered by authentication checks for both service logins before and after changing both passwords. Legacy runtime grants are denied by the database role regression. Page publication is manual while deployment is paused.
+
+## Razorpay collection
+
+Local package verification passed 162 tests, including the new PostgreSQL-backed collection lifecycle. The transport simulator verifies credential use, provider request identity, lost responses, concurrent link creation and refunds, administrative access, signed and replayed webhooks, out-of-order refund delivery, settlement evidence and the existing accounting return/integrity checks. The real Razorpay Test Mode checkout, settlement and webhook delivery require independently provisioned merchant credentials and a reachable endpoint.

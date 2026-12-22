@@ -7,6 +7,7 @@ import { registerIngestionRoutes } from "./routes/ingestionRoutes.js";
 import { registerLedgerRoutes } from "./routes/ledgerRoutes.js";
 import { registerReconciliationRoutes } from "./routes/reconciliationRoutes.js";
 import { mapError } from "./routes/shared.js";
+import { registerRazorpayRoutes } from "./routes/razorpayRoutes.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
 
 export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
@@ -20,6 +21,7 @@ export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
   registerReconciliationRoutes(app, pool);
   registerExportRoutes(app, pool, mapError);
   registerWebhookRoutes(app, pool, mapError);
+  registerRazorpayRoutes(app,pool);
 
   app.get("/api/v1/openapi.json", async (req) => {
     member(req);

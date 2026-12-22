@@ -26,3 +26,7 @@ flowchart LR
 The worker claims queued reconciliation and integrity jobs with FOR UPDATE SKIP LOCKED. An expired claim is recovered and a displaced claimant cannot commit financial work. The default deployment consists of the API, worker and database. Rate limiting is local to the API instance. Authenticated sessions establish the tenant and role, and PostgreSQL tenant policies enforce row scope. Historic migration records are retained for upgrade compatibility.
 
 The placement edition omits OCR services, Redis, Merkle proof endpoints and simulated event delivery. Audit events and their integrity checks remain. Bank credits differing from the reported net become exceptions even within a review threshold. Existing historical journals are retained. Migration 035 retires pending legacy max-flow and tolerance proposals. See the README for the synthetic workflow and reproducible verification commands.
+
+## Optional payment collection
+
+A dedicated merchant API installation can call Razorpay Payment Links, Payments, Refunds and Settlement Reports. The server persists request identities before external calls and verifies incoming events with the merchant webhook secret. Verified capture evidence is ingested into the existing reconciliation workflow. Gateway refunds remain distinct from accounting returns because the latter require independent bank debit evidence. The public demonstration disables the gateway integration. See [Razorpay collection](RAZORPAY.md).
