@@ -6,7 +6,7 @@ A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did
 
 ![Financial overview and unsettled bank credits](docs/images/overview.png)
 
-[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md) · [Verification results](docs/VERIFICATION.md) · [Full-stack guest hosting](docs/PUBLIC_DEMO.md)
+[Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Foreign currency](docs/FX.md) · [Operations](docs/OPERATIONS.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md) · [Verification results](docs/VERIFICATION.md) · [Full-stack guest hosting](docs/PUBLIC_DEMO.md)
 
 [Interactive reconciliation demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) runs the matching engine in your browser using synthetic evidence. The full transactional application is available locally. [90-second walkthrough](https://github.com/abhiisonu/merchant-reconciliation-ledger/releases/tag/placement-v1).
 
@@ -39,7 +39,7 @@ Stop with `docker compose --profile demo down`. The database volume persists.
 | [Domain](packages/domain/src/reconciliation.ts) | Integer paise, deterministic matching, bounded subset search and ambiguity detection |
 | [Application](packages/application/src/reconcile.ts) | Review decisions, evidence comparisons, row locks and subledger updates |
 | [PostgreSQL](apps/api/migrations) | Tenant policies, balanced journal posting, immutable history, account balances and job storage |
-| [API](apps/api/src/routes.ts) | Modular route plugins, bounded in-memory rate limiting, HMAC-SHA256 webhooks, paginated streaming CSV exports |
+| [API](apps/api/src/routes.ts) | Modular route plugins, shared PostgreSQL rate limiting, HMAC-SHA256 webhooks, paginated streaming CSV exports |
 | [Worker](apps/worker/src/worker.ts) | `FOR UPDATE SKIP LOCKED` reconciliation, retryable reconciliation and integrity jobs |
 | [Web](apps/web/src/views) | Review, exceptions, ledger, period controls and audit inspection |
 

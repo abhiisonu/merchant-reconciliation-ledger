@@ -53,6 +53,7 @@ type Preview = {
     payments: { id: string; gross: number; fee: number }[];
     recoveries?: { id: string; disputeId: string; credit: number }[];
     adjustments?: { id: string; amount: number; description: string }[];
+    holds?: { id: string; disputeId: string; principal: number; fee: number }[];
     returns: {
       id: string;
       paymentId: string;
@@ -98,6 +99,36 @@ export function FinancialOperations({
     queryFn: () => apiFetch<Dispute[]>("razorpay/disputes"),
     enabled: status.data?.enabled === true,
   });
+  const sync = useQuery({
+    queryKey: ["gateway-sync-status"],
+    queryFn: () =>
+      apiFetch<{
+        enabled: boolean;
+        jobs: {
+          job: string;
+          last_success: string | null;
+          failures: number;
+          last_error: string | null;
+        }[];
+      }>("razorpay/sync-status"),
+    enabled: status.data?.enabled === true,
+    refetchInterval: 60000,
+  });
+  const holds = useQuery({
+    queryKey: ["dispute-holds"],
+    queryFn: () =>
+      apiFetch<
+        {
+          id: string;
+          external_id: string;
+          held: string;
+          lost: string;
+          fee: string;
+          booked_on: string;
+        }[]
+      >("razorpay/holds"),
+    enabled: status.data?.enabled === true,
+  });
   const [adjustmentPage, setAdjustmentPage] = useState(1);
   const adjustments = useQuery({
     queryKey: ["gateway-adjustments", adjustmentPage],
@@ -130,6 +161,7 @@ export function FinancialOperations({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["bank-sync"] }),
         qc.invalidateQueries({ queryKey: ["disputes"] }),
+        qc.invalidateQueries({ queryKey: ["dispute-holds"] }),
         qc.invalidateQueries({ queryKey: ["gateway-adjustments"] }),
         qc.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
@@ -164,6 +196,10 @@ export function FinancialOperations({
       (preview.group.adjustments ?? []).reduce(
         (n, row) => n + BigInt(row.amount),
         0n,
+      ) -
+      (preview.group.holds ?? []).reduce(
+        (n, row) => n + BigInt(row.principal + row.fee),
+        0n,
       )
     : 0n;
   if (status.isPending) return <p>Loading financial operations…</p>;
@@ -178,6 +214,24 @@ export function FinancialOperations({
           Credits with a bank reference enter reconciliation; debits remain
           available for review.
         </p>
+        {sync.data && (
+          <p>
+            Automatic synchronization{" "}
+            {sync.data.enabled ? "enabled" : "disabled"}
+            {sync.data.jobs.map((job) => (
+              <span key={job.job}>
+                {" "}
+                · {job.job}:{" "}
+                {job.failures
+                  ? "retry pending"
+                  : job.last_success
+                    ? "last run " +
+                      new Date(job.last_success).toLocaleString("en-IN")
+                    : "waiting"}
+              </span>
+            ))}
+          </p>
+        )}
         {!status.data.bankEnabled && (
           <p>Bank synchronization requires separate RazorpayX credentials.</p>
         )}
@@ -317,6 +371,12 @@ export function FinancialOperations({
                     {formatInr(String(row.principal + row.fee))}
                   </p>
                 ))}
+                {(preview.group.holds ?? []).map((row) => (
+                  <p key={row.id}>
+                    Temporary dispute hold {row.disputeId} ·{" "}
+                    {formatInr(String(row.principal + row.fee))}
+                  </p>
+                ))}
                 {(preview.group.recoveries ?? []).map((row) => (
                   <p key={row.id}>
                     Recovery {row.disputeId} · {formatInr(String(row.credit))}
@@ -377,7 +437,8 @@ export function FinancialOperations({
                     net <= 0n ||
                     (!preview.group.returns.length &&
                       !preview.group.recoveries?.length &&
-                      !preview.group.adjustments?.length) ||
+                      !preview.group.adjustments?.length &&
+                      !preview.group.holds?.length) ||
                     (!!preview.group.adjustments?.length &&
                       !acknowledgeAdjustments)
                   }
@@ -558,6 +619,39 @@ export function FinancialOperations({
             </div>
           </form>
         )}
+      </section>
+      <section className="card">
+        <h3>Disputed funds</h3>
+        <p>
+          Verified temporary deductions reserve payment availability until the
+          gateway releases funds or confirms a final loss.
+        </p>
+        {holds.data?.map((row) => (
+          <div key={row.id} className="row-between">
+            <span>
+              {row.id} · {row.external_id} · Held {formatInr(row.held)} · Lost{" "}
+              {formatInr(row.lost)}
+            </span>
+            {manage && BigInt(row.held) > 0n && (
+              <button
+                className="btn"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Resolve held funds as a confirmed provider loss?",
+                    )
+                  )
+                    post("razorpay/holds/" + row.id + "/loss", {
+                      date: today(),
+                      confirm: row.id,
+                    });
+                }}
+              >
+                Resolve confirmed loss
+              </button>
+            )}
+          </div>
+        ))}
       </section>
       <section className="card">
         <div className="row-between">

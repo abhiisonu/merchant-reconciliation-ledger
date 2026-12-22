@@ -59,6 +59,7 @@ export async function listInvoicesCursor(
     amount_paise: string;
     allocated_paise: string;
     returned_paise: string;
+    held_paise: string;
     status: InvoiceDto["status"];
   }>(
     `SELECT id::text, external_id, reference, business_date::text,
@@ -119,10 +120,11 @@ export async function listPaymentsCursor(
     amount_paise: string;
     allocated_paise: string;
     returned_paise: string;
+    held_paise: string;
     status: PaymentDto["status"];
   }>(
     `SELECT id::text, external_id, reference, business_date::text,
-            amount_paise::text, allocated_paise::text, returned_paise::text, status
+            amount_paise::text, allocated_paise::text, returned_paise::text, held_paise::text, status
      FROM payments
      ${where}
      ORDER BY id DESC
@@ -142,7 +144,7 @@ export async function listPaymentsCursor(
       businessDate: r.business_date,
       amountPaise: r.amount_paise,
       allocatedPaise: r.allocated_paise,
-      unallocatedPaise: r.status === "reversed" ? "0" : (BigInt(r.amount_paise) - BigInt(r.allocated_paise) - BigInt(r.returned_paise)).toString(),
+      unallocatedPaise: r.status === "reversed" ? "0" : (BigInt(r.amount_paise) - BigInt(r.allocated_paise) - BigInt(r.returned_paise)-BigInt(r.held_paise)).toString(),
       status: r.status,
     })),
     nextCursor: hasMore && last ? last.id : null,
@@ -220,9 +222,10 @@ export async function allocatePayment(
     amount_paise: string;
     allocated_paise: string;
     returned_paise: string;
+    held_paise: string;
     status: string;
   }>(
-    `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, returned_paise::text, status
+    `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, returned_paise::text, held_paise::text, status
      FROM payments
      WHERE id = $1::uuid
      FOR UPDATE`,
@@ -242,6 +245,7 @@ export async function allocatePayment(
     amount_paise: string;
     allocated_paise: string;
     returned_paise: string;
+    held_paise: string;
     status: string;
   }>(
     `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, status
@@ -272,7 +276,7 @@ export async function allocatePayment(
     totalAlloc += item.amount;
   }
 
-  const payRemaining = BigInt(payment.amount_paise) - BigInt(payment.allocated_paise) - BigInt(payment.returned_paise);
+  const payRemaining = BigInt(payment.amount_paise) - BigInt(payment.allocated_paise) - BigInt(payment.returned_paise)-BigInt(payment.held_paise);
   if (totalAlloc > payRemaining) {
     throw new ConflictError(
       `Total allocation ${totalAlloc}p exceeds unallocated payment balance ${payRemaining}p`,

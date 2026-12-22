@@ -21,6 +21,9 @@ jobs:
       - run: pnpm test:browser
       - run: pnpm exec playwright test tests/public-demo.spec.mjs --workers=1
       - run: pnpm --filter @rupeetrace/api exec tsx ../../scripts/benchmark-merchant.mjs
+      - run: docker compose -f compose.yaml -f compose.multi.yaml --profile demo up -d --build --wait --wait-timeout 120 --scale worker=2
+      - run: node scripts/verify-multi-instance.mjs
+      - run: node scripts/verify-replica-failover.mjs
       - if: failure()
         run: docker compose --profile demo logs --tail 30
 

@@ -26,7 +26,7 @@ Run from the repository root in PowerShell. Use a new target database for every 
 docker compose exec -T db psql -U rupeetrace -d rupeetrace_drill -c "SELECT count(*), sum(amount) FROM postings"
 ```
 
-The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 44 migration records through `043_gateway_adjustment_review.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
+The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 47 migration records through `046_fx_ledger.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
 
 ## Performance
 
@@ -48,3 +48,18 @@ Hosted credential rotation requires a coordinated restart of the API and worker 
 Run `pnpm verify` with Docker available. The test command creates and removes its own disposable PostgreSQL cluster and never uses the demo database.
 
 Migration 039 withdraws runtime grants on retired outbox, Merkle and document archive tables. Their historical rows remain available to the migration owner for backup and restoration. Stop old workers before upgrading. Tenant-scoped UUID pagination is indexed; substring search remains a linear scan of candidate tenant references and UUID order is not chronological.
+
+## Shared infrastructure and synchronization
+
+The production API uses PostgreSQL-backed token buckets with atomic consumption and worker-side expiration. Configure `RAZORPAY_SYNC_ENABLED=true` for a dedicated merchant workspace after configuring its provider credentials. Optional `RAZORPAY_SYNC_FROM` establishes the initial bank catch-up date. Jobs run on a 15-minute cadence, claim renewable-by-expiration leases, back off after failures, and use overlapping date windows for bank imports. The Financial Operations panel displays the last successful sync and failure count. All instances must use the same database; database primary failover is an external infrastructure responsibility.
+
+Run the disposable multi-instance verification locally:
+
+```sh
+docker compose -f compose.yaml -f compose.multi.yaml --profile demo up -d --build --wait --scale worker=2
+node scripts/verify-multi-instance.mjs
+node scripts/verify-replica-failover.mjs
+docker compose -f compose.yaml -f compose.multi.yaml --profile demo down
+```
+
+The failover check stops and restarts the disposable second API, verifies a shared session and background job completion, and confirms the replica recovers. Do not run the failover check against a production project.

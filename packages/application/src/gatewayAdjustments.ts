@@ -11,7 +11,7 @@ export type GatewayAdjustment = {
   paymentReference: string | null;
 };
 const eligible =
-  "(account_type IN ('revenue','expense') OR NOT is_system) AND name NOT IN ('Bank','Gateway clearing','Gateway adjustment suspense','Receivables','Unapplied receipts')";
+  "(account_type IN ('revenue','expense') OR NOT is_system) AND name NOT IN ('Bank','Gateway clearing','Gateway adjustment suspense','Receivables','Unapplied receipts','FX receivables','Realized FX gain','Realized FX loss','Disputed funds')";
 async function ensureSuspense(client: PoolClient) {
   await client.query(
     `INSERT INTO accounts(code,name,account_type,normal_balance,is_system) VALUES('RX_GATEWAY_SUSPENSE',$1,'asset','debit',true) ON CONFLICT DO NOTHING`,

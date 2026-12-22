@@ -29,3 +29,14 @@ The same script generated 100, 1,000 and 5,000 independently referenced invoice/
 Run `pnpm --filter @rupeetrace/api exec tsx ../../scripts/benchmark-merchant.mjs` in the repository. This is a deterministic independently labeled cohort of 400 transfer groups, 1,400 payment records and 400 bank rows. It includes variable payment amounts, gateway deductions, tax included in the source fee, missing credits, unexplained shortfalls, duplicate bank references and correctly linked transfers. Three attempts compare all proposed settlements and amounts with the separately generated expected set.
 
 Each run processed 4,600 canonical records. All 280 eligible transfers were proposed, with no ineligible proposals. The other groups remained unresolved. Conversion took 71.64–97.71 ms, matching 37.33–54.74 ms, and process RSS was 94–117 MiB. Timings are local measurements that include runtime warmup, not production estimates. Real merchant exports have not been supplied.
+
+## Two API replicas and two workers
+
+The local disposable Docker environment shared a single PostgreSQL 17 database. The load harness alternates read requests across both APIs, tests a shared protected-action rate bucket separately and waits for a reconciliation job submitted through a replica.
+
+| Duration | Concurrent clients | Requests | Requests/s | Errors | p50 | p95 | p99 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20.02 s | 20 | 20,398 | 1,018.8 | 0 | 18.08 ms | 40.78 ms | 55.91 ms |
+| 60.09 s | 40 | 74,323 | 1,236.9 | 0 | 31.18 ms | 61.82 ms | 76.86 ms |
+
+Reproduce with `node scripts/verify-multi-instance.mjs` and the Compose overlay described in [operations](OPERATIONS.md). Set `LOAD_SECONDS=60` and `LOAD_CONCURRENCY=40` for the longer run. These are synthetic local measurements, exclude the separate rate-limit probe, and do not establish production capacity or database high availability.

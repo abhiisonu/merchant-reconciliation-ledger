@@ -39,3 +39,9 @@ Verification covers a later won-dispute principal credit, a separate reversed fe
 ## Adjustment accounting review
 
 The local gateway test verifies both credit and debit adjustments in the same positive transfer, explicit suspense acknowledgement, exact independent bank reconciliation, administrator-only review, rejection of control accounts, duplicate and concurrent review behavior, the deferred suspense-posting guard, clearance of the suspense balance and ledger integrity. Live gateway and bank access use separately provisioned merchant credentials.
+
+## Dispute reserves, foreign currency and multi-instance operation
+
+The local package verification passed 168 tests (73 API, 56 web, 30 domain, 6 database and 3 application). PostgreSQL integration checks include temporary principal holds, release and final loss, partial foreign currency settlement and realized gains/losses, shared rate limiting and concurrent gateway synchronization. Provider operations use a contract simulator.
+
+Two API replicas and two workers against one disposable PostgreSQL cluster completed a 60-second load run with 74,323 requests and zero errors. The shared limiter returned eight expected HTTP 429 responses during its separate rate-limit probe. Stopping and restarting the second API preserved the shared session and job execution. See [benchmarks](BENCHMARKS.md).

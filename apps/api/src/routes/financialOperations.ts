@@ -3,6 +3,8 @@ import {
   NotFoundError,
   postOffsetSettlement,
   syncBankMovements,
+  listDisputeHolds,
+  resolveDisputeHoldLoss,
   listGatewayAdjustments,
   reviewGatewayAdjustment,
   lockReconciliation,
@@ -201,6 +203,7 @@ async function verifiedOffsetGroup(
     returns: [],
     recoveries: [],
     adjustments: [],
+    holds: [],
   };
   for (const row of rows) {
     if (row.type === "payment") {
@@ -266,6 +269,32 @@ async function verifiedOffsetGroup(
           deducted: principal,
           feeReversed: remote.fee?.reversed === true,
           providerFee: remote.fee?.amount ?? 0,
+        });
+        continue;
+      }
+      if (
+        remote.deduct_at_onset === true &&
+        row.debit > 0 &&
+        row.credit === 0
+      ) {
+        const heldPrincipal = row.amount,
+          heldFee = remote.fee?.amount ?? 0;
+        if (
+          heldPrincipal <= 0 ||
+          heldPrincipal > remote.amount ||
+          row.debit !== heldPrincipal + heldFee ||
+          (row.payment_id && row.payment_id !== remote.payment_id) ||
+          remote.id !== row.dispute_id
+        )
+          throw new ConflictError(
+            "Provider hold deduction does not match dispute evidence",
+          );
+        result.holds!.push({
+          id: row.entity_id,
+          disputeId: remote.id,
+          paymentId: remote.payment_id,
+          principal: heldPrincipal,
+          fee: heldFee,
         });
         continue;
       }
@@ -489,6 +518,62 @@ export function registerFinancialOperations(
         .parse(req.body);
       return await tx(s.ctx, true, (client) =>
         reviewGatewayAdjustment(client, id, input),
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.get("/api/v1/razorpay/sync-status", async (req, reply) => {
+    const s = service(req, reply);
+    if (!s) return;
+    try {
+      return {
+        enabled: process.env.RAZORPAY_SYNC_ENABLED === "true",
+        jobs: await tx(
+          s.ctx,
+          false,
+          async (client) =>
+            (
+              await client.query(
+                "SELECT job,next_at::text,last_success::text,failures,last_error,bank_cursor::text FROM gateway_sync_state ORDER BY job",
+              )
+            ).rows,
+        ),
+      };
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.get("/api/v1/razorpay/holds", async (req, reply) => {
+    const s = service(req, reply);
+    if (!s) return;
+    try {
+      return await tx(s.ctx, false, listDisputeHolds);
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/holds/:id/loss", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const { id } = z.object({ id: providerId("disp") }).parse(req.params);
+      const input = z.object({ date, confirm: z.string() }).parse(req.body);
+      const remote = await s.api.getDispute(id);
+      if (
+        input.confirm !== id ||
+        remote.status !== "lost" ||
+        !remote.amount_deducted
+      )
+        throw new ConflictError("A confirmed final dispute loss is required");
+      return await tx(s.ctx, true, (client) =>
+        resolveDisputeHoldLoss(
+          client,
+          id,
+          remote.payment_id,
+          remote.amount_deducted!,
+          input.date,
+        ),
       );
     } catch (error) {
       return mapError(error, reply);

@@ -1,3 +1,4 @@
+import { registerFxRoutes } from "./routes/fxRoutes.js";
 import { describeOperations } from "./operations.js";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -22,6 +23,7 @@ export function registerApiRoutes(app: FastifyInstance, pool: Pool) {
   registerExportRoutes(app, pool, mapError);
   registerWebhookRoutes(app, pool, mapError);
   registerRazorpayRoutes(app,pool);
+  registerFxRoutes(app,pool);
 
   app.get("/api/v1/openapi.json", async (req) => {
     member(req);

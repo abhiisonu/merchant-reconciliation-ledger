@@ -15,10 +15,10 @@ const credits = `WITH linked AS (
 ), credits AS (
  SELECT e.external_id AS id, e.reference, e.business_date::text AS date, e.amount::text AS amount,
  e.row_number AS "rowNumber", e.file_hash AS digest,
- (coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0))::text AS booked,
- CASE WHEN l.active=0 THEN 'reversed' WHEN coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0)=e.amount THEN 'settled'
- WHEN l.active>0 OR o.id IS NOT NULL THEN 'difference' ELSE 'unmatched' END AS status
- FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id LEFT JOIN gateway_offset_batches o ON o.bank_external_id=e.external_id WHERE e.kind='bank'
+ (coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0)+coalesce(f.bank_paise,0))::text AS booked,
+ CASE WHEN l.active=0 THEN 'reversed' WHEN coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0)+coalesce(f.bank_paise,0)=e.amount THEN 'settled'
+ WHEN l.active>0 OR o.id IS NOT NULL OR f.id IS NOT NULL THEN 'difference' ELSE 'unmatched' END AS status
+ FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id LEFT JOIN gateway_offset_batches o ON o.bank_external_id=e.external_id LEFT JOIN fx_settlements f ON f.bank_id=e.external_id WHERE e.kind='bank'
  AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id)
 )`;
 
@@ -69,6 +69,7 @@ async function candidates(c: PoolClient, bank: string, lock = false) {
  (e.kind='payout' AND (e.external_id=b.reference OR (e.reference=p.reference AND e.id<>p.id))))
  AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id))
  AND NOT EXISTS(SELECT 1 FROM gateway_offset_batches o WHERE o.bank_external_id=b.external_id)
+ AND NOT EXISTS(SELECT 1 FROM fx_settlements f WHERE f.bank_id=b.external_id)
  AND NOT EXISTS(SELECT 1 FROM settlements s WHERE s.bank_external_id=b.external_id OR s.payout_external_id=p.external_id OR s.payment_external_id=p.reference)
  AND NOT EXISTS(SELECT 1 FROM match_proposals m WHERE m.status IN ('pending','rejected') AND
  (m.evidence ? ('bank/'||b.external_id) OR m.evidence ? ('payout/'||p.external_id)))
@@ -115,13 +116,14 @@ export async function traceCredit(c: PoolClient, id: string) {
   const recoveries=(await c.query(`SELECT g.provider_id AS reference,'recovery' AS kind,g.principal::text AS amount,g.fee::text,g.journal_id::text AS journal
     FROM gateway_recovery_items g JOIN gateway_offset_batches o ON o.id=g.batch_id WHERE o.bank_external_id=$1 ORDER BY g.provider_id`,[id])).rows;
   const adjustments=(await c.query(`SELECT a.provider_id AS reference,a.amount::text,a.description,a.journal_id::text AS journal,r.account,r.journal_id::text AS "reviewJournal" FROM gateway_adjustment_items a JOIN gateway_offset_batches o ON o.id=a.batch_id LEFT JOIN gateway_adjustment_reviews r ON r.provider_id=a.provider_id WHERE o.bank_external_id=$1 ORDER BY a.provider_id`,[id])).rows;
+  const fx=(await c.query(`SELECT f.journal_id::text AS journal,f.foreign_minor::text AS "foreignMinor",i.currency,f.carrying_paise::text AS carrying,f.bank_paise::text AS bank,f.fee_paise::text AS fee,i.reference FROM fx_settlements f JOIN fx_invoices i ON i.id=f.invoice_id WHERE f.bank_id=$1`,[id])).rows[0];
   const offsetBatch=(await c.query("SELECT journal_id::text AS journal FROM gateway_offset_batches WHERE bank_external_id=$1",[id])).rows[0];
   const entries = (
     await c.query(
       `SELECT j.id::text AS journal,j.source,j.booked_on::text AS date,p.account,p.amount::text AS amount
  FROM journals j JOIN postings p ON p.journal_id=j.id
  WHERE j.source=ANY($1::text[]) OR j.id::text=ANY($2::text[]) ORDER BY j.id,p.account`,
-      [payouts.flatMap((p) => [p.source, "reverse/" + p.source]),[...offsets,...recoveries,...adjustments,...(offsetBatch?[offsetBatch]:[])].map(r=>r.journal).concat(adjustments.flatMap(row=>row.reviewJournal?[row.reviewJournal]:[]))],
+      [payouts.flatMap((p) => [p.source, "reverse/" + p.source]),[...offsets,...recoveries,...adjustments,...(offsetBatch?[offsetBatch]:[]),...(fx?[fx]:[])].map(r=>r.journal).concat(adjustments.flatMap(row=>row.reviewJournal?[row.reviewJournal]:[]))],
     )
   ).rows;
   const issues = (
@@ -144,6 +146,7 @@ export async function traceCredit(c: PoolClient, id: string) {
     offsets,
     recoveries,
     adjustments,
+    fx,
     entries,
     issues,
     proposals,

@@ -1,3 +1,4 @@
+import { FxLedger } from "../components/FxLedger.js";
 import { RazorpayCollection } from "../components/RazorpayCollection.js";
 import { PaymentReturns } from "../components/PaymentReturns.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,6 +65,7 @@ export default function SubledgerView({
 }) {
   const qc = useQueryClient();
   const [collectionOpen,setCollectionOpen]=useState(false);
+  const [fxOpen,setFxOpen]=useState(false);
   const [returnTarget, setReturnTarget]=useState<PaymentRow|null>(null);
   const [subtab, setSubtab] = useState<"invoices" | "payments" | "allocations" | "settlements">(
     initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements"
@@ -222,6 +224,8 @@ export default function SubledgerView({
         </div>
       </div>
 
+      <div style={{marginBottom:8}}><button className="btn" onClick={()=>setFxOpen(true)}>Foreign currency ledger</button></div>
+      {fxOpen&&<FxLedger close={()=>setFxOpen(false)} onNotify={onNotify} readOnly={readOnly}/>}
       {subtab === "payments" && <div style={{marginBottom:12}}><button className="btn" onClick={()=>setCollectionOpen(true)}>Razorpay collection</button></div>}
       {collectionOpen && <RazorpayCollection close={()=>setCollectionOpen(false)} onNotify={onNotify} />}
       {subtab !== "settlements" && (

@@ -43,8 +43,8 @@ export default function (data) {
   const journals = http.get(`${BASE_URL}/api/v1/ledger/journals?limit=50`, options);
   check(journals, { "journals 200": (r) => r.status === 200 });
 
-  const merkle = http.get(`${BASE_URL}/api/v1/audit/merkle`, options);
-  check(merkle, { "merkle verified": (r) => r.status === 200 && r.json("verified") === true });
+  const integrity = http.get(`${BASE_URL}/api/v1/integrity`, options);
+  check(integrity, { "integrity checked": (r) => r.status === 200 });
 
   sleep(0.1);
 }

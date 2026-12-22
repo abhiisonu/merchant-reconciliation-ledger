@@ -293,11 +293,15 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByText(/collection is disabled/)).toBeVisible();
   await modal.getByRole("button",{name:"Close",exact:true}).click();
   // Exercise the UI against the API contract without buying or refunding a real payment.
-  let links=[],refunds=[],bankRows=[],disputeRows=[],adjustmentRows=[];
+  let links=[],refunds=[],bankRows=[],disputeRows=[],adjustmentRows=[],holdRows=[{id:"disp_Hold",external_id:"pay_Test",held:"500",lost:"0",fee:"0",booked_on:"2026-12-22"}];
   await page.route("**/api/v1/razorpay/**",async route=>{
     const path=new URL(route.request().url()).pathname;
     const method=route.request().method();
     if(path.endsWith("/finance/status"))return route.fulfill({json:{enabled:true,bankEnabled:true,canManage:true}});
+    if(path.endsWith("/sync-status"))return route.fulfill({json:{enabled:true,jobs:[{job:"bank",last_success:"2026-12-22T10:00:00Z",failures:0}]}});
+    if(path.endsWith("/holds"))return route.fulfill({json:holdRows});
+    if(path.endsWith("/holds/disp_Hold/loss")){holdRows[0]={...holdRows[0],held:"0",lost:"500"};return route.fulfill({json:{journalId:"703"}});}
+
     if(path.endsWith("/bank/transactions"))return route.fulfill({json:bankRows});
     if(path.endsWith("/bank/sync")){
       bankRows=[{id:"txn_Test",reference:"BANK123456",date:"2026-12-22",credit:"7800",debit:"0"}];
@@ -399,6 +403,9 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   page.once("dialog",dialog=>dialog.accept());
   await modal.getByRole("button",{name:"Post classification"}).click();
   await expect(modal.getByText("Classified",{exact:true})).toBeVisible();
+  page.once("dialog",dialog=>dialog.accept());
+  await modal.getByRole("button",{name:"Resolve confirmed loss"}).click();
+  await expect(modal.getByText(/disp_Hold.*Lost/)).toBeVisible();
   await modal.getByRole("button",{name:"Sync disputes"}).click();
   await modal.getByRole("button",{name:"Respond to dispute"}).click();
   await modal.getByRole("textbox",{name:"Explanation",exact:true}).fill("Proof of delivery");
@@ -407,4 +414,30 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByText("1 evidence document(s) uploaded")).toBeVisible();
   await modal.getByRole("button",{name:"Submit contest"}).click();
   await expect(modal.getByText("under_review",{exact:true})).toBeVisible();
+  await modal.getByRole("button",{name:"Close",exact:true}).click();
+  let fxInvoices=[],fxSettlements=[];
+  await page.route("**/api/v1/fx**",async route=>{
+    const path=new URL(route.request().url()).pathname,method=route.request().method();
+    if(path.endsWith("/fx")&&method==="GET")return route.fulfill({json:{canManage:true,invoices:fxInvoices,settlements:fxSettlements,banks:[{id:"fx_bank",reference:"FXREF1",amount:"84000",date:"2026-12-22"}]}});
+    if(path.endsWith("/fx/invoices")){
+      const input=route.request().postDataJSON();fxInvoices=[{id:input.id,reference:input.reference,currency:input.currency,foreignMinor:input.foreignMinor,functionalPaise:"83000",remaining:input.foreignMinor,date:"2026-12-22",quoteSource:input.quoteSource}];return route.fulfill({json:{journalId:"801"}});
+    }
+    if(path.endsWith("/settlements")){
+      const input=route.request().postDataJSON();fxInvoices[0]={...fxInvoices[0],remaining:"0"};fxSettlements=[{id:input.id,invoiceId:fxInvoices[0].id,bankId:input.bankId,foreignMinor:input.foreignMinor,bankPaise:"84000",carryingPaise:"83000",feePaise:input.feePaise,date:"2026-12-22",journalId:"802"}];return route.fulfill({json:{journalId:"802"}});
+    }
+    return route.fulfill({status:404,json:{message:"unexpected FX route"}});
+  });
+  await page.getByRole("button",{name:"Foreign currency ledger"}).click();
+  const fx=page.getByRole("dialog",{name:"Foreign currency ledger"});
+  await fx.getByLabel("Reference",{exact:true}).fill("USD-DEMO");
+  await fx.getByLabel("Foreign minor units",{exact:true}).fill("1000");
+  await fx.getByLabel("Quote numerator (INR paise)").fill("83");
+  await fx.getByLabel("Quote evidence/reference").fill("Independent quote");
+  await fx.getByLabel("Booking date").fill("2026-12-22");
+  await fx.getByRole("button",{name:"Post invoice"}).click();
+  await fx.getByRole("button",{name:"Record FX settlement"}).click();
+  await fx.getByLabel("Bank credit").selectOption("fx_bank");
+  await fx.getByLabel("Conversion statement reference").fill("Confirmed FX credit");
+  await fx.getByRole("button",{name:"Post settlement"}).click();
+  await expect(fx.getByText(/FX difference/)).toBeVisible();
 });

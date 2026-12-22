@@ -23,6 +23,7 @@ let processedTotal = 0n;
 let failedTotal = 0n;
 
 async function pruneExpiredState(): Promise<void> {
+  await pool.query("SELECT prune_shared_rate()");
   await pool.query(`DELETE FROM idempotency_keys WHERE expires_at < now()`);
   await pool.query(`DELETE FROM sessions WHERE expires_at < now()`);
   await pool.query(

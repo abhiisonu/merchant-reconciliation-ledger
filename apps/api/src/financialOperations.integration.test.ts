@@ -14,6 +14,9 @@ import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
 import { registerRazorpayRoutes } from "./routes/razorpayRoutes.js";
 import { RazorpayApi } from "./razorpay.js";
+import { runGatewaySyncCycle } from "./gatewaySync.js";
+import { PostgresRateLimitStore } from "./rateLimit.js";
+import { registerFxRoutes } from "./routes/fxRoutes.js";
 import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 
 const tenant = "finance-" + randomUUID().slice(0, 8),
@@ -99,6 +102,8 @@ const disputes = new Map<string, Record<string, unknown>>([
   ],
 ]);
 const recoveryReports: Record<string, unknown>[] = [];
+const holdReports: Record<string, unknown>[] = [];
+const releaseReports: Record<string, unknown>[] = [];
 const recoveryTransfers = new Map<
   string,
   { id: string; status: string; amount: number; utr: string }
@@ -148,7 +153,14 @@ const fakeFetch: typeof fetch = async (input, init) => {
   );
   if (path === "/v1/settlements/recon/combined")
     return json({
-      items: url.searchParams.get("day") === "31" ? recoveryReports : report,
+      items:
+        url.searchParams.get("day") === "31"
+          ? recoveryReports
+          : url.searchParams.get("day") === "01"
+            ? holdReports
+            : url.searchParams.get("day") === "02"
+              ? releaseReports
+              : report,
     });
   if (path === "/v1/settlements/setl_Test")
     return json({
@@ -159,7 +171,8 @@ const fakeFetch: typeof fetch = async (input, init) => {
     });
   if (
     path.startsWith("/v1/settlements/setl_Recovery") ||
-    path.startsWith("/v1/settlements/setl_Review")
+    path.startsWith("/v1/settlements/setl_Review") ||
+    path.startsWith("/v1/settlements/setl_Hold")
   )
     return json(recoveryTransfers.get(path.split("/").at(-1)!));
 
@@ -222,6 +235,7 @@ beforeAll(async () => {
   await provision(pool, login, "synthetic-finance-password", tenant, "admin");
   registerAccess(app, pool);
   registerRazorpayRoutes(app, pool, (cfg) => new RazorpayApi(cfg, fakeFetch));
+  registerFxRoutes(app, pool);
   await app.ready();
   const session = await app.inject({
     method: "POST",
@@ -770,4 +784,269 @@ it("reconciles unclassified credit and debit adjustments to suspense, then class
       (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
     ).toEqual([]);
   });
+});
+
+it("reserves a temporary dispute deduction and releases or resolves it using verified provider outcomes", async () => {
+  requestAddress = "127.0.0.4";
+  await withTransaction(pool, ctx, { write: true }, async (client) => {
+    await importCsv(client, {
+      filename: "holds.csv",
+      autoReconcile: false,
+      csv: [
+        "kind,id,reference,date,amount_paise,fee_paise",
+        "payment,pay_holdfund,order_holdfund,2026-05-31,2000,0",
+        "payment,pay_holdfund2,order_holdfund2,2026-05-31,1000,0",
+        "bank,hold_bank1,HOLD123456,2026-06-01,1350,0",
+        "bank,hold_bank2,HOLD123457,2026-06-01,580,0",
+        "bank,hold_release,HOLDREC123,2026-06-02,550,0",
+      ].join("\n"),
+    });
+    await runReconciliation(client);
+    for (const proposal of (await listProposals(client, "pending")).filter(
+      (row) => row.key.startsWith("book/"),
+    ))
+      await reviewProposal(client, proposal.key, "approved", proposal.evidence);
+  });
+  const common = {
+    currency: "INR",
+    settled: true,
+    on_hold: false,
+    settled_at: Date.parse("2026-06-01T12:00:00+05:30") / 1000,
+    tax: 0,
+  };
+  for (const [suffix, principal, fee, gross, payoutFee, utr, id] of [
+    ["", 500, 50, 2000, 100, "HOLD123456", "disp_hold"],
+    ["2", 400, 0, 1000, 20, "HOLD123457", "disp_holdloss"],
+  ] as const) {
+    const settlementId = "setl_Hold" + (suffix || "1");
+    disputes.set(id, {
+      id,
+      payment_id: "pay_old",
+      amount: principal,
+      currency: "INR",
+      status: "open",
+      phase: "chargeback",
+      respond_by: Math.floor(Date.now() / 1000) + 86400,
+      reason_code: "fraud",
+      amount_deducted: principal,
+      deduct_at_onset: true,
+      fee: { amount: fee, currency: "INR", reversed: false },
+    });
+    holdReports.push({
+      ...common,
+      settlement_id: settlementId,
+      settlement_utr: utr,
+      entity_id: "pay_holdfund" + suffix,
+      type: "payment",
+      amount: gross,
+      credit: gross - payoutFee,
+      debit: 0,
+      fee: payoutFee,
+    });
+    holdReports.push({
+      ...common,
+      settlement_id: settlementId,
+      settlement_utr: utr,
+      entity_id: "adj_Hold" + (suffix || "1"),
+      type: "adjustment",
+      amount: principal,
+      credit: 0,
+      debit: principal + fee,
+      fee,
+      payment_id: "pay_old",
+      dispute_id: id,
+    });
+    recoveryTransfers.set(settlementId, {
+      id: settlementId,
+      status: "processed",
+      amount: gross - payoutFee - principal - fee,
+      utr,
+    });
+  }
+  for (const [utr, bankId] of [
+    ["HOLD123456", "hold_bank1"],
+    ["HOLD123457", "hold_bank2"],
+  ]) {
+    const response = await post("offsets/post", {
+      date: "2026-06-01",
+      utr,
+      bankId,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+  }
+  const holds = await get("holds");
+  expect(holds.json()).toHaveLength(2);
+  await withTransaction(pool, ctx, { write: false }, async (client) => {
+    expect(
+      (
+        await client.query(
+          "SELECT held_paise::text FROM payments WHERE external_id='pay_old'",
+        )
+      ).rows[0]?.held_paise,
+    ).toBe("900");
+    expect(
+      (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
+    ).toEqual([]);
+  });
+  const won = disputes.get("disp_hold")!;
+  won.status = "won";
+  won.amount_deducted = 0;
+  won.fee = { amount: 50, currency: "INR", reversed: true };
+  releaseReports.push({
+    ...common,
+    settled_at: Date.parse("2026-06-02T12:00:00+05:30") / 1000,
+    settlement_id: "setl_HoldRelease",
+    settlement_utr: "HOLDREC123",
+    entity_id: "adj_HoldRelease",
+    type: "adjustment",
+    amount: 550,
+    credit: 550,
+    debit: 0,
+    fee: 0,
+    payment_id: "pay_old",
+    dispute_id: "disp_hold",
+  });
+  recoveryTransfers.set("setl_HoldRelease", {
+    id: "setl_HoldRelease",
+    status: "processed",
+    amount: 550,
+    utr: "HOLDREC123",
+  });
+  const release = await post("offsets/post", {
+    date: "2026-06-02",
+    utr: "HOLDREC123",
+    bankId: "hold_release",
+  });
+  expect(release.statusCode, release.body).toBe(200);
+  disputes.get("disp_holdloss")!.status = "lost";
+  const loss = await post("holds/disp_holdloss/loss", {
+    date: "2026-06-03",
+    confirm: "disp_holdloss",
+  });
+  expect(loss.statusCode, loss.body).toBe(200);
+  await withTransaction(pool, ctx, { write: false }, async (client) => {
+    expect(
+      (
+        await client.query(
+          "SELECT held_paise::text,returned_paise::text FROM payments WHERE external_id='pay_old'",
+        )
+      ).rows[0],
+    ).toEqual({ held_paise: "0", returned_paise: "3400" });
+    expect(
+      (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
+    ).toEqual([]);
+  });
+});
+
+it("books foreign invoices and exact partial INR settlements with realized FX differences", async () => {
+  requestAddress = "127.0.0.5";
+  const fxPost = (path: string, payload: object) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/fx/" + path,
+      headers: { cookie, "x-rupeetrace-client": "local" },
+      remoteAddress: requestAddress,
+      payload,
+    });
+  await withTransaction(pool, ctx, { write: true }, (client) =>
+    importCsv(client, {
+      filename: "fx-bank.csv",
+      autoReconcile: false,
+      csv: [
+        "kind,id,reference,date,amount_paise,fee_paise",
+        "bank,fx_bank1,FXBANK111,2026-06-01,42500,0",
+        "bank,fx_bank2,FXBANK222,2026-06-02,40500,0",
+      ].join("\n"),
+    }),
+  );
+  const id = randomUUID(),
+    invoice = {
+      id,
+      reference: "USD-INVOICE-1",
+      currency: "USD",
+      foreignMinor: "1000",
+      quoteNumerator: "83",
+      quoteDenominator: "1",
+      quoteSource: "Verified invoice-date quote",
+      date: "2026-05-31",
+    };
+  const booked = await fxPost("invoices", invoice);
+  expect(booked.statusCode, booked.body).toBe(200);
+  expect((await fxPost("invoices", invoice)).json().journalId).toBe(
+    booked.json().journalId,
+  );
+  const first = {
+    id: randomUUID(),
+    bankId: "fx_bank1",
+    foreignMinor: "500",
+    feePaise: "100",
+    evidenceReference: "FX conversion statement 1",
+  };
+  const settled = await fxPost("invoices/" + id + "/settlements", first);
+  expect(settled.statusCode, settled.body).toBe(200);
+  const second = {
+    id: randomUUID(),
+    bankId: "fx_bank2",
+    foreignMinor: "500",
+    feePaise: "100",
+    evidenceReference: "FX conversion statement 2",
+  };
+  const final = await fxPost("invoices/" + id + "/settlements", second);
+  expect(final.statusCode, final.body).toBe(200);
+  expect(
+    (
+      await fxPost("invoices/" + id + "/settlements", {
+        ...second,
+        id: randomUUID(),
+      })
+    ).statusCode,
+  ).toBe(409);
+  await withTransaction(pool, ctx, { write: false }, async (client) => {
+    expect(
+      (
+        await client.query(
+          "SELECT account,net_balance_paise::text AS balance FROM account_balances WHERE account IN ('FX receivables','Realized FX gain','Realized FX loss') ORDER BY account",
+        )
+      ).rows,
+    ).toEqual([
+      { account: "FX receivables", balance: "0" },
+      { account: "Realized FX gain", balance: "-1100" },
+      { account: "Realized FX loss", balance: "900" },
+    ]);
+    expect(
+      (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
+    ).toEqual([]);
+  });
+});
+
+it("shares rate tokens across instances and claims automatic synchronization once across concurrent schedulers", async () => {
+  const stores = [
+    new PostgresRateLimitStore(pool),
+    new PostgresRateLimitStore(pool),
+  ];
+  const key = "fixture-" + randomUUID(),
+    rule = { prefix: "test", capacity: 8, refillPerSec: 0.01 };
+  const decisions = await Promise.all(
+    Array.from({ length: 16 }, (_, i) => stores[i % 2]!.consume(key, rule)),
+  );
+  expect(decisions.filter((row) => row.allowed)).toHaveLength(8);
+  const env = {
+    ...process.env,
+    RAZORPAY_SYNC_ENABLED: "true",
+    RAZORPAY_SYNC_FROM: "2026-05-30",
+  };
+  const results = await Promise.all([
+    runGatewaySyncCycle(pool, (cfg) => new RazorpayApi(cfg, fakeFetch), env),
+    runGatewaySyncCycle(pool, (cfg) => new RazorpayApi(cfg, fakeFetch), env),
+  ]);
+  expect(results.reduce((total, row) => total + row.completed, 0)).toBe(3);
+  expect(results.reduce((total, row) => total + row.failed, 0)).toBe(0);
+  expect(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS count FROM gateway_sync_state WHERE tenant=$1 AND last_success IS NOT NULL AND lease_token IS NULL",
+        [tenant],
+      )
+    ).rows[0]?.count,
+  ).toBe(3);
 });

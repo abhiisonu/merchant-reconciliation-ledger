@@ -30,7 +30,7 @@ export async function evaluateReconciliation(client: PoolClient, tolerancePaise:
     fee: string;
   }>(
     `SELECT e.id::text, kind, e.external_id, e.reference, e.business_date::text,
-            GREATEST(0, e.amount - coalesce(p.returned_paise, 0) - coalesce(p.allocated_paise, 0) - coalesce(i.allocated_paise, 0))::text AS amount,
+            GREATEST(0, e.amount - coalesce(p.returned_paise, 0) - coalesce(p.held_paise,0) - coalesce(p.allocated_paise, 0) - coalesce(i.allocated_paise, 0))::text AS amount,
             (e.amount - coalesce(p.returned_paise, 0))::text AS gross_amount,
             fee::text
      FROM evidence e
@@ -45,6 +45,7 @@ export async function evaluateReconciliation(client: PoolClient, tolerancePaise:
        WHERE (e.kind = 'payout' AND s.payout_external_id = e.external_id)
           OR (e.kind = 'bank' AND s.bank_external_id = e.external_id)
      ) AND NOT EXISTS (SELECT 1 FROM gateway_offset_batches o WHERE e.kind='bank' AND o.bank_external_id=e.external_id)
+     AND NOT EXISTS(SELECT 1 FROM fx_settlements f WHERE e.kind='bank' AND f.bank_id=e.external_id)
      AND NOT EXISTS (
        SELECT 1 FROM rolled_back_evidence r
        WHERE r.kind = e.kind AND r.external_id = e.external_id
@@ -474,7 +475,7 @@ async function reviewLockedProposal(
       if (paymentExt && invoiceExts.length > 0 && allocAmount > 0n) {
         const pay = (
           await client.query<{ id: string; amount_paise: string; gross_amount_paise: string; allocated_paise: string }>(
-            `SELECT id::text, (amount_paise-returned_paise)::text AS amount_paise, amount_paise::text AS gross_amount_paise, allocated_paise::text
+            `SELECT id::text, (amount_paise-returned_paise-held_paise)::text AS amount_paise, amount_paise::text AS gross_amount_paise, allocated_paise::text
              FROM payments WHERE external_id = $1 AND status <> 'reversed' FOR UPDATE`,
             [paymentExt],
           )

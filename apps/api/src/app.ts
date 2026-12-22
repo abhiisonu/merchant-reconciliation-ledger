@@ -6,7 +6,7 @@ import {
 import Fastify from "fastify";
 import type { Pool } from "pg";
 import { captureOperations } from "./operations.js";
-import { registerRateLimiter } from "./rateLimit.js";
+import { registerRateLimiter,PostgresRateLimitStore,type RateLimitStore } from "./rateLimit.js";
 
 const LATENCY_BUCKETS_MS = [5, 10, 25, 50, 100, 250, 500, 1000] as const;
 
@@ -22,6 +22,7 @@ const trustProxy: boolean | string[] | ((address: string, hop: number) => boolea
 
 export function buildApp(
   pool: Pick<Pool, "query"> & { totalCount?: number; idleCount?: number },
+  rateStore?: RateLimitStore,
 ) {
   const dbBreaker = getOrCreatePoolBreaker(pool, 5, 15_000);
   const app = Fastify({
@@ -80,7 +81,7 @@ export function buildApp(
     { prefix: "/api/v1/reconciliation/run", capacity: 30, refillPerSec: 2 },
     { prefix: "/api/v1/reconciliation/run-async", capacity: 30, refillPerSec: 2 },
     ...(process.env.PUBLIC_DEMO_MODE === "true" ? [{prefix:"/api/v1",capacity:150,refillPerSec:5}] : []),
-  ]);
+  ],rateStore??(process.env.RATE_LIMIT_STORE==="postgres"?new PostgresRateLimitStore(pool):undefined));
 
   let requestsTotal = 0;
   let errorsTotal = 0;

@@ -6,6 +6,11 @@ import { postJournal } from "./ledger.js";
 import { recordOffsetReturn } from "./paymentReturns.js";
 import { processGatewayWebhook } from "./webhooks.js";
 import {
+  postDisputeHold,
+  postDisputeHoldCredit,
+  type DisputeHold,
+} from "./disputeHolds.js";
+import {
   postGatewayAdjustment,
   type GatewayAdjustment,
 } from "./gatewayAdjustments.js";
@@ -110,6 +115,7 @@ export type OffsetGroup = {
   returns: OffsetReturn[];
   recoveries?: RecoveryCredit[];
   adjustments?: GatewayAdjustment[];
+  holds?: DisputeHold[];
 };
 export async function postOffsetSettlement(
   client: PoolClient,
@@ -144,6 +150,11 @@ export async function postOffsetSettlement(
               ),
             }
           : {}),
+        ...((group.holds?.length ?? 0) > 0
+          ? {
+              holds: [...group.holds!].sort((a, b) => a.id.localeCompare(b.id)),
+            }
+          : {}),
       }),
     )
     .digest("hex");
@@ -162,13 +173,21 @@ export async function postOffsetSettlement(
   }
   const recoveries = group.recoveries ?? [];
   const adjustments = group.adjustments ?? [];
+  const holds = group.holds ?? [];
+  if (new Set(holds.map((row) => row.disputeId)).size !== holds.length)
+    throw new ConflictError("Duplicate dispute holds");
   if (adjustments.length && !allowUnclassified)
     throw new ConflictError(
       "Confirm posting unclassified adjustments to suspense first",
     );
   if (new Set(adjustments.map((row) => row.id)).size !== adjustments.length)
     throw new ConflictError("Duplicate provider adjustment members");
-  if (!group.returns.length && !recoveries.length && !adjustments.length)
+  if (
+    !group.returns.length &&
+    !recoveries.length &&
+    !adjustments.length &&
+    !holds.length
+  )
     throw new ValidationError(
       "A mixed payout needs a verified deduction, recovery or adjustment",
     );
@@ -186,10 +205,15 @@ export async function postOffsetSettlement(
     0n,
   );
   const fees = group.payments.reduce((sum, row) => sum + BigInt(row.fee), 0n);
-  const debit = group.returns.reduce(
-    (sum, row) => sum + BigInt(row.principal) + BigInt(row.fee),
-    0n,
-  );
+  const debit =
+    group.returns.reduce(
+      (sum, row) => sum + BigInt(row.principal) + BigInt(row.fee),
+      0n,
+    ) +
+    holds.reduce(
+      (sum, row) => sum + BigInt(row.principal) + BigInt(row.fee),
+      0n,
+    );
   const recoveryCredit = recoveries.reduce(
     (sum, row) => sum + BigInt(row.credit),
     0n,
@@ -232,6 +256,7 @@ export async function postOffsetSettlement(
     [bankId, [...ids]],
   );
   if (
+    (await client.query("SELECT 1 FROM fx_settlements WHERE bank_id=$1",[bankId])).rowCount ||
     duplicate.rowCount ||
     (
       await client.query(
@@ -343,8 +368,13 @@ export async function postOffsetSettlement(
       batch.id,
     );
   }
+  for (const hold of holds)
+    await postDisputeHold(client, hold, batch.id, bank.business_date);
   for (const row of recoveries)
-    await postRecovery(client, row, batch.id, bank.business_date);
+    if (
+      !(await postDisputeHoldCredit(client, row, batch.id, bank.business_date))
+    )
+      await postRecovery(client, row, batch.id, bank.business_date);
   for (const row of adjustments)
     await postGatewayAdjustment(client, row, batch.id, bank.business_date);
   await client.query(

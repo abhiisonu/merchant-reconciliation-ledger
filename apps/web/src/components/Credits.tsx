@@ -53,6 +53,7 @@ type Trace = {
   offsets?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
   recoveries?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
   adjustments?: {reference:string;amount:string;description:string;journal:string;account:string|null;reviewJournal:string|null}[];
+  fx?: {journal:string;foreignMinor:string;currency:string;carrying:string;bank:string;fee:string;reference:string};
   entries: {
     journal: string;
     source: string;
@@ -188,6 +189,7 @@ export function CreditTrace({
             {!!data.adjustments?.length && <section><h4>Gateway statement adjustments</h4>
               {data.adjustments.map(row=><div key={row.reference} className="row-between"><span>{row.reference} · {row.description} · {row.account??"Awaiting accounting review"}</span><strong>{money(row.amount)}</strong></div>)}
             </section>}
+            {data.fx&&<section><h4>Foreign currency settlement</h4><p>{data.fx.reference} · {data.fx.currency} {data.fx.foreignMinor} minor units · Carrying value {money(data.fx.carrying)} · Fee {money(data.fx.fee)} · Journal #{data.fx.journal}</p></section>}
             {data.payouts.map((p) => (
               <section key={p.payout}>
                 <h4>

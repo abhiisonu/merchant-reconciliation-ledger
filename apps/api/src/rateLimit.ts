@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
 import type { FastifyInstance } from "fastify";
 
 interface Bucket {
@@ -18,7 +20,11 @@ export interface RateLimitDecision {
 }
 
 export interface RateLimitStore {
-  consume(key: string, rule: RateLimitRule, nowMs: number): Promise<RateLimitDecision>;
+  consume(
+    key: string,
+    rule: RateLimitRule,
+    nowMs: number,
+  ): Promise<RateLimitDecision>;
 }
 
 /**
@@ -38,7 +44,11 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
     }
   }
 
-  async consume(key: string, rule: RateLimitRule, nowMs: number): Promise<RateLimitDecision> {
+  async consume(
+    key: string,
+    rule: RateLimitRule,
+    nowMs: number,
+  ): Promise<RateLimitDecision> {
     const existing = this.buckets.get(key);
     if (!existing) this.evictIfNeeded();
     let tokens = rule.capacity;
@@ -46,7 +56,10 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
 
     if (existing) {
       const elapsedSec = Math.max(0, (nowMs - existing.lastRefillMs) / 1000);
-      tokens = Math.min(rule.capacity, existing.tokens + elapsedSec * rule.refillPerSec);
+      tokens = Math.min(
+        rule.capacity,
+        existing.tokens + elapsedSec * rule.refillPerSec,
+      );
     }
 
     if (tokens < 1) {
@@ -55,7 +68,10 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
         this.buckets.delete(key);
         this.buckets.set(key, { tokens, lastRefillMs });
       }
-      const retryAfterSec = Math.max(1, Math.ceil((1 - tokens) / rule.refillPerSec));
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((1 - tokens) / rule.refillPerSec),
+      );
       return { allowed: false, remaining: 0, retryAfterSec };
     }
 
@@ -63,6 +79,29 @@ export class InMemoryLruRateLimitStore implements RateLimitStore {
     if (existing) this.buckets.delete(key);
     this.buckets.set(key, { tokens, lastRefillMs });
     return { allowed: true, remaining: Math.floor(tokens), retryAfterSec: 0 };
+  }
+}
+
+export class PostgresRateLimitStore implements RateLimitStore {
+  constructor(private readonly pool: Pick<Pool, "query">) {}
+  async consume(key: string, rule: RateLimitRule): Promise<RateLimitDecision> {
+    const digest = createHash("sha256").update(key).digest("hex");
+    const result = (
+      await this.pool.query<{
+        allowed: boolean;
+        remaining: number;
+        retry_after: number;
+      }>(
+        "SELECT allowed,remaining,retry_after FROM consume_shared_rate($1,$2,$3)",
+        [digest, rule.capacity, rule.refillPerSec],
+      )
+    ).rows[0];
+    if (!result) throw new Error("Shared rate limiter unavailable");
+    return {
+      allowed: result.allowed,
+      remaining: result.remaining,
+      retryAfterSec: result.retry_after,
+    };
   }
 }
 
@@ -77,18 +116,27 @@ export function registerRateLimiter(
 ) {
   app.addHook("onRequest", async (req, reply) => {
     const path = (req.routeOptions.url ?? req.url).split("?")[0] ?? "";
-    const rule = rules.find((r) => path === r.prefix || path.startsWith(`${r.prefix}/`));
+    const rule = rules.find(
+      (r) => path === r.prefix || path.startsWith(`${r.prefix}/`),
+    );
     if (!rule) return;
 
     const now = Date.now();
     const key = `${rule.prefix}:${req.ip}`;
-    const decision = await store.consume(key, rule, now);
+    let decision: RateLimitDecision;
+    try {
+      decision = await store.consume(key, rule, now);
+    } catch {
+      return reply.code(503).send({ message: "Rate limiter unavailable" });
+    }
 
     if (!decision.allowed) {
       reply.header("retry-after", String(decision.retryAfterSec));
       reply.header("x-ratelimit-limit", String(rule.capacity));
       reply.header("x-ratelimit-remaining", "0");
-      return reply.code(429).send({ message: "Rate limit exceeded; retry shortly" });
+      return reply
+        .code(429)
+        .send({ message: "Rate limit exceeded; retry shortly" });
     }
 
     reply.header("x-ratelimit-limit", String(rule.capacity));

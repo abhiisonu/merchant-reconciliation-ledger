@@ -78,7 +78,7 @@ export async function createAccount(
   client: PoolClient,
   input: CreateAccountRequest,
 ): Promise<AccountDto> {
-  if(input.name==="Gateway adjustment suspense"||input.code==="RX_GATEWAY_SUSPENSE")throw new ValidationError("Account reserved for gateway adjustment review");
+  if(["Gateway adjustment suspense","Disputed funds","FX receivables","Realized FX gain","Realized FX loss"].includes(input.name)||["RX_GATEWAY_SUSPENSE","RX_DISPUTED_FUNDS","RX_FX_RECEIVABLE","RX_FX_GAIN","RX_FX_LOSS"].includes(input.code))throw new ValidationError("Account reserved for gateway adjustment review");
   await ensureAccounts(client);
   try {
     const res = await client.query<{
@@ -445,7 +445,7 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
                AND (m.rule_id <> 'MANUAL-NET' OR NOT s.original_fees))
            OR (s.payouts > 1 AND j.source <> s.batch_source)))
            OR (o.id IS NOT NULL AND (j.source<>'offset-settlement/'||o.utr OR o.bank_external_id<>s.bank_id OR o.booked_on<>s.booked_on OR NOT s.original_fees OR s.reversed
-             OR o.debit<>(SELECT coalesce(sum(amount_paise+fee_paise),0) FROM payment_returns WHERE offset_batch_id=o.id)))
+             OR o.debit<>((SELECT coalesce(sum(amount_paise+fee_paise),0) FROM payment_returns WHERE offset_batch_id=o.id)+(SELECT coalesce(sum(principal+fee),0) FROM dispute_holds WHERE batch_id=o.id))))
            OR s.booked_on <> j.booked_on OR (s.payouts > 1 AND NOT s.original_fees)
            OR j.legs <> jsonb_strip_nulls(jsonb_build_object(
                 'Bank', s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0)-coalesce(o.recovery_credit,0)-coalesce(o.adjustment_net,0), 'Processing fees', nullif(s.fee, 0))))
@@ -488,11 +488,12 @@ export async function verifyIntegrity(
       SELECT payment_id, CASE WHEN kind='reversal' THEN -amount_paise ELSE amount_paise END AS amount FROM payment_returns
       UNION ALL
       SELECT r.payment_id,-g.principal FROM gateway_recovery_items g JOIN payment_returns r ON r.id=g.return_id
+      UNION ALL SELECT h.payment_id,CASE WHEN e.kind='loss' THEN e.principal ELSE -e.principal END FROM dispute_hold_events e JOIN dispute_holds h ON h.dispute_id=e.dispute_id WHERE e.kind IN ('loss','recovery')
     ), totals AS (
       SELECT payment_id,sum(amount) AS returned FROM changes GROUP BY payment_id
     )
     SELECT count(*)::text AS mismatches FROM payments p LEFT JOIN totals t ON t.payment_id=p.id
-    WHERE p.returned_paise<>coalesce(t.returned,0) OR p.allocated_paise+p.returned_paise>p.amount_paise`);
+    WHERE p.returned_paise<>coalesce(t.returned,0) OR p.allocated_paise+p.returned_paise+p.held_paise>p.amount_paise`);
   checks.push({name:"payment_return_totals",passed:returns.rows[0]!.mismatches==="0",
     detail:`${returns.rows[0]!.mismatches} payments disagree with their refund and chargeback histories`});
 
@@ -500,9 +501,9 @@ export async function verifyIntegrity(
     WITH settlements_total AS (
       SELECT journal_id,sum(gross_paise) gross,sum(fee_paise) fee FROM settlements GROUP BY journal_id
     ), deductions AS (
-      SELECT offset_batch_id,sum(amount_paise+fee_paise) debit FROM payment_returns WHERE offset_batch_id IS NOT NULL GROUP BY offset_batch_id
+      SELECT batch_id,sum(amount) debit FROM (SELECT offset_batch_id AS batch_id,amount_paise::numeric+fee_paise AS amount FROM payment_returns WHERE offset_batch_id IS NOT NULL UNION ALL SELECT batch_id,principal::numeric+fee FROM dispute_holds) x GROUP BY batch_id
     ), recoveries AS (
-      SELECT batch_id,sum(principal+fee) credit FROM gateway_recovery_items GROUP BY batch_id
+      SELECT batch_id,sum(amount) credit FROM (SELECT batch_id,principal::numeric+fee AS amount FROM gateway_recovery_items UNION ALL SELECT batch_id,principal::numeric+fee FROM dispute_hold_events WHERE batch_id IS NOT NULL) x GROUP BY batch_id
     ), adjustments AS (
       SELECT batch_id,sum(amount) net,count(*) count FROM gateway_adjustment_items GROUP BY batch_id
     ), journal_legs AS (
@@ -511,7 +512,7 @@ export async function verifyIntegrity(
     SELECT (
       SELECT count(*) FROM gateway_offset_batches b
       LEFT JOIN settlements_total s ON s.journal_id=b.journal_id
-      LEFT JOIN deductions d ON d.offset_batch_id=b.id LEFT JOIN recoveries g ON g.batch_id=b.id LEFT JOIN adjustments a ON a.batch_id=b.id
+      LEFT JOIN deductions d ON d.batch_id=b.id LEFT JOIN recoveries g ON g.batch_id=b.id LEFT JOIN adjustments a ON a.batch_id=b.id
       LEFT JOIN journals j ON j.id=b.journal_id LEFT JOIN journal_legs l ON l.journal_id=b.journal_id
       LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=b.bank_external_id
       WHERE b.debit<>coalesce(d.debit,0) OR b.recovery_credit<>coalesce(g.credit,0) OR b.adjustment_net<>coalesce(a.net,0) OR b.adjustment_count<>coalesce(a.count,0)
@@ -543,6 +544,25 @@ export async function verifyIntegrity(
       AND NOT EXISTS(SELECT FROM gateway_adjustment_reviews r WHERE r.journal_id=p.journal_id)
     ) AS mismatches`);
   checks.push({name:"gateway_offset_integrity",passed:offsetChecks.rows[0]!.mismatches==="0",detail:`${offsetChecks.rows[0]!.mismatches} inconsistent gateway offset or recovery records`});
+  const holds=await client.query<{mismatches:string}>(`WITH journal_legs AS (SELECT journal_id,jsonb_object_agg(account,amount) legs FROM postings GROUP BY journal_id), totals AS (
+    SELECT h.payment_id,h.principal-coalesce((SELECT sum(principal) FROM dispute_hold_events WHERE dispute_id=h.dispute_id AND kind IN ('release','loss')),0) held FROM dispute_holds h
+  ), sums AS (SELECT payment_id,sum(held) held FROM totals GROUP BY payment_id)
+  SELECT ((
+    SELECT count(*) FROM payments p LEFT JOIN sums s ON s.payment_id=p.id WHERE p.held_paise<>coalesce(s.held,0) OR p.held_paise+p.returned_paise+p.allocated_paise>p.amount_paise
+  )+(SELECT count(*) FROM dispute_holds h LEFT JOIN journal_legs j ON j.journal_id=h.journal_id
+    WHERE j.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Disputed funds',h.principal,'Gateway clearing',-h.principal::numeric-h.fee,'Processing fees',nullif(h.fee,0))))
+  +(SELECT count(*) FROM dispute_hold_events e LEFT JOIN journal_legs j ON j.journal_id=e.journal_id
+    WHERE j.legs IS DISTINCT FROM CASE e.kind WHEN 'loss' THEN jsonb_build_object('Unapplied receipts',e.principal,'Disputed funds',-e.principal)
+    WHEN 'release' THEN jsonb_strip_nulls(jsonb_build_object('Gateway clearing',e.principal::numeric+e.fee,'Disputed funds',nullif(-e.principal,0),'Processing fees',nullif(-e.fee,0)))
+    ELSE jsonb_strip_nulls(jsonb_build_object('Gateway clearing',e.principal::numeric+e.fee,'Unapplied receipts',nullif(-e.principal,0),'Processing fees',nullif(-e.fee,0))) END))::text AS mismatches`);
+  checks.push({name:"dispute_hold_totals",passed:holds.rows[0]!.mismatches==="0",detail:`${holds.rows[0]!.mismatches} payments with inconsistent dispute reserves`});
+  const fx=await client.query<{mismatches:string}>(`WITH journal_legs AS (SELECT journal_id,jsonb_object_agg(account,amount) legs FROM postings GROUP BY journal_id) SELECT (
+    SELECT count(*) FROM fx_invoices i LEFT JOIN (SELECT invoice_id,sum(foreign_minor) minor,sum(carrying_paise) carrying FROM fx_settlements GROUP BY invoice_id) s ON s.invoice_id=i.id
+    WHERE coalesce(s.minor,0)>i.foreign_minor OR coalesce(s.carrying,0)<>floor(coalesce(s.minor,0)*i.functional_paise::numeric/i.foreign_minor)
+  )+(SELECT count(*) FROM fx_settlements f LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=f.bank_id WHERE e.id IS NULL OR e.amount<>f.bank_paise OR e.business_date<>f.booked_on)
+  +(SELECT count(*) FROM fx_invoices i LEFT JOIN journal_legs j ON j.journal_id=i.journal_id WHERE j.legs IS DISTINCT FROM jsonb_build_object('FX receivables',i.functional_paise,'Revenue',-i.functional_paise))
+  +(SELECT count(*) FROM fx_settlements f LEFT JOIN journal_legs j ON j.journal_id=f.journal_id WHERE j.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Bank',f.bank_paise,'Processing fees',nullif(f.fee_paise,0),'FX receivables',nullif(-f.carrying_paise,0),'Realized FX gain',CASE WHEN f.bank_paise::numeric+f.fee_paise>f.carrying_paise THEN f.carrying_paise::numeric-f.bank_paise-f.fee_paise END,'Realized FX loss',CASE WHEN f.bank_paise::numeric+f.fee_paise<f.carrying_paise THEN f.carrying_paise::numeric-f.bank_paise-f.fee_paise END))) AS mismatches`);
+  checks.push({name:"fx_ledger_integrity",passed:fx.rows[0]!.mismatches==="0",detail:`${fx.rows[0]!.mismatches} foreign invoice or settlement discrepancies`});
   const unbalanced = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM (
        SELECT journal_id FROM postings GROUP BY journal_id HAVING sum(amount) <> 0 OR count(*) < 2

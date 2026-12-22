@@ -246,6 +246,41 @@ async function applyRefund(
   );
   return readRefund(client, id);
 }
+export async function syncCollectedPayments(
+  pool: Pool,
+  ctx: { tenant: string; actor: string },
+  api: RazorpayApi,
+) {
+  const links = await withTransaction(
+    pool,
+    ctx,
+    { write: false },
+    async (client) =>
+      (
+        await client.query<Link>(
+          `SELECT ${linkFields} FROM razorpay_links WHERE status IN ('pending','created','paid') ORDER BY last_sync_at NULLS FIRST,created_at LIMIT 10`,
+        )
+      ).rows,
+  );
+  for (const local of links) {
+    const remote = local.provider_id
+      ? await api.getLink(local.provider_id)
+      : await api.findLink(local.id);
+    const payment = remote ? await verifiedPayment(api, remote) : undefined;
+    const refunds = payment ? await api.listRefunds(payment.id) : [];
+    await withTransaction(pool, ctx, { write: true }, async (client) => {
+      if (remote) {
+        const saved = await applyLink(client, local, remote, payment);
+        for (const refund of refunds) await applyRefund(client, saved, refund);
+      }
+      await client.query(
+        "UPDATE razorpay_links SET last_sync_at=now() WHERE id=$1",
+        [local.id],
+      );
+    });
+  }
+  return links.length;
+}
 type Context = { tenant: string; actor: string };
 export function registerRazorpayRoutes(
   app: FastifyInstance,

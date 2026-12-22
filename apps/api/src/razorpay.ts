@@ -46,6 +46,7 @@ const disputeSchema = z.object({
   phase: z.string().min(1).max(64),
   respond_by: nonnegative.nullable().optional(),
   amount_deducted: nonnegative.optional(),
+  deduct_at_onset:z.boolean().optional(),
   reason_code: z.string().max(128),
   reason_description: z.string().max(2000).optional(),
   is_balance_sufficient: z.boolean().optional(),

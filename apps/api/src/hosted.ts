@@ -32,7 +32,7 @@ function serviceUrl(login:string,password:string) {
   url.username=login;url.password=password;
   return url.href;
 }
-const common={...baseEnv, PUBLIC_DEMO_MODE:"true", DEMO_MODE:"false",COOKIE_SECURE:"true"};
+const common={...baseEnv, RATE_LIMIT_STORE:"postgres",PUBLIC_DEMO_MODE:"true", DEMO_MODE:"false",COOKIE_SECURE:"true"};
 const worker=child("apps/worker/dist/worker.js",{...common,DATABASE_URL:serviceUrl("merchant_worker_login",workerPassword),
   WORKER_CONCURRENCY:"1",WORKER_POLL_MS:"5000"});
 const api=child("apps/api/dist/server.js",{...common,DATABASE_URL:serviceUrl("merchant_api_login",apiPassword),HOST:"0.0.0.0"});
