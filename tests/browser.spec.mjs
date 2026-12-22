@@ -361,7 +361,7 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByLabel("Independent bank credit")).toHaveCount(0);
   await modal.getByRole("button",{name:"Sync disputes"}).click();
   await modal.getByRole("button",{name:"Respond to dispute"}).click();
-  await modal.getByLabel("Explanation").fill("Proof of delivery");
+  await modal.getByRole("textbox",{name:"Explanation",exact:true}).fill("Proof of delivery");
   await modal.locator('input[type="file"]').setInputFiles({name:"proof.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4")});
   await modal.getByRole("button",{name:"Upload evidence"}).click();
   await expect(modal.getByText("1 evidence document(s) uploaded")).toBeVisible();
