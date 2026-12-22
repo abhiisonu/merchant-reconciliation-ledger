@@ -10,3 +10,4 @@ export * from "./credits.js";
 export * from "./paymentReturns.js";
 export * from "./webhooks.js";
 export * from "./gatewaySettlement.js";
+export * from "./gatewayAdjustments.js";

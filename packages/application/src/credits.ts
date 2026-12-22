@@ -15,8 +15,8 @@ const credits = `WITH linked AS (
 ), credits AS (
  SELECT e.external_id AS id, e.reference, e.business_date::text AS date, e.amount::text AS amount,
  e.row_number AS "rowNumber", e.file_hash AS digest,
- (coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0))::text AS booked,
- CASE WHEN l.active=0 THEN 'reversed' WHEN coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)=e.amount THEN 'settled'
+ (coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0))::text AS booked,
+ CASE WHEN l.active=0 THEN 'reversed' WHEN coalesce(l.net,0)-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0)=e.amount THEN 'settled'
  WHEN l.active>0 OR o.id IS NOT NULL THEN 'difference' ELSE 'unmatched' END AS status
  FROM evidence e LEFT JOIN linked l ON l.bank_external_id=e.external_id LEFT JOIN gateway_offset_batches o ON o.bank_external_id=e.external_id WHERE e.kind='bank'
  AND NOT EXISTS (SELECT 1 FROM rolled_back_evidence rb WHERE rb.kind=e.kind AND rb.external_id=e.external_id)
@@ -114,13 +114,14 @@ export async function traceCredit(c: PoolClient, id: string) {
     WHERE o.bank_external_id=$1 ORDER BY r.reference`,[id])).rows;
   const recoveries=(await c.query(`SELECT g.provider_id AS reference,'recovery' AS kind,g.principal::text AS amount,g.fee::text,g.journal_id::text AS journal
     FROM gateway_recovery_items g JOIN gateway_offset_batches o ON o.id=g.batch_id WHERE o.bank_external_id=$1 ORDER BY g.provider_id`,[id])).rows;
+  const adjustments=(await c.query(`SELECT a.provider_id AS reference,a.amount::text,a.description,a.journal_id::text AS journal,r.account,r.journal_id::text AS "reviewJournal" FROM gateway_adjustment_items a JOIN gateway_offset_batches o ON o.id=a.batch_id LEFT JOIN gateway_adjustment_reviews r ON r.provider_id=a.provider_id WHERE o.bank_external_id=$1 ORDER BY a.provider_id`,[id])).rows;
   const offsetBatch=(await c.query("SELECT journal_id::text AS journal FROM gateway_offset_batches WHERE bank_external_id=$1",[id])).rows[0];
   const entries = (
     await c.query(
       `SELECT j.id::text AS journal,j.source,j.booked_on::text AS date,p.account,p.amount::text AS amount
  FROM journals j JOIN postings p ON p.journal_id=j.id
  WHERE j.source=ANY($1::text[]) OR j.id::text=ANY($2::text[]) ORDER BY j.id,p.account`,
-      [payouts.flatMap((p) => [p.source, "reverse/" + p.source]),[...offsets,...recoveries,...(offsetBatch?[offsetBatch]:[])].map(r=>r.journal)],
+      [payouts.flatMap((p) => [p.source, "reverse/" + p.source]),[...offsets,...recoveries,...adjustments,...(offsetBatch?[offsetBatch]:[])].map(r=>r.journal).concat(adjustments.flatMap(row=>row.reviewJournal?[row.reviewJournal]:[]))],
     )
   ).rows;
   const issues = (
@@ -142,6 +143,7 @@ export async function traceCredit(c: PoolClient, id: string) {
     payouts,
     offsets,
     recoveries,
+    adjustments,
     entries,
     issues,
     proposals,

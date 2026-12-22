@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { createPgPool, withTransaction } from "@rupeetrace/database";
 import {
   importCsv,
+  postJournal,
   listProposals,
   reviewProposal,
   runReconciliation,
@@ -156,7 +157,10 @@ const fakeFetch: typeof fetch = async (input, init) => {
       amount: 5700,
       utr: "BANK123456",
     });
-  if (path.startsWith("/v1/settlements/setl_Recovery"))
+  if (
+    path.startsWith("/v1/settlements/setl_Recovery") ||
+    path.startsWith("/v1/settlements/setl_Review")
+  )
     return json(recoveryTransfers.get(path.split("/").at(-1)!));
 
   if (path === "/v1/payments/pay_old/refunds/rfnd_old")
@@ -260,15 +264,21 @@ afterAll(async () => {
   await app.close();
   await pool.end();
 });
+let requestAddress = "127.0.0.1";
 const post = (path: string, payload: object) =>
   app.inject({
     method: "POST",
     url: "/api/v1/razorpay/" + path,
+    remoteAddress: requestAddress,
     payload,
     headers: { cookie, "x-rupeetrace-client": "local" },
   });
 const get = (path: string) =>
-  app.inject({ url: "/api/v1/razorpay/" + path, headers: { cookie } });
+  app.inject({
+    url: "/api/v1/razorpay/" + path,
+    remoteAddress: requestAddress,
+    headers: { cookie },
+  });
 it("synchronizes independent bank evidence, resolves disputes and atomically posts mixed payout offsets", async () => {
   expect((await get("finance/status")).json()).toMatchObject({
     bankEnabled: true,
@@ -549,5 +559,215 @@ it("posts a won-dispute principal and a standalone fee reversal from independent
     ).toBe(false);
     const report = await verifyIntegrity(client);
     expect(report.checks.filter((check) => !check.passed)).toEqual([]);
+  });
+});
+
+it("reconciles unclassified credit and debit adjustments to suspense, then classifies them with controlled immutable reviews", async () => {
+  requestAddress = "127.0.0.3";
+  const settledAt = Date.parse("2026-05-31T12:00:00+05:30") / 1000;
+  const base = {
+    currency: "INR",
+    settled: true,
+    on_hold: false,
+    settled_at: settledAt,
+    tax: 0,
+    fee: 0,
+    type: "adjustment",
+    settlement_id: "setl_Review1",
+    payment_id: null,
+    dispute_id: null,
+  };
+  recoveryReports.push(
+    {
+      ...base,
+      entity_id: "adj_ReviewedCredit",
+      settlement_utr: "ADJUST0001",
+      credit: 1000,
+      debit: 0,
+      amount: 1000,
+      description: "Provider credit",
+    },
+    {
+      ...base,
+      entity_id: "adj_ReviewedDebit",
+      settlement_utr: null,
+      credit: 0,
+      debit: 250,
+      amount: 250,
+      description: "Provider debit",
+    },
+  );
+  recoveryTransfers.set("setl_Review1", {
+    id: "setl_Review1",
+    status: "processed",
+    amount: 750,
+    utr: "ADJUST0001",
+  });
+  await withTransaction(pool, ctx, { write: true }, (client) =>
+    importCsv(client, {
+      filename: "adjustment-bank.csv",
+      autoReconcile: false,
+      csv: [
+        "kind,id,reference,date,amount_paise,fee_paise",
+        "bank,adj_bank,ADJUST0001,2026-05-31,750,0",
+      ].join("\n"),
+    }),
+  );
+  const input = { date: "2026-05-31", utr: "ADJUST0001", bankId: "adj_bank" };
+  const preview = await post("offsets/preview", input);
+  expect(preview.statusCode, preview.body).toBe(200);
+  expect(preview.json().group.adjustments).toHaveLength(2);
+  expect((await post("offsets/post", input)).statusCode).toBe(409);
+  const posted = await post("offsets/post", {
+    ...input,
+    confirmAdjustments: true,
+  });
+  expect(posted.statusCode, posted.body).toBe(200);
+  expect(
+    (await post("offsets/post", { ...input, confirmAdjustments: true })).json()
+      .journalId,
+  ).toBe(posted.json().journalId);
+  const list = await get("adjustments");
+  expect(list.statusCode, list.body).toBe(200);
+  expect(list.json().items).toHaveLength(2);
+  expect(
+    list
+      .json()
+      .items.every(
+        (item: { reviewJournalId: string | null }) =>
+          item.reviewJournalId === null,
+      ),
+  ).toBe(true);
+  expect(
+    list
+      .json()
+      .accounts.some((account: { name: string }) => account.name === "Bank"),
+  ).toBe(false);
+  await withTransaction(pool, ctx, { write: false }, async (client) => {
+    expect(
+      (
+        await client.query(
+          "SELECT net_balance_paise::text AS balance FROM account_balances WHERE account='Gateway adjustment suspense'",
+        )
+      ).rows[0]?.balance,
+    ).toBe("-750");
+    const credit = await traceCredit(client, "adj_bank");
+    expect(credit.credit.status).toBe("settled");
+    expect(credit.adjustments).toHaveLength(2);
+    expect(
+      (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
+    ).toEqual([]);
+  });
+  await provision(
+    pool,
+    tenant + "-analyst",
+    "synthetic-analyst-password",
+    tenant,
+    "analyst",
+  );
+  const session = await app.inject({
+    method: "POST",
+    url: "/api/v1/login",
+    headers: { "x-rupeetrace-client": "local" },
+    payload: {
+      login: tenant + "-analyst",
+      password: "synthetic-analyst-password",
+    },
+  });
+  const analystCookie = String(session.headers["set-cookie"]).split(";")[0]!;
+  const review = {
+    account: "Revenue",
+    date: "2026-05-31",
+    reason: "Verified provider merchant rebate statement",
+  };
+  expect(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/razorpay/adjustments/adj_ReviewedCredit/review",
+        payload: review,
+        headers: { cookie: analystCookie, "x-rupeetrace-client": "local" },
+      })
+    ).statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await post("adjustments/adj_ReviewedCredit/review", {
+        ...review,
+        account: "Bank",
+      })
+    ).statusCode,
+  ).toBe(409);
+  expect(
+    (
+      await post("adjustments/adj_ReviewedCredit/review", {
+        ...review,
+        date: "2026-05-30",
+      })
+    ).statusCode,
+  ).toBe(409);
+  const concurrent = await Promise.all([
+    post("adjustments/adj_ReviewedCredit/review", review),
+    post("adjustments/adj_ReviewedCredit/review", review),
+  ]);
+  expect(concurrent.map((response) => response.statusCode)).toEqual([200, 200]);
+  expect(concurrent[0]!.json().journalId).toBe(concurrent[1]!.json().journalId);
+  expect(
+    (
+      await post("adjustments/adj_ReviewedCredit/review", {
+        ...review,
+        reason: "Changed classification",
+      })
+    ).statusCode,
+  ).toBe(409);
+  const debit = await post("adjustments/adj_ReviewedDebit/review", {
+    account: "Processing fees",
+    date: "2026-05-31",
+    reason: "Verified provider fee debit",
+  });
+  expect(debit.statusCode, debit.body).toBe(200);
+  // Even a direct journal using the reserved event type cannot bypass the deferred control.
+  await expect(
+    withTransaction(pool, ctx, { write: true }, (client) =>
+      postJournal(client, {
+        source: "unauthorized-suspense",
+        bookedOn: "2026-05-31",
+        eventType: "gateway_adjustment",
+        legs: [
+          { account: "Gateway adjustment suspense", amountPaise: "100" },
+          { account: "Bank", amountPaise: "-100" },
+        ],
+      }),
+    ),
+  ).rejects.toThrow("Gateway suspense requires");
+  await withTransaction(pool, ctx, { write: true }, async (client) => {
+    const balances = (
+      await client.query(
+        "SELECT account,net_balance_paise::text AS balance FROM account_balances WHERE account IN ('Bank','Gateway clearing','Processing fees','Unapplied receipts','Revenue','Gateway adjustment suspense') ORDER BY account",
+      )
+    ).rows;
+    expect(balances).toEqual([
+      { account: "Bank", balance: "7550" },
+      { account: "Gateway adjustment suspense", balance: "0" },
+      { account: "Gateway clearing", balance: "5000" },
+      { account: "Processing fees", balance: "450" },
+      { account: "Revenue", balance: "-1000" },
+      { account: "Unapplied receipts", balance: "-12000" },
+    ]);
+    const detail = await traceCredit(client, "adj_bank");
+    expect(
+      detail.adjustments.every(
+        (row: { account: string | null }) => row.account !== null,
+      ),
+    ).toBe(true);
+    await runReconciliation(client);
+    expect(
+      (await listProposals(client, "pending")).some((row) =>
+        row.evidence.includes("bank/adj_bank"),
+      ),
+    ).toBe(false);
+    expect(
+      (await verifyIntegrity(client)).checks.filter((check) => !check.passed),
+    ).toEqual([]);
   });
 });

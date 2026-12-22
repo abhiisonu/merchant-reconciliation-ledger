@@ -293,7 +293,7 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await expect(modal.getByText(/collection is disabled/)).toBeVisible();
   await modal.getByRole("button",{name:"Close",exact:true}).click();
   // Exercise the UI against the API contract without buying or refunding a real payment.
-  let links=[],refunds=[],bankRows=[],disputeRows=[];
+  let links=[],refunds=[],bankRows=[],disputeRows=[],adjustmentRows=[];
   await page.route("**/api/v1/razorpay/**",async route=>{
     const path=new URL(route.request().url()).pathname;
     const method=route.request().method();
@@ -305,10 +305,24 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
     }
     if(path.endsWith("/offsets/preview")){
       const input=route.request().postDataJSON();
+      if(input.settlementId==="setl_Adjustment")return route.fulfill({json:{group:{utr:"ADJUST0001",date:"2026-12-22",payments:[],returns:[],recoveries:[],adjustments:[{id:"adj_Unclassified",amount:500,description:"Provider rebate"}]},banks:[{id:"txn_Adjustment",amount:"500",date:"2026-12-22"}]}});
       if(input.settlementId)return route.fulfill({json:{group:{utr:"RECOVERY001",date:"2026-12-22",payments:[],returns:[],recoveries:[{id:"adj_Test",disputeId:"disp_Test",credit:1000}]},banks:[{id:"txn_Recovery",amount:"1000",date:"2026-12-22"}]}});
       return route.fulfill({json:{group:{utr:"BANK123456",date:"2026-12-22",payments:[{id:"pay_Test",gross:10000,fee:200}],returns:[{id:"rfnd_Test",paymentId:"pay_Test",kind:"refund",principal:2000,fee:0}]},banks:[{id:"txn_Test",amount:"7800",date:"2026-12-22"}]}});
     }
-    if(path.endsWith("/offsets/post"))return route.fulfill({json:{id:"batch-test",journalId:"1"}});
+    if(path.endsWith("/offsets/post")){
+      const input=route.request().postDataJSON();
+      if(input.settlementId==="setl_Adjustment"){
+        expect(input.confirmAdjustments).toBe(true);
+        adjustmentRows=[{id:"adj_Unclassified",amount:"500",description:"Provider rebate",paymentReference:null,date:"2026-12-22",journalId:"700",utr:"ADJUST0001",account:null,reason:null,actor:null,reviewedOn:null,reviewJournalId:null}];
+      }
+      return route.fulfill({json:{id:"batch-test",journalId:"1"}});
+    }
+    if(path.endsWith("/adjustments")&&method==="GET")return route.fulfill({json:{items:adjustmentRows,accounts:[{name:"Revenue",code:"4100",type:"revenue"}]}});
+    if(path.endsWith("/adjustments/adj_Unclassified/review")){
+      const input=route.request().postDataJSON();
+      adjustmentRows[0]={...adjustmentRows[0],account:input.account,reason:input.reason,reviewedOn:input.date,reviewJournalId:"701"};
+      return route.fulfill({json:{journalId:"701"}});
+    }
     if(path.endsWith("/disputes")&&method==="GET")return route.fulfill({json:disputeRows});
     if(path.endsWith("/disputes/sync")){
       disputeRows=[{id:"disp_Test",payment_id:"pay_Test",amount:"1000",status:"open",phase:"chargeback",respond_by:String(Math.floor(Date.now()/1000)+86400),deducted:"0",fee:"0",reason:"fraud",balance_sufficient:true}];
@@ -371,6 +385,20 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   page.once("dialog",dialog=>dialog.accept());
   await modal.getByRole("button",{name:"Post mixed settlement"}).click();
   await expect(modal.getByLabel("Independent bank credit")).toHaveCount(0);
+  await modal.getByLabel("Transfer UTR").fill("ADJUST0001");
+  await modal.getByLabel("Settlement ID (if UTR is missing from report)").fill("setl_Adjustment");
+  await modal.getByRole("button",{name:"Preview mixed settlement"}).click();
+  await modal.getByLabel("Independent bank credit").selectOption("txn_Adjustment");
+  await expect(modal.getByRole("button",{name:"Post mixed settlement"})).toBeDisabled();
+  await modal.getByRole("checkbox",{name:/Post the identified cash movement/}).check();
+  page.once("dialog",dialog=>dialog.accept());
+  await modal.getByRole("button",{name:"Post mixed settlement"}).click();
+  await modal.getByRole("button",{name:"Review adjustment"}).click();
+  await modal.getByRole("combobox",{name:/Target ledger account/}).selectOption("Revenue");
+  await modal.getByLabel("Classification reason",{exact:true}).fill("Verified provider rebate");
+  page.once("dialog",dialog=>dialog.accept());
+  await modal.getByRole("button",{name:"Post classification"}).click();
+  await expect(modal.getByText("Classified",{exact:true})).toBeVisible();
   await modal.getByRole("button",{name:"Sync disputes"}).click();
   await modal.getByRole("button",{name:"Respond to dispute"}).click();
   await modal.getByRole("textbox",{name:"Explanation",exact:true}).fill("Proof of delivery");

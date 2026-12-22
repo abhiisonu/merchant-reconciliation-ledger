@@ -35,3 +35,7 @@ Local verification with a disposable database passed 163 package tests, includin
 ## Gateway recovery
 
 Verification covers a later won-dispute principal credit, a separate reversed fee, an absent report UTR resolved through the settlement ID, exact provider transfer and bank evidence, unchanged replay after provider status changes, excess recovery rejection, restored payment availability, and zero financial integrity discrepancies. Live provider verification still requires merchant credentials.
+
+## Adjustment accounting review
+
+The local gateway test verifies both credit and debit adjustments in the same positive transfer, explicit suspense acknowledgement, exact independent bank reconciliation, administrator-only review, rejection of control accounts, duplicate and concurrent review behavior, the deferred suspense-posting guard, clearance of the suspense balance and ledger integrity. Live gateway and bank access use separately provisioned merchant credentials.

@@ -26,12 +26,33 @@ type Dispute = {
   reason: string;
   balance_sufficient: boolean | null;
 };
+type AdjustmentItem = {
+  id: string;
+  amount: string;
+  description: string;
+  paymentReference: string | null;
+  date: string;
+  journalId: string;
+  utr: string;
+  account: string | null;
+  reason: string | null;
+  actor: string | null;
+  reviewedOn: string | null;
+  reviewJournalId: string | null;
+};
+type AdjustmentReview = {
+  page?: number;
+  hasMore?: boolean;
+  items: AdjustmentItem[];
+  accounts: { name: string; code: string; type: string }[];
+};
 type Preview = {
   group: {
     utr: string;
     date: string;
     payments: { id: string; gross: number; fee: number }[];
     recoveries?: { id: string; disputeId: string; credit: number }[];
+    adjustments?: { id: string; amount: number; description: string }[];
     returns: {
       id: string;
       paymentId: string;
@@ -77,6 +98,18 @@ export function FinancialOperations({
     queryFn: () => apiFetch<Dispute[]>("razorpay/disputes"),
     enabled: status.data?.enabled === true,
   });
+  const [adjustmentPage, setAdjustmentPage] = useState(1);
+  const adjustments = useQuery({
+    queryKey: ["gateway-adjustments", adjustmentPage],
+    queryFn: () =>
+      apiFetch<AdjustmentReview>("razorpay/adjustments?page=" + adjustmentPage),
+    enabled: status.data?.enabled === true,
+  });
+  const [reviewTarget, setReviewTarget] = useState<AdjustmentItem | null>(null);
+  const [reviewAccount, setReviewAccount] = useState(""),
+    [reviewDate, setReviewDate] = useState(today),
+    [reviewReason, setReviewReason] = useState("");
+  const [acknowledgeAdjustments, setAcknowledgeAdjustments] = useState(false);
   const [from, setFrom] = useState(today),
     [to, setTo] = useState(today);
   const [settlementId, setSettlementId] = useState("");
@@ -97,6 +130,7 @@ export function FinancialOperations({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["bank-sync"] }),
         qc.invalidateQueries({ queryKey: ["disputes"] }),
+        qc.invalidateQueries({ queryKey: ["gateway-adjustments"] }),
         qc.invalidateQueries({ queryKey: ["dashboard"] }),
       ]);
     },
@@ -125,6 +159,10 @@ export function FinancialOperations({
       ) +
       (preview.group.recoveries ?? []).reduce(
         (n, row) => n + BigInt(row.credit),
+        0n,
+      ) +
+      (preview.group.adjustments ?? []).reduce(
+        (n, row) => n + BigInt(row.amount),
         0n,
       )
     : 0n;
@@ -256,6 +294,7 @@ export function FinancialOperations({
                     (data) => {
                       setPreview(data as Preview);
                       setBankId("");
+                      setAcknowledgeAdjustments(false);
                     },
                   )
                 }
@@ -269,7 +308,8 @@ export function FinancialOperations({
                   <strong>Net bank credit {formatInr(net.toString())}</strong> ·{" "}
                   {preview.group.payments.length} payment(s),{" "}
                   {preview.group.returns.length} deduction(s),{" "}
-                  {(preview.group.recoveries ?? []).length} recovery credit(s)
+                  {(preview.group.recoveries ?? []).length} recovery credit(s),{" "}
+                  {(preview.group.adjustments ?? []).length} adjustment(s)
                 </p>
                 {preview.group.returns.map((row) => (
                   <p key={row.id}>
@@ -282,6 +322,34 @@ export function FinancialOperations({
                     Recovery {row.disputeId} · {formatInr(String(row.credit))}
                   </p>
                 ))}
+                {(preview.group.adjustments ?? []).map((row) => (
+                  <p key={row.id}>
+                    <strong>
+                      {row.amount > 0 ? "Credit" : "Debit"}{" "}
+                      {formatInr(String(Math.abs(row.amount)))}
+                    </strong>{" "}
+                    · {row.description} · {row.id}
+                  </p>
+                ))}
+                {!!preview.group.adjustments?.length && (
+                  <label
+                    className="row-between"
+                    style={{ gap: 8, alignItems: "start" }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={acknowledgeAdjustments}
+                      onChange={(e) =>
+                        setAcknowledgeAdjustments(e.target.checked)
+                      }
+                    />
+                    <span>
+                      Post the identified cash movement and put the unclassified
+                      adjustments into Gateway adjustment suspense for
+                      accounting review.
+                    </span>
+                  </label>
+                )}
                 <label>
                   Independent bank credit
                   <select
@@ -308,7 +376,10 @@ export function FinancialOperations({
                     !bankId ||
                     net <= 0n ||
                     (!preview.group.returns.length &&
-                      !preview.group.recoveries?.length)
+                      !preview.group.recoveries?.length &&
+                      !preview.group.adjustments?.length) ||
+                    (!!preview.group.adjustments?.length &&
+                      !acknowledgeAdjustments)
                   }
                   onClick={() => {
                     if (
@@ -322,6 +393,7 @@ export function FinancialOperations({
                           date: day,
                           utr,
                           bankId,
+                          confirmAdjustments: acknowledgeAdjustments,
                           settlementId: settlementId || undefined,
                         },
                         () => setPreview(null),
@@ -333,6 +405,158 @@ export function FinancialOperations({
               </div>
             )}
           </>
+        )}
+      </section>
+      <section className="card">
+        <h3>Settlement adjustment review</h3>
+        <p>
+          Verified unclassified adjustments are held in Gateway adjustment
+          suspense until an administrator records their financial
+          classification. The original settlement and journals remain unchanged.
+        </p>
+        {adjustments.isError && <p>Unable to load adjustment reviews.</p>}
+        {adjustments.data?.items.length === 0 && (
+          <p>No gateway adjustments awaiting or recorded for review.</p>
+        )}
+        {adjustments.data?.items.map((row) => (
+          <div className="card" key={row.id} style={{ marginTop: 8 }}>
+            <div className="row-between">
+              <strong>
+                {row.id} · {row.utr}
+              </strong>
+              <span className="badge">
+                {row.reviewJournalId ? "Classified" : "Awaiting review"}
+              </span>
+            </div>
+            <p>
+              {row.description} · {row.date} ·{" "}
+              {BigInt(row.amount) > 0n ? "Credit" : "Debit"}{" "}
+              {formatInr(
+                (BigInt(row.amount) > 0n
+                  ? BigInt(row.amount)
+                  : -BigInt(row.amount)
+                ).toString(),
+              )}{" "}
+              · Journal #{row.journalId}
+            </p>
+            {row.reviewJournalId ? (
+              <p>
+                Classified to {row.account} · {row.reason} · {row.reviewedOn} ·
+                Journal #{row.reviewJournalId}
+              </p>
+            ) : (
+              manage && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setReviewTarget(row);
+                    setReviewAccount("");
+                    setReviewDate(row.date);
+                    setReviewReason("");
+                  }}
+                >
+                  Review adjustment
+                </button>
+              )
+            )}
+          </div>
+        ))}
+        {(adjustmentPage > 1 || adjustments.data?.hasMore) && (
+          <div className="row-between" style={{ marginTop: 8 }}>
+            <button
+              className="btn"
+              disabled={adjustmentPage === 1}
+              onClick={() => setAdjustmentPage((page) => page - 1)}
+            >
+              Previous adjustments
+            </button>
+            <span>Page {adjustmentPage}</span>
+            <button
+              className="btn"
+              disabled={!adjustments.data?.hasMore}
+              onClick={() => setAdjustmentPage((page) => page + 1)}
+            >
+              Next adjustments
+            </button>
+          </div>
+        )}
+        {reviewTarget && (
+          <form
+            className="card"
+            style={{ marginTop: 8 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (window.confirm("Post this accounting classification?"))
+                post(
+                  "razorpay/adjustments/" + reviewTarget.id + "/review",
+                  {
+                    account: reviewAccount,
+                    date: reviewDate,
+                    reason: reviewReason,
+                  },
+                  () => setReviewTarget(null),
+                );
+            }}
+          >
+            <h4>Classify {reviewTarget.id}</h4>
+            <label>
+              Target ledger account
+              <select
+                className="input"
+                required
+                value={reviewAccount}
+                onChange={(e) => setReviewAccount(e.target.value)}
+              >
+                <option value="">Select an eligible account</option>
+                {adjustments.data?.accounts.map((account) => (
+                  <option key={account.name} value={account.name}>
+                    {account.code} · {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Accounting date
+              <input
+                className="input"
+                type="date"
+                required
+                min={reviewTarget.date}
+                value={reviewDate}
+                onChange={(e) => setReviewDate(e.target.value)}
+              />
+            </label>
+            <label>
+              Classification reason
+              <textarea
+                className="input"
+                required
+                minLength={3}
+                maxLength={300}
+                value={reviewReason}
+                onChange={(e) => setReviewReason(e.target.value)}
+              />
+            </label>
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button
+                className="btn btn-primary"
+                disabled={
+                  mutation.isPending ||
+                  !reviewAccount ||
+                  reviewReason.trim().length < 3
+                }
+              >
+                Post classification
+              </button>
+              <button
+                className="btn"
+                type="button"
+                onClick={() => setReviewTarget(null)}
+              >
+                Cancel review
+              </button>
+            </div>
+          </form>
         )}
       </section>
       <section className="card">

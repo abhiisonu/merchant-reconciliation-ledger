@@ -5,6 +5,10 @@ import { lockReconciliation } from "./reconcile.js";
 import { postJournal } from "./ledger.js";
 import { recordOffsetReturn } from "./paymentReturns.js";
 import { processGatewayWebhook } from "./webhooks.js";
+import {
+  postGatewayAdjustment,
+  type GatewayAdjustment,
+} from "./gatewayAdjustments.js";
 
 export type BankMovement = {
   id: string;
@@ -105,11 +109,13 @@ export type OffsetGroup = {
   payments: OffsetPayment[];
   returns: OffsetReturn[];
   recoveries?: RecoveryCredit[];
+  adjustments?: GatewayAdjustment[];
 };
 export async function postOffsetSettlement(
   client: PoolClient,
   group: OffsetGroup,
   bankId: string,
+  allowUnclassified = false,
 ) {
   await lockReconciliation(client);
   const digest = createHash("sha256")
@@ -131,6 +137,13 @@ export async function postOffsetSettlement(
                 })),
             }
           : {}),
+        ...((group.adjustments?.length ?? 0) > 0
+          ? {
+              adjustments: [...group.adjustments!].sort((a, b) =>
+                a.id.localeCompare(b.id),
+              ),
+            }
+          : {}),
       }),
     )
     .digest("hex");
@@ -148,9 +161,16 @@ export async function postOffsetSettlement(
     return { id: prior.id, journalId: prior.journalId };
   }
   const recoveries = group.recoveries ?? [];
-  if (!group.returns.length && !recoveries.length)
+  const adjustments = group.adjustments ?? [];
+  if (adjustments.length && !allowUnclassified)
+    throw new ConflictError(
+      "Confirm posting unclassified adjustments to suspense first",
+    );
+  if (new Set(adjustments.map((row) => row.id)).size !== adjustments.length)
+    throw new ConflictError("Duplicate provider adjustment members");
+  if (!group.returns.length && !recoveries.length && !adjustments.length)
     throw new ValidationError(
-      "A mixed payout needs a verified deduction or recovery",
+      "A mixed payout needs a verified deduction, recovery or adjustment",
     );
   if (new Set(recoveries.map((row) => row.id)).size !== recoveries.length)
     throw new ConflictError("Duplicate recovery report members");
@@ -174,7 +194,11 @@ export async function postOffsetSettlement(
     (sum, row) => sum + BigInt(row.credit),
     0n,
   );
-  const net = gross - fees - debit + recoveryCredit;
+  const adjustmentNet = adjustments.reduce(
+    (sum, row) => sum + BigInt(row.amount),
+    0n,
+  );
+  const net = gross - fees - debit + recoveryCredit + adjustmentNet;
   const bank = (
     await client.query<{
       amount: string;
@@ -256,7 +280,7 @@ export async function postOffsetSettlement(
     { account: "Bank", amountPaise: net.toString() },
     {
       account: "Gateway clearing",
-      amountPaise: (debit - gross - recoveryCredit).toString(),
+      amountPaise: (debit - gross - recoveryCredit - adjustmentNet).toString(),
     },
   ];
   if (fees)
@@ -269,7 +293,7 @@ export async function postOffsetSettlement(
   });
   const batch = (
     await client.query<{ id: string }>(
-      `INSERT INTO gateway_offset_batches(utr,bank_external_id,booked_on,journal_id,debit,report_sha256,recovery_credit) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      `INSERT INTO gateway_offset_batches(utr,bank_external_id,booked_on,journal_id,debit,report_sha256,recovery_credit,adjustment_net,adjustment_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
       [
         group.utr,
         bankId,
@@ -278,6 +302,8 @@ export async function postOffsetSettlement(
         debit.toString(),
         digest,
         recoveryCredit.toString(),
+        adjustmentNet.toString(),
+        adjustments.length,
       ],
     )
   ).rows[0]!;
@@ -319,6 +345,8 @@ export async function postOffsetSettlement(
   }
   for (const row of recoveries)
     await postRecovery(client, row, batch.id, bank.business_date);
+  for (const row of adjustments)
+    await postGatewayAdjustment(client, row, batch.id, bank.business_date);
   await client.query(
     "UPDATE match_proposals SET status='stale',updated_at=now() WHERE status='pending'",
   );
@@ -332,6 +360,7 @@ export async function postOffsetSettlement(
         journalId,
         debit: debit.toString(),
         recoveryCredit: recoveryCredit.toString(),
+        adjustmentNet: adjustmentNet.toString(),
         net: net.toString(),
       }),
     ],
@@ -348,7 +377,7 @@ async function postRecovery(
   if (
     (
       await client.query(
-        "SELECT 1 FROM gateway_recovery_items WHERE provider_id=$1",
+        "SELECT 1 FROM gateway_recovery_items WHERE provider_id=$1 UNION ALL SELECT 1 FROM gateway_adjustment_items WHERE provider_id=$1",
         [row.id],
       )
     ).rowCount

@@ -78,6 +78,7 @@ export async function createAccount(
   client: PoolClient,
   input: CreateAccountRequest,
 ): Promise<AccountDto> {
+  if(input.name==="Gateway adjustment suspense"||input.code==="RX_GATEWAY_SUSPENSE")throw new ValidationError("Account reserved for gateway adjustment review");
   await ensureAccounts(client);
   try {
     const res = await client.query<{
@@ -123,6 +124,7 @@ export async function postJournal(
   input: PostJournalRequest,
 ): Promise<string> {
   if (!isValidIsoDate(input.bookedOn)) throw new ValidationError("Invalid journal booking date");
+  if(input.legs.some(leg=>leg.account==="Gateway adjustment suspense")&&!["gateway_adjustment","gateway_adjustment_review"].includes(input.eventType))throw new ValidationError("Gateway adjustment suspense requires the dedicated review workflow");
   try {
     validateBalancedJournal(
       input.legs.map((l) => ({
@@ -434,7 +436,7 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
         LEFT JOIN posted r ON r.source = 'reverse/' || j.source
         LEFT JOIN match_proposals m ON m.key = j.source AND m.status = 'approved'
         LEFT JOIN gateway_offset_batches o ON o.journal_id=s.journal_id
-        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)
+        WHERE j.id IS NULL OR NOT s.linked OR s.banks <> 1 OR s.credit <> s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0)
            OR s.statuses <> 1 OR s.reversed <> (r.id IS NOT NULL)
            OR (r.id IS NOT NULL AND r.inverse IS DISTINCT FROM j.legs)
            OR (o.id IS NULL AND (m.id IS NULL OR NOT (m.evidence ? ('bank/' || s.bank_id))
@@ -446,7 +448,7 @@ async function verifySubledger(client: PoolClient): Promise<IntegrityCheckDto[]>
              OR o.debit<>(SELECT coalesce(sum(amount_paise+fee_paise),0) FROM payment_returns WHERE offset_batch_id=o.id)))
            OR s.booked_on <> j.booked_on OR (s.payouts > 1 AND NOT s.original_fees)
            OR j.legs <> jsonb_strip_nulls(jsonb_build_object(
-                'Bank', s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0)-coalesce(o.recovery_credit,0), 'Processing fees', nullif(s.fee, 0))))
+                'Bank', s.net-coalesce(o.debit,0)+coalesce(o.recovery_credit,0)+coalesce(o.adjustment_net,0), 'Gateway clearing', -s.gross+coalesce(o.debit,0)-coalesce(o.recovery_credit,0)-coalesce(o.adjustment_net,0), 'Processing fees', nullif(s.fee, 0))))
        + (SELECT count(*) FROM posted j WHERE j.event_type IN ('settle', 'settle-batch')
           AND split_part(j.source, '/', 1) IN ('settle', 'settle-batch')
           AND NOT EXISTS (SELECT 1 FROM settlement_journals s WHERE s.journal_id = j.id))
@@ -501,21 +503,23 @@ export async function verifyIntegrity(
       SELECT offset_batch_id,sum(amount_paise+fee_paise) debit FROM payment_returns WHERE offset_batch_id IS NOT NULL GROUP BY offset_batch_id
     ), recoveries AS (
       SELECT batch_id,sum(principal+fee) credit FROM gateway_recovery_items GROUP BY batch_id
+    ), adjustments AS (
+      SELECT batch_id,sum(amount) net,count(*) count FROM gateway_adjustment_items GROUP BY batch_id
     ), journal_legs AS (
       SELECT journal_id,jsonb_object_agg(account,amount) legs FROM postings GROUP BY journal_id
     )
     SELECT (
       SELECT count(*) FROM gateway_offset_batches b
       LEFT JOIN settlements_total s ON s.journal_id=b.journal_id
-      LEFT JOIN deductions d ON d.offset_batch_id=b.id LEFT JOIN recoveries g ON g.batch_id=b.id
+      LEFT JOIN deductions d ON d.offset_batch_id=b.id LEFT JOIN recoveries g ON g.batch_id=b.id LEFT JOIN adjustments a ON a.batch_id=b.id
       LEFT JOIN journals j ON j.id=b.journal_id LEFT JOIN journal_legs l ON l.journal_id=b.journal_id
       LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=b.bank_external_id
-      WHERE b.debit<>coalesce(d.debit,0) OR b.recovery_credit<>coalesce(g.credit,0)
+      WHERE b.debit<>coalesce(d.debit,0) OR b.recovery_credit<>coalesce(g.credit,0) OR b.adjustment_net<>coalesce(a.net,0) OR b.adjustment_count<>coalesce(a.count,0)
       OR j.id IS NULL OR j.event_type<>'offset-settlement' OR j.source<>'offset-settlement/'||b.utr OR j.booked_on<>b.booked_on
       OR e.id IS NULL OR e.reference<>b.utr OR e.business_date<>b.booked_on
       OR EXISTS(SELECT FROM rolled_back_evidence r WHERE r.kind='bank' AND r.external_id=b.bank_external_id)
-      OR e.amount<>coalesce(s.gross,0)-coalesce(s.fee,0)-b.debit+b.recovery_credit
-      OR l.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Bank',e.amount,'Gateway clearing',-coalesce(s.gross,0)+b.debit-b.recovery_credit,'Processing fees',nullif(coalesce(s.fee,0),0)))
+      OR e.amount<>coalesce(s.gross,0)-coalesce(s.fee,0)-b.debit+b.recovery_credit+b.adjustment_net
+      OR l.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Bank',e.amount,'Gateway clearing',-coalesce(s.gross,0)+b.debit-b.recovery_credit-b.adjustment_net,'Processing fees',nullif(coalesce(s.fee,0),0)))
     ) + (
       SELECT count(*) FROM gateway_recovery_items g JOIN payment_returns r ON r.id=g.return_id
       LEFT JOIN journals j ON j.id=g.journal_id LEFT JOIN journal_legs l ON l.journal_id=g.journal_id
@@ -524,6 +528,19 @@ export async function verifyIntegrity(
     ) + (
       SELECT count(*) FROM (SELECT return_id,sum(principal) principal,sum(fee) fee FROM gateway_recovery_items GROUP BY return_id) g JOIN payment_returns r ON r.id=g.return_id
       WHERE g.principal>r.amount_paise OR g.fee>r.fee_paise OR EXISTS(SELECT FROM payment_returns v WHERE v.reverses=r.id)
+    ) + (
+      SELECT count(*) FROM gateway_adjustment_items a LEFT JOIN journals j ON j.id=a.journal_id LEFT JOIN journal_legs l ON l.journal_id=a.journal_id
+      JOIN gateway_offset_batches b ON b.id=a.batch_id
+      WHERE j.id IS NULL OR j.event_type<>'gateway_adjustment' OR j.booked_on<>a.booked_on OR a.booked_on<>b.booked_on
+      OR l.legs IS DISTINCT FROM jsonb_build_object('Gateway clearing',a.amount,'Gateway adjustment suspense',-a.amount)
+    ) + (
+      SELECT count(*) FROM gateway_adjustment_reviews r JOIN gateway_adjustment_items a ON a.provider_id=r.provider_id
+      LEFT JOIN journals j ON j.id=r.journal_id LEFT JOIN journal_legs l ON l.journal_id=r.journal_id
+      WHERE j.id IS NULL OR j.event_type<>'gateway_adjustment_review' OR j.booked_on<>r.booked_on OR r.booked_on<a.booked_on
+      OR l.legs IS DISTINCT FROM jsonb_build_object('Gateway adjustment suspense',a.amount,r.account,-a.amount)
+    ) + (
+      SELECT count(*) FROM postings p WHERE p.account='Gateway adjustment suspense' AND NOT EXISTS(SELECT FROM gateway_adjustment_items a WHERE a.journal_id=p.journal_id)
+      AND NOT EXISTS(SELECT FROM gateway_adjustment_reviews r WHERE r.journal_id=p.journal_id)
     ) AS mismatches`);
   checks.push({name:"gateway_offset_integrity",passed:offsetChecks.rows[0]!.mismatches==="0",detail:`${offsetChecks.rows[0]!.mismatches} inconsistent gateway offset or recovery records`});
   const unbalanced = await client.query<{ count: string }>(

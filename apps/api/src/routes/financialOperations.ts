@@ -3,6 +3,8 @@ import {
   NotFoundError,
   postOffsetSettlement,
   syncBankMovements,
+  listGatewayAdjustments,
+  reviewGatewayAdjustment,
   lockReconciliation,
   type OffsetGroup,
 } from "@rupeetrace/application";
@@ -43,6 +45,7 @@ const reportRow = z.object({
   payment_id: z.string().nullable().optional(),
   dispute_id: z.string().nullable().optional(),
   order_id: z.string().nullable().optional(),
+  description: z.string().nullable().optional(),
 });
 const proofType = z.enum([
   "billing_proof",
@@ -197,6 +200,7 @@ async function verifiedOffsetGroup(
     payments: [],
     returns: [],
     recoveries: [],
+    adjustments: [],
   };
   for (const row of rows) {
     if (row.type === "payment") {
@@ -281,6 +285,30 @@ async function verifiedOffsetGroup(
         kind: "chargeback",
         principal,
         fee,
+      });
+    } else if (row.type === "adjustment") {
+      if (
+        row.credit > 0 === row.debit > 0 ||
+        row.amount !== Math.abs(row.credit - row.debit) ||
+        row.fee !== 0 ||
+        row.tax !== 0
+      )
+        throw new ConflictError(
+          "Adjustment amount or fee evidence is ambiguous",
+        );
+      const description =
+        (row.description ?? "Unclassified provider adjustment")
+          .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+          .trim()
+          .slice(0, 200) || "Unclassified provider adjustment";
+      result.adjustments!.push({
+        id: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{1,64}$/)
+          .parse(row.entity_id),
+        amount: row.credit - row.debit,
+        description,
+        paymentReference: row.payment_id ?? null,
       });
     } else
       throw new ConflictError(
@@ -410,6 +438,7 @@ export function registerFinancialOperations(
           utr: z.string().regex(/^[A-Z0-9]{6,24}$/),
           settlementId: providerId("setl").optional(),
           bankId: z.string().min(1).max(120),
+          confirmAdjustments: z.boolean().optional(),
         })
         .parse(req.body);
       const group = await verifiedOffsetGroup(
@@ -419,7 +448,47 @@ export function registerFinancialOperations(
         input.settlementId,
       );
       return await tx(s.ctx, true, (client) =>
-        postOffsetSettlement(client, group, input.bankId),
+        postOffsetSettlement(
+          client,
+          group,
+          input.bankId,
+          input.confirmAdjustments === true,
+        ),
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.get("/api/v1/razorpay/adjustments", async (req, reply) => {
+    const s = service(req, reply);
+    if (!s) return;
+    try {
+      const { page } = z
+        .object({ page: z.coerce.number().int().min(1).max(10000).default(1) })
+        .parse(req.query);
+      return await tx(s.ctx, false, (client) =>
+        listGatewayAdjustments(client, page),
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
+  app.post("/api/v1/razorpay/adjustments/:id/review", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      const { id } = z
+        .object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) })
+        .parse(req.params);
+      const input = z
+        .object({
+          account: z.string().trim().min(2).max(80),
+          date,
+          reason: z.string().trim().min(3).max(300),
+        })
+        .parse(req.body);
+      return await tx(s.ctx, true, (client) =>
+        reviewGatewayAdjustment(client, id, input),
       );
     } catch (error) {
       return mapError(error, reply);

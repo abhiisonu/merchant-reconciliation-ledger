@@ -52,6 +52,7 @@ type Trace = {
   })[];
   offsets?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
   recoveries?: {reference:string;kind:string;amount:string;fee:string;journal:string}[];
+  adjustments?: {reference:string;amount:string;description:string;journal:string;account:string|null;reviewJournal:string|null}[];
   entries: {
     journal: string;
     source: string;
@@ -184,6 +185,9 @@ export function CreditTrace({
               {data.recoveries.map(row=><div className="row-between" key={row.reference}>
                 <span>{row.reference} · Journal #{row.journal}</span><strong>{money((BigInt(row.amount)+BigInt(row.fee)).toString())}</strong>
               </div>)}</section>}
+            {!!data.adjustments?.length && <section><h4>Gateway statement adjustments</h4>
+              {data.adjustments.map(row=><div key={row.reference} className="row-between"><span>{row.reference} · {row.description} · {row.account??"Awaiting accounting review"}</span><strong>{money(row.amount)}</strong></div>)}
+            </section>}
             {data.payouts.map((p) => (
               <section key={p.payout}>
                 <h4>
@@ -197,7 +201,7 @@ export function CreditTrace({
                     Fee<b>− {money(p.fee)}</b>
                   </span>
                   <span>
-                    {data.offsets?.length ? "Before deductions" : "Net credit"}<b>{money(p.net)}</b>
+                    {data.offsets?.length || data.recoveries?.length || data.adjustments?.length ? "Before adjustments" : "Net credit"}<b>{money(p.net)}</b>
                   </span>
                 </div>
                 {p.reportedFee !== p.fee && (
