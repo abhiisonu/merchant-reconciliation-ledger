@@ -24,4 +24,10 @@ docker compose -p public-demo --env-file .secrets/public.env -f compose.public.y
 
 The local browser origin is http://localhost:8100. PostgreSQL is isolated on the Docker network with no published port. The test script manually preserves the session cookie during local HTTP verification. Browser secure-cookie behavior on localhost is tested independently. The CI job launches a new database and runs both tests.
 
+## Temporary public HTTPS preview
+
+For a short-lived demonstration, a Cloudflare Quick Tunnel can forward HTTPS requests to the loopback guest service after the Compose health check succeeds. Generate fresh disposable database and service secrets first, then use `cloudflared tunnel --url http://127.0.0.1:8100`. Run the same HTTP and browser verification against the issued HTTPS origin. The tunnel must expose the guest service only. Do not connect the preview database to a merchant account or upload real financial records.
+
+The temporary address is valid only while the local machine, Docker and the tunnel process are running. Keep it out of a resume or permanent documentation, and use the managed hosting configuration above for a stable backend URL. The [browser-only GitHub Pages demo](https://abhiisonu.github.io/merchant-reconciliation-ledger/) remains independently accessible. See [Cloudflare's Quick Tunnel limits](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
 A production deployment would require stronger identity controls, backups, monitoring, independent security/accounting review and a supported paid runtime. No public hosting credentials are stored in this repository.
