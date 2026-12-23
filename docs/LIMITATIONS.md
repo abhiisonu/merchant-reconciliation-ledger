@@ -1,6 +1,6 @@
 # Scope and limitations
 
-RupeeTrace is a portfolio engineering demonstration for INR merchant reconciliation. The public demo runs the deterministic matching engine on synthetic data in the browser. The full application uses PostgreSQL, which is required for ledger persistence, workspace isolation, locking and durable jobs.
+RupeeTrace is a portfolio engineering demonstration for INR merchant reconciliation. The [browser demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) runs the deterministic matching engine on synthetic data. The [cloud-hosted guest application](https://rupeetrace-live.onrender.com/) uses PostgreSQL for ledger persistence, workspace isolation, locking and durable jobs. Its free hosting can sleep and is subject to provider quotas.
 
 - The fixtures are representative layouts and synthetic amounts. Real merchant exports and anonymized statements have not been provided. Provider schema, units, fees, refunds, adjustments and settlement dates must be checked against the actual source before using the importer.
 - INR is the functional reporting currency. The foreign currency ledger supports selected currencies with independently documented exchange quotes and INR bank settlement. Razorpay collection and RazorpayX account reads are optional and have been tested against a contract simulator. Arbitrary bank networks, tax filing, foreign gateway checkout and unrealized foreign exchange revaluation are outside scope.

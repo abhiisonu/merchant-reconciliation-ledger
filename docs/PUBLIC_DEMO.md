@@ -4,6 +4,8 @@ The public guest mode uses the full React/Fastify/PostgreSQL application. Each v
 
 ## Free hosted configuration
 
+The [live RupeeTrace application](https://rupeetrace-live.onrender.com/) runs on the Render Free web service with a dedicated Neon Free PostgreSQL 17 project in Singapore. Its database is independent of the local development computer. The service automatically deploys from `main`. It can sleep or hit provider quotas, and the free deployment provides a recruiter sandbox rather than a financial production SLA.
+
 The included [Render Blueprint](../render.yaml) starts a single free Docker web service that supervises the API and a one-concurrency reconciliation worker. PostgreSQL remains a separate managed database. The intended provider is [Neon Free](https://neon.com/docs/introduction/plans), which avoids the [30-day expiry of Render's free PostgreSQL](https://render.com/docs/free). The free web service sleeps when idle, so the first recruiter visit may take around a minute. Quotas and availability are provider-dependent.
 
 1. Create a dedicated Neon Free project with PostgreSQL 17. Choose a direct (unpooled) TLS connection URL for the owner role. Do not reuse a personal or production database.

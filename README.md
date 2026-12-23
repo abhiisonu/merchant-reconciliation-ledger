@@ -8,7 +8,7 @@ A merchant receives ₹9,800 against a ₹10,000 sale. Is ₹200 missing, or did
 
 [Architecture](docs/ARCHITECTURE.md) · [Accounting](docs/ACCOUNTING.md) · [Foreign currency](docs/FX.md) · [Operations](docs/OPERATIONS.md) · [Database failover](docs/DATABASE_HA.md) · [Limits](docs/LIMITATIONS.md) · [Benchmarks](docs/BENCHMARKS.md) · [Engineering walkthrough](docs/INTERVIEW.md) · [Verification results](docs/VERIFICATION.md) · [Full-stack guest hosting](docs/PUBLIC_DEMO.md)
 
-[Interactive reconciliation demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) runs the matching engine in your browser using synthetic evidence. The full transactional application is available locally. [90-second walkthrough](https://github.com/abhiisonu/merchant-reconciliation-ledger/releases/tag/placement-v1).
+[Launch the full-stack application](https://rupeetrace-live.onrender.com/) to open an isolated guest workspace backed by managed PostgreSQL. The first request after idle may take about a minute on the free hosting plan. The [browser-only matching demonstration](https://abhiisonu.github.io/merchant-reconciliation-ledger/) and [90-second walkthrough](https://github.com/abhiisonu/merchant-reconciliation-ledger/releases/tag/placement-v1) are also available. Use synthetic data only.
 
 ## Run locally
 

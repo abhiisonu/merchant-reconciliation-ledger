@@ -59,3 +59,7 @@ The Razorpay integration persists validated webhook resource identifiers before 
 ## Public HTTPS preview
 
 The full guest sandbox was started on a fresh PostgreSQL database behind a temporary Cloudflare HTTPS tunnel. The public HTTP verification passed secure session cookies, guest tenant isolation, CSV import, durable reconciliation jobs, approval, balanced journals, bank reconciliation and logout. The hosted Chromium test also passed through the public HTTPS address, including independent guest workspaces and sample import. This preview depends on the local host and tunnel process; it is distinct from a managed production deployment. GitHub Pages was published and its version endpoint confirmed the verified application source revision.
+
+## Managed cloud deployment
+
+The [full-stack guest deployment](https://rupeetrace-live.onrender.com/) now runs on Render Free with a separate Neon Free PostgreSQL 17 project in Singapore. The HTTPS health endpoint reported database readiness. The public API test passed secure sessions, guest isolation, CSV import, durable worker processing, approval, bank reconciliation, balanced ledger and logout. The hosted Chromium workflow passed sample import and independent guest workspace isolation through the stable cloud address. This deployment uses synthetic guest data; live payment and banking verification still requires activated merchant accounts. The free deployment is subject to cold starts and usage limits.
