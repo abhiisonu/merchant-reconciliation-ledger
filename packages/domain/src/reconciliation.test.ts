@@ -11,6 +11,13 @@ function evidence(kind: EvidenceRecord["kind"], id: string, reference: string, a
   return { kind, id, externalId: id, reference, amountPaise: amount.toString(), feePaise: "0", businessDate: "2026-12-01" };
 }
 
+it("surfaces remaining receipt balances after an immutable allocation decision",()=>{
+  const rows=[evidence("payment","p1","order",400n), evidence("invoice","i2","order",400n)];
+  const result=runDeterministicReconciliation(rows,new Map([["book/p1","approved"],["book/i2","approved"],["allocate/p1","approved"]]));
+  expect(result.proposals).toEqual([]);
+  expect(result.exceptions).toEqual(expect.arrayContaining([expect.objectContaining({record:"p1",category:"ambiguous_allocation",reason:expect.stringContaining("400p unallocated")})]));
+});
+
 it.each([[65, 65], [2, 255]])("holds %i payments and %i invoices for manual review", (payments, invoices) => {
   const rows = [
     ...Array.from({ length: payments }, (_, i) => evidence("payment", "p"+i, "order", 1n)),

@@ -58,8 +58,6 @@ export async function listInvoicesCursor(
     business_date: string;
     amount_paise: string;
     allocated_paise: string;
-    returned_paise: string;
-    held_paise: string;
     status: InvoiceDto["status"];
   }>(
     `SELECT id::text, external_id, reference, business_date::text,
@@ -244,8 +242,6 @@ export async function allocatePayment(
     business_date: string;
     amount_paise: string;
     allocated_paise: string;
-    returned_paise: string;
-    held_paise: string;
     status: string;
   }>(
     `SELECT id::text, external_id, business_date::text, amount_paise::text, allocated_paise::text, status

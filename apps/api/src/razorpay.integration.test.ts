@@ -288,6 +288,10 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
   });
   expect(status.statusCode).toBe(200);
   expect(status.json()).toMatchObject({ pending: 1, retrying: 1 });
+  expect((await webhook("refund.processed",{refund:{entity:{id:"rfnd_External",payment_id:payment.id}}},"evt-terminal-retry")).statusCode).toBe(200);
+  await pool.query("UPDATE razorpay_events SET attempts=7 WHERE tenant=$1 AND id='evt-terminal-retry'",[tenant]);
+  expect(await processRazorpayInbox(pool,cfg,new RazorpayApi(cfg,async()=>{throw new Error("simulated transport outage");}))).toEqual({completed:0,failed:1});
+  expect((await pool.query("SELECT status,attempts,last_error FROM razorpay_events WHERE tenant=$1 AND id='evt-terminal-retry'",[tenant])).rows[0]).toEqual({status:"dead_letter",attempts:8,last_error:"processing_failure"});
   expect(
     (
       await app.inject({
@@ -380,7 +384,7 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
         amountPaise: 4000,
       })
     ).statusCode,
-  ).toBe(500);
+  ).toBe(200);
   expect((await post("refunds/" + refundId + "/sync", {})).statusCode).toBe(
     200,
   );

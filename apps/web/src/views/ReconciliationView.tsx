@@ -574,7 +574,7 @@ export default function ReconciliationView({
                   </div>;
                 })}
                 <div>
-                  <span>{activeProposal.ruleId.includes("SETTLE") ? "Fee variance" : "Difference"}</span>
+                  <span>{activeProposal.ruleId?.includes("SETTLE") ? "Fee variance" : "Difference"}</span>
                   <b>{formatInr(activeProposal.discrepancyPaise)}</b>
                 </div>
               </div>

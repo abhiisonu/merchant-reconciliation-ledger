@@ -36,7 +36,8 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
   app.get("/api/v1/dashboard", async (req, reply) => {
     try {
       const m = member(req);
-      const summaryOnly = (req.query as { summary?: string } | undefined)?.summary === "1";
+      const query = req.query as { summary?: string; integrity?: string } | undefined;
+      const summaryOnly = query?.summary === "1";
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login, traceId: req.id },
@@ -64,7 +65,7 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
             return { stats: statsRes.rows[0] };
           }
           const trialBalance = await getTrialBalance(client);
-          const integrity = await verifyIntegrity(client);
+          const integrity = query?.integrity === "1" ? await verifyIntegrity(client) : undefined;
           const recentRuns = await client.query<{
             id: string;
             proposals_created: number;
@@ -271,7 +272,7 @@ export function registerLedgerRoutes(app: FastifyInstance, pool: Pool) {
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (client) => unallocatePayment(client, id, reason),
+        (client) => withIdempotency(req,reply,client,m.tenant,{id,reason},async()=>({data:await unallocatePayment(client,id,reason)})),
       );
     } catch (err) {
       return mapError(err, reply);

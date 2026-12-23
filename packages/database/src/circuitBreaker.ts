@@ -70,6 +70,9 @@ export class RedisCircuitCoordinator implements CircuitBreakerCoordinator {
   private readonly host: string;
   private readonly port: number;
   private readonly password: string | undefined;
+  private remoteOpen = false;
+  private checkedAt = 0;
+  private refresh: Promise<boolean> | undefined;
 
   constructor(
     redisUrl: string,
@@ -131,14 +134,21 @@ export class RedisCircuitCoordinator implements CircuitBreakerCoordinator {
   }
 
   async isRemoteOpen(): Promise<boolean> {
+    if (Date.now() - this.checkedAt < 1000) return this.remoteOpen;
+    if (this.refresh) return this.refresh;
+    this.refresh = this.refreshRemote().finally(() => { this.refresh = undefined; this.checkedAt = Date.now(); });
+    return this.refresh;
+  }
+
+  private async refreshRemote(): Promise<boolean> {
     try {
       const reply = await this.exec(["GET", this.key]);
       const payload = this.password ? reply.slice(reply.indexOf("\r\n") + 2) : reply;
-      if (this.password && !reply.startsWith("+OK\r\n")) return false;
-      return payload === "$1\r\n1\r\n";
+      this.remoteOpen = (!this.password || reply.startsWith("+OK\r\n")) && payload === "$1\r\n1\r\n";
     } catch {
-      return false;
+      this.remoteOpen = false;
     }
+    return this.remoteOpen;
   }
 
   async notifyOpen(ttlMs: number): Promise<void> {

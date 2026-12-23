@@ -54,6 +54,9 @@ export async function withTransaction<T>(
       attempt++;
       const client = await pool.connect();
       let discard = false;
+      let connectionError: Error | undefined;
+      const onError = (error: Error) => { discard = true; connectionError = error; };
+      client.on("error", onError);
       try {
         const mode = options.write ? "" : " READ ONLY";
         await client.query(`BEGIN ISOLATION LEVEL ${isolation}${mode}`);
@@ -64,6 +67,7 @@ export async function withTransaction<T>(
           [ctx.tenant, ctx.actor, ctx.traceId ?? ""],
         );
         const result = await fn(client);
+        if (connectionError) throw connectionError;
         await client.query("COMMIT");
         return result;
       } catch (err) {
@@ -76,10 +80,11 @@ export async function withTransaction<T>(
           const pgCode = (err as { code?: string }).code ?? "unknown";
           txRetriesTotal[pgCode] = (txRetriesTotal[pgCode] ?? 0) + 1;
         } else {
-          txFailuresTotal += 1;
+          if (connectionError || (typeof err === "object" && err !== null && typeof (err as {code?: unknown}).code === "string")) txFailuresTotal += 1;
           throw err;
         }
       } finally {
+        client.removeListener("error", onError);
         client.release(discard);
       }
       // Backoff must not occupy a pool slot needed by the competing transaction.

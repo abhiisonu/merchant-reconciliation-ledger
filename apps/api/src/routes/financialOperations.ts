@@ -23,7 +23,7 @@ import {
   razorpayConfig,
   type RazorpayDispute,
 } from "../razorpay.js";
-import { mapError } from "./shared.js";
+import { mapError, withIdempotency } from "./shared.js";
 
 type Factory = (
   cfg: NonNullable<ReturnType<typeof razorpayConfig>>,
@@ -516,9 +516,7 @@ export function registerFinancialOperations(
           reason: z.string().trim().min(3).max(300),
         })
         .parse(req.body);
-      return await tx(s.ctx, true, (client) =>
-        reviewGatewayAdjustment(client, id, input),
-      );
+      return await tx(s.ctx, true, (client) => withIdempotency(req,reply,client,s.ctx.tenant,{id,...input},async()=>({data:await reviewGatewayAdjustment(client,id,input)})));
     } catch (error) {
       return mapError(error, reply);
     }

@@ -40,6 +40,8 @@ export async function evaluateReconciliation(client: PoolClient, tolerancePaise:
          (e.kind = 'payment' AND (e.amount - coalesce(p.returned_paise, 0)) > 0)
          OR (e.kind <> 'payment' AND (e.amount - coalesce(i.allocated_paise, 0)) > 0)
        )
+       AND coalesce(p.status, '') <> 'reversed'
+       AND coalesce(i.status, '') <> 'reversed'
        AND NOT EXISTS (
        SELECT 1 FROM settlements s
        WHERE (e.kind = 'payout' AND s.payout_external_id = e.external_id)

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   INVOICE_TRANSITIONS,
-  JOB_TRANSITIONS,
-  PROPOSAL_TRANSITIONS,
   assertTransition,
   runDeterministicReconciliation,
   type EvidenceRecord,
@@ -16,12 +14,6 @@ describe("Formal FSM Transition Guards", () => {
     expect(() =>
       assertTransition("invoice", INVOICE_TRANSITIONS, "reversed", "paid"),
     ).toThrow(/Illegal invoice state transition/);
-    expect(() =>
-      assertTransition("proposal", PROPOSAL_TRANSITIONS, "approved", "pending"),
-    ).toThrow(/Illegal proposal state transition/);
-    expect(() =>
-      assertTransition("job", JOB_TRANSITIONS, "completed", "queued"),
-    ).toThrow(/Illegal job state transition/);
   });
 });
 

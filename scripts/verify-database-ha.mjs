@@ -193,7 +193,7 @@ try {
     ),
   );
   assert.equal(
-    (await request("dashboard", cookie)).data.integrity.healthy,
+    (await request("integrity", cookie)).data.healthy,
     true,
   );
   assert.deepEqual([started(appId), started(workerId)], initialProcesses);

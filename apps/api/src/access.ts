@@ -1,4 +1,5 @@
 import { ensureAccounts } from "@rupeetrace/application";
+import { getOrCreatePoolBreaker } from "@rupeetrace/database";
 import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
@@ -123,11 +124,14 @@ export function registerAccess(
     )
       return;
 
+    if (!(req.headers.cookie || "").match(/(?:^|; )rx=[a-f0-9]{64}(?:;|$)/)) {
+      return reply.code(401).send({ message: "Sign in to open your workspace" });
+    }
     const m = (
-      await pool.query<Member>(
+      await getOrCreatePoolBreaker(pool).execute(() => pool.query<Member>(
         "SELECT m.login, m.tenant, m.role FROM sessions s JOIN members m USING(login) WHERE token = $1 AND expires_at > now() AND m.disabled_at IS NULL",
         [tokenHash(req)],
-      )
+      ))
     ).rows[0];
 
     if (!m || disabled.has(m.login) || (publicDemo && !m.login.startsWith("guest-"))) {
@@ -187,6 +191,7 @@ export function registerAccess(
     try {
       await client.query("BEGIN");
       await client.query("SELECT pg_advisory_xact_lock(7132402)");
+      await client.query("SELECT prune_empty_guest_workspaces()");
       const count = await client.query<{ count: string }>("SELECT count(*)::text AS count FROM members WHERE login LIKE 'guest-%'");
       // Limit lifetime allocation on a free database. Existing guests retain their sessions.
       if (Number(count.rows[0]?.count) >= 300) {
@@ -253,7 +258,7 @@ export function registerAccess(
     ).rows[0];
 
     const matched = await matchesPassword(password, m);
-    if (disabled.has(login))
+    if (!m || disabled.has(login))
       return reply.code(401).send({ message: "Invalid login" });
 
     const client = await pool.connect();

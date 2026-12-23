@@ -439,20 +439,23 @@ export async function processRazorpayInbox(
         if (!lease.rowCount) return false;
         if (apply) await apply(client);
         await client.query(
-          "UPDATE razorpay_events SET status='completed',payload=NULL,lease_token=NULL,lease_until=NULL,processed_at=now() WHERE id=$1",
+          "UPDATE razorpay_events SET status='completed',payload=NULL,lease_token=NULL,lease_until=NULL,processed_at=now(),last_error=NULL WHERE id=$1",
           [job.id],
         );
         return true;
       });
       if (applied) completed++;
-    } catch {
+    } catch (error) {
       failed++;
+      const providerStatus = error instanceof Error ? /Razorpay request failed \((\d{3})\)/.exec(error.message)?.[1] : undefined;
+      const reason = providerStatus ? `provider_http_${providerStatus}` : error instanceof ConflictError ? "financial_conflict" : error instanceof z.ZodError ? "invalid_provider_data" : "processing_failure";
       await tx(async (client) => {
         await client.query(
-          `UPDATE razorpay_events SET attempts=attempts+1,lease_token=NULL,lease_until=NULL,
+          `UPDATE razorpay_events SET attempts=attempts+1,lease_token=NULL,lease_until=NULL,last_error=$3,
+          status=CASE WHEN attempts+1>=8 THEN 'dead_letter' ELSE 'pending' END,
           next_at=now()+make_interval(secs=>least(3600,30*power(2,least(attempts,7))::integer))
           WHERE id=$1 AND lease_token=$2`,
-          [job.id, token],
+          [job.id, token, reason],
         );
       });
     }
@@ -507,6 +510,26 @@ export function registerRazorpayRoutes(
       for (const entry of refunds) await applyRefund(client, link, entry);
       return link;
     });
+  }
+  async function synchronizeRefund(api: RazorpayApi, link: Link, entry: Refund) {
+    const paymentId = link.payment_id;
+    if (!paymentId) conflict("Only verified captured payments can be refunded");
+    if (entry.provider_id) return api.getRefund(paymentId, entry.provider_id);
+    const recover = async () => {
+      const matches = (await api.listRefunds(paymentId)).filter(refund => refund.receipt === entry.id);
+      if (matches.length > 1) conflict("Multiple provider refunds have the same request reference");
+      return matches[0];
+    };
+    const prior = await recover();
+    if (prior) return prior;
+    try {
+      return await api.createRefund(paymentId, entry.id, Number(entry.amount));
+    } catch (error) {
+      const recovered = await recover();
+      if (recovered) return recovered;
+      if (error instanceof Error && /Razorpay request failed \(409\)/.test(error.message)) conflict("Provider refund is in progress; synchronize the existing request again");
+      throw error;
+    }
   }
   app.get("/api/v1/razorpay/status", async (req) => {
     const cfg = configured();
@@ -638,13 +661,7 @@ export function registerRazorpayRoutes(
           );
         return { link, entry };
       });
-      const remote = entry.provider_id
-        ? await s.api.getRefund(link.payment_id!, entry.provider_id)
-        : await s.api.createRefund(
-            link.payment_id!,
-            entry.id,
-            Number(entry.amount),
-          );
+      const remote = await synchronizeRefund(s.api, link, entry);
       return await tx(s.ctx, true, (client) =>
         applyRefund(client, link, remote, entry),
       );
@@ -661,13 +678,7 @@ export function registerRazorpayRoutes(
         const entry = await readRefund(client, id);
         return { entry, link: await readLink(client, entry.link_id) };
       });
-      const remote = entry.provider_id
-        ? await s.api.getRefund(link.payment_id!, entry.provider_id)
-        : await s.api.createRefund(
-            link.payment_id!,
-            entry.id,
-            Number(entry.amount),
-          );
+      const remote = await synchronizeRefund(s.api, link, entry);
       return await tx(s.ctx, true, (client) =>
         applyRefund(client, link, remote, entry),
       );
@@ -697,6 +708,7 @@ export function registerRazorpayRoutes(
             await client.query(`SELECT
         count(*) FILTER(WHERE status='pending')::int AS pending,
         count(*) FILTER(WHERE status='pending' AND attempts>0)::int AS retrying,
+        count(*) FILTER(WHERE status='dead_letter')::int AS "deadLetter",
         min(received_at) FILTER(WHERE status='pending') AS "oldestPending",
         max(processed_at) AS "lastProcessed"
         FROM razorpay_events`)

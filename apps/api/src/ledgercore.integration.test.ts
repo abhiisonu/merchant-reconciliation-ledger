@@ -724,6 +724,25 @@ it("pins one export snapshot and releases cancelled readers", async () => {
   expect(pool.idleCount).toBe(pool.totalCount);
 });
 
+it("reclaims only abandoned empty guest templates in a guest-hosted database", async()=>{
+  const client=await pool.connect();
+  const empty="guest-"+randomUUID().replaceAll("-","").slice(0,24);
+  const active="guest-"+randomUUID().replaceAll("-","").slice(0,24);
+  const populated="guest-"+randomUUID().replaceAll("-","").slice(0,24);
+  try {
+    await client.query("BEGIN");
+    await client.query("INSERT INTO hosted_profile(mode) VALUES('guest')");
+    for(const id of [empty,active,populated]) {
+      await client.query("INSERT INTO members(login,tenant,role,salt,digest) VALUES($1,$1,'analyst','fixture','fixture')",[id]);
+      await client.query("INSERT INTO accounts(tenant,code,name,account_type,normal_balance,is_system,created_at) VALUES($1,'1100','Bank','asset','debit',true,now()-interval '25 hours')",[id]);
+    }
+    await client.query("INSERT INTO sessions(token,login,expires_at) VALUES($1,$2,now()+interval '1 hour')",[randomUUID(),active]);
+    await client.query("INSERT INTO evidence(tenant,kind,external_id,reference,business_date,amount,fee,raw_row,file_hash,row_number) VALUES($1,'invoice','fixture','fixture','2026-12-01',100,0,'fixture','fixture',1)",[populated]);
+    expect((await client.query("SELECT prune_empty_guest_workspaces() AS removed")).rows[0].removed).toBe(1);
+    expect((await client.query("SELECT login FROM members WHERE login=ANY($1::text[]) ORDER BY login",[[empty,active,populated]])).rows.map(r=>r.login)).toEqual([active,populated].sort());
+  } finally { await client.query("ROLLBACK");client.release(); }
+});
+
 it("lists audit events in numeric order past 10,000", async () => {
   const client = await pool.connect();
   try {

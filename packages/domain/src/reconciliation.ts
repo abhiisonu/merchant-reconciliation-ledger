@@ -67,7 +67,6 @@ export type SubsetSearchResult =
   | { kind: "ambiguous"; count: number };
 
 const MAX_SUBSET_CANDIDATES = 20;
-const MAX_SEARCH_STATES = 4096;
 const MAX_BATCH_SEARCH_STATES = 1_000_000;
 
 function subsetStateBound(n: number): number {
@@ -103,7 +102,6 @@ export function boundedSubsetSum(
   }
 
   const matches: SubsetCandidate[][] = [];
-  let statesVisited = 0;
 
   const suffixSum: bigint[] = Array.from({length: bounded.length + 1}, () => 0n);
   for (let i = bounded.length - 1; i >= 0; i--) {
@@ -111,8 +109,7 @@ export function boundedSubsetSum(
   }
 
   function dfs(idx: number, currentSum: bigint, chosen: SubsetCandidate[]): void {
-    if (matches.length >= 2 || statesVisited >= MAX_SEARCH_STATES) return;
-    statesVisited++;
+    if (matches.length >= 2) return;
 
     if (currentSum === target) {
       if (chosen.length > 0) matches.push([...chosen]);
@@ -314,6 +311,13 @@ export function runDeterministicReconciliation(
         category: "unmatched_payment",
         reason: `No invoice found for reference ${r.reference}`,
       });
+      continue;
+    }
+
+    // The original allocation decision is immutable. A newly available balance
+    // must remain visible for manual allocation instead of disappearing from review.
+    if (isDecided(`allocate/${r.id}`)) {
+      exceptions.push({ record: r.externalId, kind: "payment", category: "ambiguous_allocation", reason: `Previously reviewed payment has ${paymentAmt}p unallocated on reference ${r.reference}; review its remaining balance in the payment subledger` });
       continue;
     }
 

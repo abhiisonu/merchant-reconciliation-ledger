@@ -25,6 +25,9 @@ export function mapError(err: unknown, reply: FastifyReply) {
   if (err instanceof NotFoundError) {
     return reply.code(404).send({ message: err.message });
   }
+  if ((err as {code?: string})?.code === "23514") {
+    return reply.code(409).send({message:"The operation conflicts with a financial integrity constraint"});
+  }
   if (err instanceof ValidationError || err instanceof z.ZodError) {
     return reply.code(400).send({
       message: err instanceof z.ZodError ? "Invalid request payload" : err.message,

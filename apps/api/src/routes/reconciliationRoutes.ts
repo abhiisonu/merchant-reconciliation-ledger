@@ -140,7 +140,7 @@ export function registerReconciliationRoutes(app: FastifyInstance, pool: Pool) {
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: true },
-        (client) => reviewProposal(client, body.key, body.outcome, body.evidence, body.runId),
+        (client) => withIdempotency(req,reply,client,m.tenant,body,async()=>({data:await reviewProposal(client, body.key, body.outcome, body.evidence, body.runId)})),
       );
     } catch (err) {
       return mapError(err, reply);

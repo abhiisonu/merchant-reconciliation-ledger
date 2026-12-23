@@ -4,7 +4,7 @@ type Paths = Record<string, Record<string, unknown>>;
 const registry = new WeakMap<FastifyInstance, Paths>();
 const publicApi = new Set([
   "/api/v1/login", "/api/v1/login-options", "/api/v1/invitations/redeem",
-  "/api/v1/account-recovery/redeem",
+  "/api/v1/account-recovery/redeem", "/api/v1/demo/session",
 ]);
 
 // Register before any service modules, including encapsulated Fastify plugins.
@@ -32,7 +32,7 @@ export function captureOperations(app: FastifyInstance) {
       }
       (paths[path] ??= {})[verb.toLowerCase()] = {
         parameters,
-        security: authenticated ? [{ session: [] }] : webhook ? [{ signature: [] }] : [],
+        security: authenticated ? [{ session: [] }] : razorpay ? [{ razorpaySignature: [] }] : webhook ? [{ signature: [] }] : [],
         responses: {
           "2XX": { description: "Request succeeded" },
           default: { description: "Request rejected or service unavailable" },
@@ -48,12 +48,13 @@ export function describeOperations(app: FastifyInstance) {
     info: {
       title: "RupeeTrace API",
       version: "2.1.0",
-      description: "Installed routes, path parameters and authentication. Request bodies and permissions vary by operation. Monetary values use integer paise strings.",
+      description: "Route inventory for discovery. Request and response schemas are defined in the application contracts and route validators; this document does not generate a complete schema contract.",
     },
     components: { securitySchemes: {
       session: { type: "apiKey", in: "cookie", name: "rx" },
       signature: { type: "apiKey", in: "header", name: "X-RupeeTrace-Signature",
         description: "HMAC-SHA256 hex over Unix seconds, a period and the exact UTF-8 JSON body." },
+      razorpaySignature: { type: "apiKey", in: "header", name: "X-Razorpay-Signature", description: "HMAC-SHA256 hex over the exact webhook body." },
     } },
     paths: registry.get(app),
   };

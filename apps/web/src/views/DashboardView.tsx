@@ -33,11 +33,6 @@ interface DashboardData {
     creditPaise: string;
     netBalancePaise: string;
   }[];
-  integrity: {
-    healthy: boolean;
-    checkedAt: string;
-    checks: { name: string; passed: boolean; detail: string }[];
-  };
   recentRuns: {
     id: string;
     proposalsCreated: number;
@@ -119,11 +114,7 @@ export default function DashboardView({
   const revenueCredit = creditBalance(findRow("Revenue")?.netBalancePaise ?? "0");
   const receivablesOpen = findRow("Receivables")?.netBalancePaise ?? "0";
   const gatewayClearing = findRow("Gateway clearing")?.netBalancePaise ?? "0";
-  const checked = new Date(data.integrity.checkedAt);
-  const checkedAt = checked.toLocaleString("en-GB", {
-    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-    timeZone: "Asia/Kolkata", hour12: false,
-  });
+  const balanced = data.trialBalance.reduce((total,row)=>total+BigInt(row.netBalancePaise),0n)===0n;
   const isEmptyWorkspace = data.stats.evidence_count === "0";
   return (
     <>
@@ -183,13 +174,13 @@ export default function DashboardView({
           );
         })}
       </section>
-      <div className={`ledger-check ${data.integrity.healthy ? "" : "check-alert"}`}>
+      <div className={`ledger-check ${balanced ? "" : "check-alert"}`}>
         <button onClick={() => onNavigate("integrity")}>
-          {data.integrity.healthy ? <CheckCircle2 size={15}/> : <CircleAlert size={15}/>}
-          {data.integrity.healthy ? "Ledger checks passed" : "Review failed ledger checks"}
+          {balanced ? <CheckCircle2 size={15}/> : <CircleAlert size={15}/>}
+          {balanced ? "Trial balance balanced" : "Review trial balance discrepancy"}
           <ArrowUpRight size={13}/>
         </button>
-        <time dateTime={data.integrity.checkedAt}>Checked {checkedAt} IST</time>
+        <span>Run full ledger integrity checks</span>
       </div>
       <div className="operations">
         <Credits readOnly={readOnly} />

@@ -5,7 +5,6 @@ import {
   reversePaymentReturn,
   traceCredit,
   settleCredit,
-  NotFoundError,
 } from "@rupeetrace/application";
 import {
   ConflictError,
@@ -14,7 +13,7 @@ import {
 } from "@rupeetrace/application";
 import { withTransaction } from "@rupeetrace/database";
 
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { member } from "./access.js";
@@ -41,28 +40,6 @@ async function snapshot(db: PoolClient) {
   return { audit };
 }
 
-function handleErr(err: unknown, reply: FastifyReply) {
-  if (err instanceof NotFoundError)
-    return reply.code(404).send({ message: err.message });
-  if (err instanceof ConflictError) {
-    return reply.code(409).send({ message: err.message });
-  }
-  if (err instanceof z.ZodError) {
-    return reply.code(400).send({ message: "Invalid request" });
-  }
-  if ((err as { name?: string })?.name === "ValidationError") {
-    return reply.code(400).send({ message: (err as Error).message });
-  }
-  if ((err as { name?: string })?.name === "CircuitOpenError") {
-    return reply.code(503).send({ message: (err as Error).message });
-  }
-  reply.log.error(
-    { code: (err as { code?: string })?.code },
-    "Workspace operation failed",
-  );
-  return reply.code(500).send({ message: "Workspace operation failed" });
-}
-
 export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
   const bankId = z.object({ id: z.string().min(1).max(120) });
   app.get("/api/v1/credits", async (req, reply) => {
@@ -82,10 +59,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => listCredits(c, q.filter, q.search, q.page),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
   app.get("/api/v1/credits/:id", async (req, reply) => {
@@ -99,10 +73,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => traceCredit(c, id),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
   app.post("/api/v1/credits/:id/settle", async (req, reply) => {
@@ -126,10 +97,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
           })),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
 
@@ -153,10 +121,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         (c) => listPaymentReturns(c, id),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
   app.post("/api/v1/payments/:id/returns", async (req, reply) => {
@@ -184,10 +149,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
           })),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
   app.post("/api/v1/payment-returns/:id/reverse", async (req, reply) => {
@@ -206,10 +168,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
           })),
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
 
@@ -223,10 +182,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         snapshot,
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
 
@@ -287,7 +243,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
             const payment = await c.query(
               `UPDATE payments SET status = 'reversed'
                WHERE journal_id = (SELECT id FROM journals WHERE source = $1)
-               AND allocated_paise = 0 AND returned_paise = 0 AND status <> 'reversed' RETURNING external_id`,
+               AND allocated_paise = 0 AND returned_paise = 0 AND held_paise = 0 AND status <> 'reversed' RETURNING external_id`,
               [key],
             );
             const invoice = await c.query(
@@ -384,10 +340,7 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
         },
       );
     } catch (err) {
-      if (err instanceof Error && (err.name === "IdempotencyConflictError" || err.name === "IdempotencyInFlightError")) {
-        return mapError(err, reply);
-      }
-      return handleErr(err, reply);
+      return mapError(err, reply);
     }
   });
 }

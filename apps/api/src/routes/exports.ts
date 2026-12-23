@@ -14,7 +14,8 @@ export async function* streamLedgerCsv(pool: Pool, m: { tenant: string; login: s
     // Bound idle snapshots if the client stops reading the response.
     await client.query("SET LOCAL statement_timeout = '5s'");
     await client.query("SET LOCAL idle_in_transaction_session_timeout = '15s'");
-    await client.query("SET LOCAL transaction_timeout = '60s'");
+    const timeout = await client.query<{supported:boolean}>("SELECT current_setting('transaction_timeout',true) IS NOT NULL AS supported");
+    if (timeout.rows[0]?.supported) await client.query("SET LOCAL transaction_timeout = '60s'");
     await client.query("SET LOCAL ROLE rupeetrace_workspace");
     await client.query("SELECT set_config('app.tenant',$1,true), set_config('app.actor',$2,true)", [m.tenant,m.login]);
     yield "journal_id,source,event_type,booked_on,account,amount_paise\n";
@@ -44,12 +45,18 @@ export function registerExportRoutes(
   pool: Pool,
   mapError: (err: unknown, reply: FastifyReply) => unknown,
 ) {
+  let activeExports = 0;
   app.get("/api/v1/exports/ledger.csv", async (req, reply) => {
     try {
       const m = member(req);
+      if (activeExports >= 2) return reply.code(429).header("retry-after","5").send({message:"Too many concurrent ledger exports. Retry shortly."});
+      activeExports++;
       reply.header("content-type", "text/csv; charset=utf-8");
       reply.header("content-disposition", 'attachment; filename="rupeetrace-ledger.csv"');
       const stream = Readable.from(streamLedgerCsv(pool, m));
+      const deadline = setTimeout(() => stream.destroy(new Error("Ledger export exceeded its deadline")),60000);
+      deadline.unref();
+      stream.once("close",()=>{clearTimeout(deadline);activeExports--;});
       reply.raw.once("close", () => stream.destroy());
       return reply.send(stream);
     } catch (err) {

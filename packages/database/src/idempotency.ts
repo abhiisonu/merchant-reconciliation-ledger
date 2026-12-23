@@ -16,6 +16,7 @@ export class IdempotencyInFlightError extends Error {
 }
 
 function stableStringify(value: unknown): string {
+  if (value === undefined) return "null";
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
@@ -23,7 +24,7 @@ function stableStringify(value: unknown): string {
     return "[" + value.map(stableStringify).join(",") + "]";
   }
   const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
+  const keys = Object.keys(obj).filter(key => obj[key] !== undefined).sort();
   return (
     "{" +
     keys

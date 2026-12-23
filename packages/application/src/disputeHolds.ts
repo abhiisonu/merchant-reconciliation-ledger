@@ -229,11 +229,13 @@ async function audit(
   );
 }
 export async function listDisputeHolds(client: PoolClient) {
-  const { rows } = await client.query(
-    "SELECT dispute_id AS id FROM dispute_holds ORDER BY booked_on DESC LIMIT 100",
-  );
-  const results = [];
-  for (const row of rows)
-    results.push({ id: row.id, ...(await readHold(client, row.id)) });
-  return results;
+  return (await client.query(`SELECT h.dispute_id AS id,h.payment_id,p.external_id,h.principal::text,h.fee::text,h.booked_on::text,
+    (h.principal-coalesce(sum(e.principal) FILTER(WHERE e.kind IN ('release','loss')),0))::text AS held,
+    (coalesce(sum(e.principal) FILTER(WHERE e.kind='loss'),0)-coalesce(sum(e.principal) FILTER(WHERE e.kind='recovery'),0))::text AS lost,
+    coalesce(sum(e.fee),0)::text AS refunded_fee
+    FROM (SELECT * FROM dispute_holds ORDER BY booked_on DESC,dispute_id LIMIT 100) h
+    JOIN payments p ON p.tenant=h.tenant AND p.id=h.payment_id
+    LEFT JOIN dispute_hold_events e ON e.tenant=h.tenant AND e.dispute_id=h.dispute_id
+    GROUP BY h.tenant,h.dispute_id,h.payment_id,p.external_id,h.principal,h.fee,h.booked_on
+    ORDER BY h.booked_on DESC,h.dispute_id`)).rows;
 }

@@ -64,7 +64,7 @@ export function registerIngestionRoutes(app: FastifyInstance, pool: Pool) {
         pool,
         { tenant: m.tenant, actor: m.login, traceId: req.id },
         { write: true },
-        (client) => rollbackImportBatch(client, id),
+        (client) => withIdempotency(req,reply,client,m.tenant,{id},async()=>({data:await rollbackImportBatch(client,id)})),
       );
     } catch (err) {
       return mapError(err, reply);

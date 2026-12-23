@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
       { ...documentRow, id: "eligible", externalId: "Eligible", remainingPaise: "100" },
     ]),
     "reconciliation/proposals": ["one", "two"].map(id => ({
-      id, key: id, title: id, runId: "sample", ruleId: "RX-BOOK-PAY", ruleVersion: "2.0.0",
+      id, key: id, title: id, runId: "sample", ...(id === "one" ? {} : { ruleId: "RX-BOOK-PAY" }), ruleVersion: "2.0.0",
       date: "2026-12-01", explanation: id, status: "pending",
       confidence: "exact", discrepancyPaise: "0", evidence: ["payment/" + id],
       legs: [["Gateway clearing", "100"], ["Unapplied receipts", "-100"]],

@@ -14,7 +14,7 @@ The included [Render Blueprint](../render.yaml) starts a single free Docker web 
 4. Once Render provides its HTTPS URL, set PUBLIC_ORIGIN to that URL without a trailing slash. The service protects cookie sessions and serves the React frontend from the same origin.
 5. Set PUBLIC_DEMO_URL to the HTTPS origin and run `node scripts/verify-public.mjs`. Then run `pnpm exec playwright test tests/hosted.spec.mjs --workers=1` with the same variable. Verify the new guest workspace, sample import, background processing, approval, balance and tenant isolation. Only add the live URL to the README after these checks pass.
 
-The sandbox allows 300 created guest workspaces per dedicated database, up to 500 submitted source rows (including duplicates and quarantined rows, 512 bytes each) and 150 non-read actions per guest session. These conservative caps protect the free database from unlimited anonymous writes. Monitor usage and plan a new disposable database when capacity is reached. No real merchant or personal data should be uploaded.
+The sandbox allows 300 retained guest workspaces per dedicated database, up to 500 submitted source rows (including duplicates and quarantined rows, 512 bytes each) and 150 non-read actions per guest session. Abandoned empty guest templates are reclaimed after 24 hours once their sessions expire. These conservative caps preserve financial history and protect the free database from unlimited anonymous writes. Monitor usage and plan a new disposable database when populated workspaces reach capacity. No real merchant or personal data should be uploaded.
 
 ## Local reproduction
 

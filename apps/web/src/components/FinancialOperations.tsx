@@ -120,6 +120,7 @@ export function FinancialOperations({
       apiFetch<{
         pending: number;
         retrying: number;
+        deadLetter?: number;
         oldestPending: string | null;
         lastProcessed: string | null;
       }>("razorpay/webhook-status"),
@@ -248,6 +249,7 @@ export function FinancialOperations({
           <p>
             Webhook inbox · {webhookStatus.data.pending} pending ·{" "}
             {webhookStatus.data.retrying} retrying
+            {Boolean(webhookStatus.data.deadLetter) && ` · ${webhookStatus.data.deadLetter} require review`}
             {webhookStatus.data.oldestPending &&
               ` · oldest ${new Date(webhookStatus.data.oldestPending).toLocaleString("en-IN")}`}
             {webhookStatus.data.lastProcessed &&

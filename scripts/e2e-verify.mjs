@@ -5,11 +5,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const BASE = process.env.E2E_URL ?? "http://127.0.0.1:8080";
 
-async function req(path, cookie = "", body = undefined) {
+async function req(path, cookie = "", body = undefined, idempotencyKey) {
   const r = await fetch(`${BASE}${path}`, {
     method: body !== undefined ? "POST" : "GET",
     headers: {
       ...(cookie ? { Cookie: cookie } : {}),
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       ...(body !== undefined
         ? { "Content-Type": "application/json", "X-RupeeTrace-Client": "local" }
         : {}),
@@ -90,10 +91,14 @@ async function approve(cookie, proposals, prefix, record) {
   const { key, evidence, runId } = proposal;
   const body = { key, evidence, runId, outcome: "approved" };
   const path = "/api/v1/reconciliation/proposals/review";
-  const result = await req(path, cookie, body);
+  const idempotencyKey=randomUUID();
+  const result = await req(path, cookie, body,idempotencyKey);
   assert.equal(result.status, 200, JSON.stringify(result.data));
   assert.equal(result.data.outcome, "approved");
   assert.ok(result.data.journalId);
+  const replay=await req(path,cookie,body,idempotencyKey);
+  assert.equal(replay.status,200);
+  assert.equal(replay.data.journalId,result.data.journalId);
   assert.equal((await req(path, cookie, body)).status, 409);
   return key;
 }
@@ -301,6 +306,16 @@ async function verifyBooking(cookie) {
     after.audit.find((a) => a.key === `reverse/${invoice}`)?.detail.reason,
     reason,
   );
+  const replacement = await req("/api/v1/imports",cookie,{csv:["kind,id,reference,date,amount_paise,fee_paise",`invoice,NEW-${id},${id},2026-12-06,${amount},0`,`payment,NEW-P-${id},${id},2026-12-06,${amount},0`].join("\n"),filename:"replacement.csv",autoReconcile:false});
+  assert.equal(replacement.status,200);
+  assert.equal((await req("/api/v1/reconciliation/run",cookie,{})).status,200);
+  const replacementProposals=(await snapshot(cookie)).proposals;
+  await approve(cookie,replacementProposals,"book/",`invoice/NEW-${id}`);
+  await approve(cookie,replacementProposals,"book/",`payment/NEW-P-${id}`);
+  assert.equal((await req("/api/v1/reconciliation/run",cookie,{})).status,200);
+  const allocationProposal=(await snapshot(cookie)).proposals.find(p=>p.key.startsWith("allocate/")&&p.evidence.includes(`payment/NEW-P-${id}`));
+  assert.ok(allocationProposal,"Reversed evidence must not prevent allocation to replacement invoice");
+  assert.ok(allocationProposal.evidence.includes(`invoice/NEW-${id}`));
 }
 async function main() {
   // 1. Health & HTML
@@ -388,7 +403,7 @@ async function main() {
   assert.equal((await readData("/api/v1/fx", other.cookie)).invoices.length, 0);
   const dash = await req("/api/v1/dashboard", analyst.cookie);
   assert.equal(dash.status, 200);
-  assert.equal(dash.data.integrity.healthy, true);
+  assert.equal((await readData("/api/v1/integrity", analyst.cookie)).healthy, true);
 
   const otherDash = await req("/api/v1/dashboard", other.cookie);
   assert.equal(otherDash.status, 200);
@@ -421,6 +436,7 @@ async function main() {
   const paths = openapi.data.paths;
   assert.equal(paths["/api/v1/payments/{id}/returns"].post.parameters[0].name, "id");
   assert.deepEqual(paths["/api/v1/webhooks/gateway"].post.security, [{ signature: [] }]);
+  assert.deepEqual(paths["/api/v1/webhooks/razorpay"].post.security, [{ razorpaySignature: [] }]);
   assert.deepEqual(paths["/api/v1/account-recovery/redeem"].post.security, []);
   assert.equal(paths["/assets/{file}"], undefined);
 
