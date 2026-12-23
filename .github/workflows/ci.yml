@@ -26,6 +26,10 @@ jobs:
       - run: docker compose -f compose.yaml -f compose.multi.yaml --profile demo up -d --build --wait --wait-timeout 120 --scale worker=2
       - run: node scripts/verify-multi-instance.mjs
       - run: node scripts/verify-replica-failover.mjs
+      - name: Verify backup restoration of the quiescent full application
+        run: |
+          docker compose -f compose.yaml -f compose.multi.yaml --profile demo stop app replica worker
+          node scripts/verify-restore.mjs
       - if: failure()
         run: docker compose --profile demo logs --tail 30
 

@@ -559,7 +559,10 @@ export async function verifyIntegrity(
   const fx=await client.query<{mismatches:string}>(`WITH journal_legs AS (SELECT journal_id,jsonb_object_agg(account,amount) legs FROM postings GROUP BY journal_id) SELECT (
     SELECT count(*) FROM fx_invoices i LEFT JOIN (SELECT invoice_id,sum(foreign_minor) minor,sum(carrying_paise) carrying FROM fx_settlements GROUP BY invoice_id) s ON s.invoice_id=i.id
     WHERE coalesce(s.minor,0)>i.foreign_minor OR coalesce(s.carrying,0)<>floor(coalesce(s.minor,0)*i.functional_paise::numeric/i.foreign_minor)
-  )+(SELECT count(*) FROM fx_settlements f LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=f.bank_id WHERE e.id IS NULL OR e.amount<>f.bank_paise OR e.business_date<>f.booked_on)
+  )+(SELECT count(*) FROM fx_settlements f LEFT JOIN evidence e ON e.kind='bank' AND e.external_id=f.bank_id WHERE e.id IS NULL OR e.amount<>f.bank_paise OR e.business_date<>f.booked_on
+    OR EXISTS(SELECT FROM rolled_back_evidence r WHERE r.kind='bank' AND r.external_id=f.bank_id)
+    OR EXISTS(SELECT FROM settlements s WHERE s.bank_external_id=f.bank_id)
+    OR EXISTS(SELECT FROM gateway_offset_batches b WHERE b.bank_external_id=f.bank_id))
   +(SELECT count(*) FROM fx_invoices i LEFT JOIN journal_legs j ON j.journal_id=i.journal_id WHERE j.legs IS DISTINCT FROM jsonb_build_object('FX receivables',i.functional_paise,'Revenue',-i.functional_paise))
   +(SELECT count(*) FROM fx_settlements f LEFT JOIN journal_legs j ON j.journal_id=f.journal_id WHERE j.legs IS DISTINCT FROM jsonb_strip_nulls(jsonb_build_object('Bank',f.bank_paise,'Processing fees',nullif(f.fee_paise,0),'FX receivables',nullif(-f.carrying_paise,0),'Realized FX gain',CASE WHEN f.bank_paise::numeric+f.fee_paise>f.carrying_paise THEN f.carrying_paise::numeric-f.bank_paise-f.fee_paise END,'Realized FX loss',CASE WHEN f.bank_paise::numeric+f.fee_paise<f.carrying_paise THEN f.carrying_paise::numeric-f.bank_paise-f.fee_paise END))) AS mismatches`);
   checks.push({name:"fx_ledger_integrity",passed:fx.rows[0]!.mismatches==="0",detail:`${fx.rows[0]!.mismatches} foreign invoice or settlement discrepancies`});

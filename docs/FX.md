@@ -6,4 +6,6 @@ The exchange quote is a rational number of INR paise per foreign minor unit. For
 
 An administrator can settle part or all of the receivable against an independently imported, unused INR bank credit, specifying the foreign amount settled, conversion fee and statement reference. Partial carrying values use cumulative allocation, with the final settlement absorbing any rounding remainder. The journal debits bank and fees, credits foreign receivables and recognizes the actual realized exchange gain or loss. Database constraints prevent credit reuse and inconsistent journal entries.
 
+Bank evidence supporting a posted foreign settlement cannot be invalidated by an import rollback, even through a direct runtime database write. The integrity report checks for invalidated or multiply used credits as well as the exact journal legs and carrying amounts.
+
 Provider exchange quotations and conversion statements must be obtained independently. This workflow does not initiate foreign payments, support foreign bank account balances or perform period-end unrealized currency revaluation.

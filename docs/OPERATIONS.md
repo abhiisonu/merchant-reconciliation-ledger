@@ -26,7 +26,7 @@ Run from the repository root in PowerShell. Use a new target database for every 
 docker compose exec -T db psql -U rupeetrace -d rupeetrace_drill -c "SELECT count(*), sum(amount) FROM postings"
 ```
 
-The restore script refuses an existing target. The application stays connected to the original database. An earlier recovery drill compared 13 migrations and 28 public tables (the current schema has 47 migration records through `046_fx_ledger.sql`), with matching ordered checksums of 132 postings and 135 audit events in the two databases.
+The restore script refuses an existing target. The application stays connected to the original database. The automated recovery check now compares SHA-256 row fingerprints and counts for every public table, checks sequence values and their `is_called` state, verifies balanced journals and archive digests, and checks restored tenant isolation. The check is part of CI after the API replicas and workers stop. Run it on a quiescent disposable database because concurrent changes invalidate source-to-restore parity.
 
 ## Performance
 

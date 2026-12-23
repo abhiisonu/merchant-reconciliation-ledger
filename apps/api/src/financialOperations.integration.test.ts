@@ -9,6 +9,7 @@ import {
   runReconciliation,
   verifyIntegrity,
   traceCredit,
+  rollbackImportBatch,
 } from "@rupeetrace/application";
 import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
@@ -948,7 +949,7 @@ it("books foreign invoices and exact partial INR settlements with realized FX di
       remoteAddress: requestAddress,
       payload,
     });
-  await withTransaction(pool, ctx, { write: true }, (client) =>
+  const bankImport = await withTransaction(pool, ctx, { write: true }, (client) =>
     importCsv(client, {
       filename: "fx-bank.csv",
       autoReconcile: false,
@@ -993,6 +994,15 @@ it("books foreign invoices and exact partial INR settlements with realized FX di
   };
   const final = await fxPost("invoices/" + id + "/settlements", second);
   expect(final.statusCode, final.body).toBe(200);
+  await expect(withTransaction(pool, ctx, { write: true }, (client) =>
+    rollbackImportBatch(client, bankImport.batchId),
+  )).rejects.toThrow("already has posted ledger or subledger activity");
+  await expect(withTransaction(pool, ctx, { write: true }, (client) =>
+    client.query("INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)", [bankImport.batchId]),
+  )).rejects.toThrow("Cannot invalidate bank evidence used for FX settlement");
+  await expect(withTransaction(pool, ctx, { write: true, isolation: "REPEATABLE READ" }, (client) =>
+    client.query("INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)", [bankImport.batchId]),
+  )).rejects.toThrow("Bank evidence rollback requires READ COMMITTED");
   expect(
     (
       await fxPost("invoices/" + id + "/settlements", {

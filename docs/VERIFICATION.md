@@ -45,3 +45,7 @@ The local gateway test verifies both credit and debit adjustments in the same po
 The local package verification passed 168 tests (73 API, 56 web, 30 domain, 6 database and 3 application). PostgreSQL integration checks include temporary principal holds, release and final loss, partial foreign currency settlement and realized gains/losses, shared rate limiting and concurrent gateway synchronization. Provider operations use a contract simulator.
 
 Two API replicas and two workers against one disposable PostgreSQL cluster completed a 60-second load run with 74,323 requests and zero errors. The shared limiter returned eight expected HTTP 429 responses during its separate rate-limit probe. Stopping and restarting the second API preserved the shared session and job execution. See [benchmarks](BENCHMARKS.md).
+
+## Recovery and foreign settlement regression
+
+The HTTP end-to-end scenario posts a synthetic USD invoice, imports independent INR bank evidence, checks administrative authorization, settles the invoice, replays the same request, validates exact account deltas and verifies tenant isolation. Its populated disposable database was backed up and restored with matching row fingerprints across 50 tables and matching state for four sequences. CI runs the same restoration check after stopping the API replicas and workers. The integration suite verifies that direct runtime writes and import rollback requests cannot invalidate bank evidence attached to a foreign currency settlement.

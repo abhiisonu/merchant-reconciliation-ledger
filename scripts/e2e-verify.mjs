@@ -363,6 +363,29 @@ async function main() {
 
   // 7. Verify proposals, dashboard, integrity, and cross-tenant isolation
   await verifyBooking(analyst.cookie);
+  const fxId = randomUUID();
+  const fxBankId = `FX-${fxId}`;
+  const fxBankImport = await req("/api/v1/imports", admin.cookie, {
+    csv: `kind,id,reference,date,amount_paise,fee_paise\nbank,${fxBankId},${fxBankId},2026-12-06,84000,0`,
+    filename: "fx-settlement.csv",
+    autoReconcile: false,
+  });
+  assert.equal(fxBankImport.status, 200);
+  assert.equal(fxBankImport.data.inserted, 1);
+  const fxInvoice = {id: fxId, reference: fxBankId, currency: "USD", foreignMinor: "1000", quoteNumerator: "83", quoteDenominator: "1", quoteSource: "Synthetic dated conversion quote", date: "2026-12-05"};
+  assert.equal((await req("/api/v1/fx/invoices", analyst.cookie, fxInvoice)).status, 403);
+  const fxBefore = await snapshot(admin.cookie);
+  const fxBooked = await req("/api/v1/fx/invoices", admin.cookie, fxInvoice);
+  assert.equal(fxBooked.status, 200, JSON.stringify(fxBooked.data));
+  const fxSettlePath = `/api/v1/fx/invoices/${fxId}/settlements`;
+  const fxSettlement = {id: randomUUID(), bankId: fxBankId, foreignMinor: "1000", feePaise: "100", evidenceReference: "Synthetic bank conversion statement"};
+  const fxSettled = await req(fxSettlePath, admin.cookie, fxSettlement);
+  assert.equal(fxSettled.status, 200, JSON.stringify(fxSettled.data));
+  assert.equal((await req(fxSettlePath, admin.cookie, fxSettlement)).data.journalId, fxSettled.data.journalId);
+  checkBalances(fxBefore, await snapshot(admin.cookie), {Bank: 84000n, Revenue: -83000n, "Processing fees": 100n, "Realized FX gain": -1100n});
+  const fxView = await readData("/api/v1/fx", admin.cookie);
+  assert.equal(fxView.invoices.find(row => row.id === fxId)?.remaining, "0");
+  assert.equal((await readData("/api/v1/fx", other.cookie)).invoices.length, 0);
   const dash = await req("/api/v1/dashboard", analyst.cookie);
   assert.equal(dash.status, 200);
   assert.equal(dash.data.integrity.healthy, true);
@@ -409,7 +432,7 @@ async function main() {
   );
 
   console.log(
-    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job, approval, allocation, settlement fees, refunds, chargebacks, ledger balances, unallocation, reversal, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
+    "E2E verification passed: health, SPA, auth, RBAC, CSV import, worker job, approval, allocation, settlement fees, refunds, chargebacks, foreign currency settlement, ledger balances, unallocation, reversal, OpenAPI, Prometheus histograms, integrity, and tenant isolation.",
   );
 }
 

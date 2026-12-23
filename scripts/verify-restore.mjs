@@ -14,9 +14,32 @@ function run(...args) {
 function psql(db, sql) {
   return execFileSync(
     "docker",
-    ["exec", container, "psql", "-X", "-U", "rupeetrace", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql],
+    ["exec", container, "psql", "-X", "-q", "-U", "rupeetrace", "-d", db, "-v", "ON_ERROR_STOP=1", "-tAc", sql],
     { encoding: "utf8" },
   ).trim();
+}
+
+// Fingerprint every application table, including newly added financial and
+// identity tables. Only digests and counts leave PostgreSQL, never row contents.
+function tableFingerprints(db) {
+  const statements = psql(db, `SELECT format(
+    'SELECT %L AS name, count(*)::text AS rows, encode(sha256(convert_to(coalesce(string_agg(digest, '''' ORDER BY digest COLLATE "C"), ''''), ''UTF8'')), ''hex'') AS digest FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text, ''UTF8'')), ''hex'') AS digest FROM %I.%I t) hashes',
+    schemaname || '.' || tablename, schemaname, tablename)
+    FROM pg_tables WHERE schemaname='public' ORDER BY tablename COLLATE "C"`);
+  if (!statements) throw new Error("No application tables found");
+  return JSON.parse(psql(db, `SET TIME ZONE 'UTC'; SELECT json_agg(f ORDER BY name COLLATE "C") FROM (${statements.split(/\r?\n/).join(" UNION ALL ")}) f`));
+}
+
+function sequenceFingerprints(db) {
+  const statements = psql(db, `SELECT format('SELECT %L AS name, last_value::text, is_called FROM %I.%I', schemaname || '.' || sequencename, schemaname, sequencename) FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename COLLATE "C"`);
+  if (!statements) throw new Error("No application sequences found");
+  return JSON.parse(psql(db, `SELECT json_agg(s ORDER BY name COLLATE "C") FROM (${statements.split(/\r?\n/).join(" UNION ALL ")}) s`));
+}
+
+function compare(name, source, restored) {
+  if (JSON.stringify(source) !== JSON.stringify(restored)) {
+    throw new Error(`Restore ${name} parity check failed`);
+  }
 }
 
 const verificationQuery = `
@@ -68,6 +91,10 @@ try {
       dst.preserved_docs_corrupt || JSON.stringify(src) !== JSON.stringify(dst)) {
     throw new Error("Restore integrity or source parity check failed");
   }
+  const tables = tableFingerprints("rupeetrace");
+  compare("table data", tables, tableFingerprints(restoreDb));
+  const sequences = sequenceFingerprints("rupeetrace");
+  compare("sequence", sequences, sequenceFingerprints(restoreDb));
   const isolated = psql(restoreDb, `
     BEGIN;
     SET LOCAL ROLE rupeetrace_workspace;
@@ -76,7 +103,7 @@ try {
     ROLLBACK;
   `);
   if (!isolated.split(/\r?\n/).includes("0")) throw new Error("Restored tenant policy failed");
-  console.log("Restore verified", JSON.stringify(dst));
+  console.log(`Restore verified: ${tables.length} tables and ${sequences.length} sequences match, accounting and tenant isolation checks passed.`);
 } finally {
   try {
     run("rm", "-f", archive);
