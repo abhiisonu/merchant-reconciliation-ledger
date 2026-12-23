@@ -12,6 +12,7 @@ import { z } from "zod";
 import { member } from "../access.js";
 import {
   RazorpayApi,
+  providerId,
   razorpayConfig,
   validRazorpaySignature,
   type RazorpayLink,
@@ -54,20 +55,40 @@ type Refund = {
 const linkFields =
   "id,amount::text,description,provider_id,url,status,payment_id,payment_reference";
 const refundFields = "id,link_id,amount::text,provider_id,status";
-const providerEvent = z.object({
-  event: z.string(),
-  payload: z.object({
-    payment_link: z
-      .object({
-        entity: z.object({ reference_id: z.string(), id: z.string() }),
-      })
-      .optional(),
-    dispute: z.object({ entity: z.object({ id: z.string() }) }).optional(),
-    refund: z
-      .object({ entity: z.object({ id: z.string(), payment_id: z.string() }) })
-      .optional(),
-  }),
-});
+const providerEvent = z
+  .object({
+    event: z.string().min(1).max(128),
+    payload: z.object({
+      payment_link: z
+        .object({
+          entity: z.object({
+            reference_id: z.string().max(100).nullish(),
+            id: providerId("plink"),
+          }),
+        })
+        .optional(),
+      dispute: z
+        .object({ entity: z.object({ id: providerId("disp") }) })
+        .optional(),
+      refund: z
+        .object({
+          entity: z.object({
+            id: providerId("rfnd"),
+            payment_id: providerId("pay"),
+          }),
+        })
+        .optional(),
+    }),
+  })
+  .refine(
+    ({ event, payload }) => {
+      if (event.startsWith("payment_link.")) return !!payload.payment_link;
+      if (event.startsWith("payment.dispute.")) return !!payload.dispute;
+      if (event.startsWith("refund.")) return !!payload.refund;
+      return true;
+    },
+    { message: "Known Razorpay event is missing its resource identifier" },
+  );
 function conflict(message: string): never {
   throw new ConflictError(message);
 }
@@ -282,6 +303,163 @@ export async function syncCollectedPayments(
   return links.length;
 }
 type Context = { tenant: string; actor: string };
+// Resolve provider resources outside the database transaction; the lease fences
+// an obsolete processor before it can commit a business transition.
+async function resolveProviderEvent(
+  pool: Pool,
+  ctx: Context,
+  api: RazorpayApi,
+  event: z.infer<typeof providerEvent>,
+) {
+  const tx = <T>(
+    context: Context,
+    write: boolean,
+    fn: (client: PoolClient) => Promise<T>,
+  ) => withTransaction(pool, context, { write }, fn);
+  let apply: ((client: PoolClient) => Promise<unknown>) | undefined;
+  if (event.event.startsWith("payment.dispute.") && event.payload.dispute) {
+    const dispute = await api.getDispute(event.payload.dispute.entity.id);
+    apply = (client) => storeDispute(client, dispute);
+  } else if (
+    event.event.startsWith("payment_link.") &&
+    event.payload.payment_link
+  ) {
+    const ref = uuid.safeParse(event.payload.payment_link.entity.reference_id);
+    if (ref.success) {
+      const local = await tx(
+        ctx,
+        false,
+        async (client) =>
+          (
+            await client.query<Link>(
+              `SELECT ${linkFields} FROM razorpay_links WHERE id=$1`,
+              [ref.data],
+            )
+          ).rows[0],
+      );
+      if (local) {
+        const remote = await api.getLink(event.payload.payment_link.entity.id);
+        const payment = await verifiedPayment(api, remote);
+        apply = (client) => applyLink(client, local, remote, payment);
+      }
+    }
+  } else if (event.event.startsWith("refund.") && event.payload.refund) {
+    const entity = event.payload.refund.entity;
+    const local = await tx(
+      ctx,
+      false,
+      async (client) =>
+        (
+          await client.query<Link>(
+            `SELECT ${linkFields} FROM razorpay_links WHERE payment_id=$1`,
+            [entity.payment_id],
+          )
+        ).rows[0],
+    );
+    if (local) {
+      const remote = await api.getRefund(entity.payment_id, entity.id);
+      apply = (client) => applyRefund(client, local, remote);
+    } else {
+      // Refund events can be delivered before the payment-link capture event.
+      const remoteLink = await api.findLinkByPayment(entity.payment_id);
+      if (remoteLink) {
+        const pending = await tx(
+          ctx,
+          false,
+          async (client) =>
+            (
+              await client.query<Link>(
+                `SELECT ${linkFields} FROM razorpay_links WHERE id=$1`,
+                [remoteLink.reference_id],
+              )
+            ).rows[0],
+        );
+        if (pending) {
+          const payment = await verifiedPayment(api, remoteLink);
+          const remoteRefund = await api.getRefund(
+            entity.payment_id,
+            entity.id,
+          );
+          apply = async (client) => {
+            const captured = await applyLink(
+              client,
+              pending,
+              remoteLink,
+              payment,
+            );
+            return applyRefund(client, captured, remoteRefund);
+          };
+        }
+      }
+    }
+  }
+  return apply;
+}
+
+export async function processRazorpayInbox(
+  pool: Pool,
+  cfg: NonNullable<ReturnType<typeof razorpayConfig>>,
+  api = new RazorpayApi(cfg),
+) {
+  const ctx = { tenant: cfg.tenant, actor: "webhook:razorpay" };
+  const tx = <T>(fn: (client: PoolClient) => Promise<T>) =>
+    withTransaction(pool, ctx, { write: true }, fn);
+  let completed = 0,
+    failed = 0;
+  for (let i = 0; i < 10; i++) {
+    const token = randomUUID();
+    const job = await tx(
+      async (client) =>
+        (
+          await client.query<{ id: string; payload: unknown }>(
+            `
+      UPDATE razorpay_events SET lease_token=$1,lease_until=now()+interval '2 minutes'
+      WHERE tenant=current_setting('app.tenant') AND id=(
+        SELECT id FROM razorpay_events WHERE status='pending' AND next_at<=now()
+        AND (lease_until IS NULL OR lease_until<=now()) ORDER BY next_at,received_at,id
+        LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id,payload`,
+            [token],
+          )
+        ).rows[0],
+    );
+    if (!job) break;
+    try {
+      const apply = await resolveProviderEvent(
+        pool,
+        ctx,
+        api,
+        providerEvent.parse(job.payload),
+      );
+      const applied = await tx(async (client) => {
+        await lockReconciliation(client);
+        const lease = await client.query(
+          "SELECT 1 FROM razorpay_events WHERE id=$1 AND status='pending' AND lease_token=$2 AND lease_until>now() FOR UPDATE",
+          [job.id, token],
+        );
+        if (!lease.rowCount) return false;
+        if (apply) await apply(client);
+        await client.query(
+          "UPDATE razorpay_events SET status='completed',payload=NULL,lease_token=NULL,lease_until=NULL,processed_at=now() WHERE id=$1",
+          [job.id],
+        );
+        return true;
+      });
+      if (applied) completed++;
+    } catch {
+      failed++;
+      await tx(async (client) => {
+        await client.query(
+          `UPDATE razorpay_events SET attempts=attempts+1,lease_token=NULL,lease_until=NULL,
+          next_at=now()+make_interval(secs=>least(3600,30*power(2,least(attempts,7))::integer))
+          WHERE id=$1 AND lease_token=$2`,
+          [job.id, token],
+        );
+      });
+    }
+  }
+  return { completed, failed };
+}
+
 export function registerRazorpayRoutes(
   app: FastifyInstance,
   pool: Pool,
@@ -507,6 +685,27 @@ export function registerRazorpayRoutes(
       return mapError(error, reply);
     }
   });
+  app.get("/api/v1/razorpay/webhook-status", async (req, reply) => {
+    const s = service(req, reply, true);
+    if (!s) return;
+    try {
+      return await tx(
+        s.ctx,
+        false,
+        async (client) =>
+          (
+            await client.query(`SELECT
+        count(*) FILTER(WHERE status='pending')::int AS pending,
+        count(*) FILTER(WHERE status='pending' AND attempts>0)::int AS retrying,
+        min(received_at) FILTER(WHERE status='pending') AS "oldestPending",
+        max(processed_at) AS "lastProcessed"
+        FROM razorpay_events`)
+          ).rows[0],
+      );
+    } catch (error) {
+      return mapError(error, reply);
+    }
+  });
   app.register(async (scope) => {
     scope.addContentTypeParser(
       "application/json",
@@ -561,96 +760,10 @@ export function registerRazorpayRoutes(
           return reply.code(400).send({ message: "Invalid webhook JSON" });
         }
         const event = providerEvent.parse(decoded);
-        const api = apiFactory(cfg);
-        let apply: ((client: PoolClient) => Promise<unknown>) | undefined;
-        if (
-          event.event.startsWith("payment.dispute.") &&
-          event.payload.dispute
-        ) {
-          const dispute = await api.getDispute(event.payload.dispute.entity.id);
-          apply = (client) => storeDispute(client, dispute);
-        } else if (
-          event.event.startsWith("payment_link.") &&
-          event.payload.payment_link
-        ) {
-          const ref = uuid.safeParse(
-            event.payload.payment_link.entity.reference_id,
-          );
-          if (ref.success) {
-            const local = await tx(
-              ctx,
-              false,
-              async (client) =>
-                (
-                  await client.query<Link>(
-                    `SELECT ${linkFields} FROM razorpay_links WHERE id=$1`,
-                    [ref.data],
-                  )
-                ).rows[0],
-            );
-            if (local) {
-              const remote = await api.getLink(
-                event.payload.payment_link.entity.id,
-              );
-              const payment = await verifiedPayment(api, remote);
-              apply = (client) => applyLink(client, local, remote, payment);
-            }
-          }
-        } else if (event.event.startsWith("refund.") && event.payload.refund) {
-          const entity = event.payload.refund.entity;
-          const local = await tx(
-            ctx,
-            false,
-            async (client) =>
-              (
-                await client.query<Link>(
-                  `SELECT ${linkFields} FROM razorpay_links WHERE payment_id=$1`,
-                  [entity.payment_id],
-                )
-              ).rows[0],
-          );
-          if (local) {
-            const remote = await api.getRefund(entity.payment_id, entity.id);
-            apply = (client) => applyRefund(client, local, remote);
-          } else {
-            // Refund events can be delivered before the payment-link capture event.
-            const remoteLink = await api.findLinkByPayment(entity.payment_id);
-            if (remoteLink) {
-              const pending = await tx(
-                ctx,
-                false,
-                async (client) =>
-                  (
-                    await client.query<Link>(
-                      `SELECT ${linkFields} FROM razorpay_links WHERE id=$1`,
-                      [remoteLink.reference_id],
-                    )
-                  ).rows[0],
-              );
-              if (pending) {
-                const payment = await verifiedPayment(api, remoteLink);
-                const remoteRefund = await api.getRefund(
-                  entity.payment_id,
-                  entity.id,
-                );
-                apply = async (client) => {
-                  const captured = await applyLink(
-                    client,
-                    pending,
-                    remoteLink,
-                    payment,
-                  );
-                  return applyRefund(client, captured, remoteRefund);
-                };
-              }
-            }
-          }
-        }
         return await tx(ctx, true, async (client) => {
-          await lockReconciliation(client);
           const claim = await client.query(
-            "INSERT INTO razorpay_events(id,digest) VALUES($1,$2) ON CONFLICT(tenant,id) DO NOTHING",
-            [eventId, digest],
+            "INSERT INTO razorpay_events(id,digest,status,payload) VALUES($1,$2,'pending',$3::jsonb) ON CONFLICT(tenant,id) DO NOTHING",
+            [eventId, digest, JSON.stringify(event)],
           );
           const stored = (
             await client.query<{ digest: string }>(
@@ -659,9 +772,7 @@ export function registerRazorpayRoutes(
             )
           ).rows[0];
           if (stored?.digest !== digest) conflict("Event ID conflict");
-          if (!claim.rowCount) return { status: "duplicate" };
-          if (apply) await apply(client);
-          return { status: "accepted" };
+          return { status: claim.rowCount ? "accepted" : "duplicate" };
         });
       } catch (error) {
         return mapError(error, reply);

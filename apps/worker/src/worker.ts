@@ -281,7 +281,8 @@ async function main() {
         wakeSleep = null;
         r();
       }, env.WORKER_POLL_MS);
-      sleepTimer.unref?.();
+      // Keep the worker alive between polls even when failover closes every
+      // database socket. Shutdown explicitly clears and wakes this timer.
     });
   }
 }

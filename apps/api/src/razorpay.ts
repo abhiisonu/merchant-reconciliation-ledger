@@ -87,7 +87,7 @@ export function razorpayBankConfig(env = process.env) {
     !key ||
     !secret ||
     !account ||
-    !/^\d{6,30}$/.test(account) ||
+    !/^[A-Za-z0-9]{6,30}$/.test(account) ||
     !new RegExp("^rzp_" + gateway.mode + "_[A-Za-z0-9]+$").test(key)
   )
     return undefined;

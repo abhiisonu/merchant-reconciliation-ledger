@@ -10,7 +10,10 @@ import {
   indiaDate,
 } from "./razorpay.js";
 import { storeDispute } from "./routes/financialOperations.js";
-import { syncCollectedPayments } from "./routes/razorpayRoutes.js";
+import {
+  processRazorpayInbox,
+  syncCollectedPayments,
+} from "./routes/razorpayRoutes.js";
 
 type Job = "bank" | "disputes" | "payments";
 type Factory = (
@@ -135,27 +138,44 @@ export function startGatewaySync(
   pool: Pool,
   log: Pick<FastifyBaseLogger, "warn">,
 ) {
-  if (process.env.RAZORPAY_SYNC_ENABLED !== "true" || !razorpayConfig())
-    return async () => {};
+  const cfg = razorpayConfig();
+  if (!cfg) return async () => {};
   let active: Promise<unknown> | undefined;
+  let inbox: Promise<unknown> | undefined;
   let stopped = false;
   const tick = () => {
-    if (stopped || active) return;
+    if (stopped || active || process.env.RAZORPAY_SYNC_ENABLED !== "true")
+      return;
     active = runGatewaySyncCycle(pool)
       .catch(() => log.warn("Gateway synchronization cycle failed"))
       .finally(() => {
         active = undefined;
       });
   };
+  const tickInbox = () => {
+    if (stopped || inbox) return;
+    inbox = processRazorpayInbox(pool, cfg)
+      .then((result) => {
+        if (result.failed) log.warn("Razorpay webhook processing will retry");
+      })
+      .catch(() => log.warn("Razorpay webhook inbox cycle failed"))
+      .finally(() => {
+        inbox = undefined;
+      });
+  };
   const timer = setInterval(tick, 60_000);
+  const inboxTimer = setInterval(tickInbox, 2_000);
   timer.unref();
+  inboxTimer.unref();
   tick();
+  tickInbox();
   return async () => {
     stopped = true;
     clearInterval(timer);
-    if (active)
+    clearInterval(inboxTimer);
+    if (active || inbox)
       await Promise.race([
-        active,
+        Promise.allSettled([active, inbox]),
         new Promise<void>((resolve) => setTimeout(resolve, 30000).unref()),
       ]);
   };

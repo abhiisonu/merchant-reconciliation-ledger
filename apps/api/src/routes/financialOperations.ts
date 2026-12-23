@@ -87,7 +87,7 @@ export async function storeDispute(
     previous &&
     ["won", "lost", "closed"].includes(previous.status) &&
     previous.phase === dispute.phase &&
-    ["open", "under_review"].includes(dispute.status)
+      ["open", "under_review", "action_required"].includes(dispute.status)
   )
     return previous;
   await client.query(

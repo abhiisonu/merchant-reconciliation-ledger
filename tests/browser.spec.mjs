@@ -299,6 +299,7 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
     const method=route.request().method();
     if(path.endsWith("/finance/status"))return route.fulfill({json:{enabled:true,bankEnabled:true,canManage:true}});
     if(path.endsWith("/sync-status"))return route.fulfill({json:{enabled:true,jobs:[{job:"bank",last_success:"2026-12-22T10:00:00Z",failures:0}]}});
+    if(path.endsWith("/webhook-status"))return route.fulfill({json:{pending:2,retrying:1,oldestPending:null,lastProcessed:null}});
     if(path.endsWith("/holds"))return route.fulfill({json:holdRows});
     if(path.endsWith("/holds/disp_Hold/loss")){holdRows[0]={...holdRows[0],held:"0",lost:"500"};return route.fulfill({json:{journalId:"703"}});}
 
@@ -372,6 +373,7 @@ test("Razorpay collection is disabled in the demo and the merchant controls hand
   await modal.getByRole("button",{name:"Confirm refund"}).click();
   await expect(modal.getByText(/rfnd_Test/)).toBeVisible();
   await modal.getByRole("button",{name:"Bank sync, offsets and disputes"}).click();
+  await expect(modal.getByText("Webhook inbox · 2 pending · 1 retrying")).toBeVisible();
   await modal.getByRole("button",{name:"Sync bank"}).click();
   await expect(modal.getByText(/BANK123456/).first()).toBeVisible();
   await modal.getByLabel("Settlement date",{exact:true}).first().fill("2026-12-22");

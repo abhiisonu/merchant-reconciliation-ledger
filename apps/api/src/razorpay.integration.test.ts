@@ -12,7 +12,10 @@ import {
 import { createPgPool, withTransaction } from "@rupeetrace/database";
 import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
-import { registerRazorpayRoutes } from "./routes/razorpayRoutes.js";
+import {
+  processRazorpayInbox,
+  registerRazorpayRoutes,
+} from "./routes/razorpayRoutes.js";
 import { RazorpayApi, razorpayConfig } from "./razorpay.js";
 import { isolatedTestDatabaseUrl } from "./testDatabase.js";
 
@@ -243,6 +246,9 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
     (await webhook("payment_link.paid", event, "evt-capture", false))
       .statusCode,
   ).toBe(401);
+  expect(
+    (await webhook("refund.processed", {}, "evt-malformed")).statusCode,
+  ).toBe(400);
   // Simulate an independently initiated refund arriving before the payment notification.
   refunds.set("external-refund", {
     id: "rfnd_External",
@@ -258,6 +264,55 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
     "evt-early-refund",
   );
   expect(early.statusCode, early.body).toBe(200);
+  const cfg = razorpayConfig()!;
+  const inboxApi = new RazorpayApi(cfg, mockFetch);
+  const failed = await processRazorpayInbox(
+    pool,
+    cfg,
+    new RazorpayApi(cfg, async () => {
+      throw new Error("simulated transport outage");
+    }),
+  );
+  expect(failed).toEqual({ completed: 0, failed: 1 });
+  expect(
+    (
+      await pool.query(
+        "SELECT status,attempts FROM razorpay_events WHERE tenant=$1 AND id='evt-early-refund'",
+        [tenant],
+      )
+    ).rows[0],
+  ).toEqual({ status: "pending", attempts: 1 });
+  const status = await app.inject({
+    url: "/api/v1/razorpay/webhook-status",
+    headers: { cookie },
+  });
+  expect(status.statusCode).toBe(200);
+  expect(status.json()).toMatchObject({ pending: 1, retrying: 1 });
+  expect(
+    (
+      await app.inject({
+        url: "/api/v1/razorpay/webhook-status",
+        headers: { cookie: analystCookie },
+      })
+    ).statusCode,
+  ).toBe(403);
+  await pool.query(
+    "UPDATE razorpay_events SET next_at=now() WHERE tenant=$1 AND id='evt-early-refund'",
+    [tenant],
+  );
+  const processors = await Promise.all([
+    processRazorpayInbox(pool, cfg, inboxApi),
+    processRazorpayInbox(pool, cfg, inboxApi),
+  ]);
+  expect(processors.reduce((sum, result) => sum + result.completed, 0)).toBe(1);
+  expect(
+    (
+      await pool.query(
+        "SELECT status,payload FROM razorpay_events WHERE tenant=$1 AND id='evt-early-refund'",
+        [tenant],
+      )
+    ).rows[0],
+  ).toEqual({ status: "completed", payload: null });
   expect((await post("links/" + id + "/sync", {})).json().status).toBe("paid");
   const capture = await webhook("payment_link.paid", event, "evt-capture");
   expect(capture.statusCode, capture.body).toBe(200);
@@ -267,6 +322,10 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
   expect(
     (await webhook("payment_link.expired", event, "evt-capture")).statusCode,
   ).toBe(409);
+  expect(await processRazorpayInbox(pool, cfg, inboxApi)).toEqual({
+    completed: 1,
+    failed: 0,
+  });
   expect((await post("links/" + id + "/sync", {})).json().status).toBe("paid");
   expect(
     (
@@ -345,6 +404,10 @@ it("recovers creation and refund responses; verifies capture, replay, tenant sco
       )
     ).statusCode,
   ).toBe(200);
+  expect(await processRazorpayInbox(pool, cfg, inboxApi)).toEqual({
+    completed: 1,
+    failed: 0,
+  });
   const list = await app.inject({
     url: "/api/v1/razorpay/links",
     headers: { cookie },

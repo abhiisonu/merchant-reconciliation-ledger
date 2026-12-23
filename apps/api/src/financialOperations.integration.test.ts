@@ -13,8 +13,11 @@ import {
 } from "@rupeetrace/application";
 import { provision, registerAccess } from "./access.js";
 import { buildApp } from "./app.js";
-import { registerRazorpayRoutes } from "./routes/razorpayRoutes.js";
-import { RazorpayApi } from "./razorpay.js";
+import {
+  processRazorpayInbox,
+  registerRazorpayRoutes,
+} from "./routes/razorpayRoutes.js";
+import { RazorpayApi, razorpayConfig } from "./razorpay.js";
 import { runGatewaySyncCycle } from "./gatewaySync.js";
 import { PostgresRateLimitStore } from "./rateLimit.js";
 import { registerFxRoutes } from "./routes/fxRoutes.js";
@@ -26,7 +29,7 @@ const pool = createPgPool(isolatedTestDatabaseUrl()),
   app = buildApp(pool);
 const original = { ...process.env };
 const secret = "fixture-signature-only";
-const account = "123456789012";
+const account = "RXTEST123456";
 const timestamp = Date.parse("2026-05-30T12:00:00+05:30") / 1000;
 const base = {
   currency: "INR",
@@ -384,6 +387,10 @@ it("synchronizes independent bank evidence, resolves disputes and atomically pos
     });
   expect((await signed()).statusCode).toBe(200);
   expect((await signed()).json().status).toBe("duplicate");
+  const cfg = razorpayConfig()!;
+  expect(
+    await processRazorpayInbox(pool, cfg, new RazorpayApi(cfg, fakeFetch)),
+  ).toEqual({ completed: 1, failed: 0 });
   const input = { date: "2026-05-30", utr: "BANK123456" };
   const preview = await post("offsets/preview", input);
   expect(preview.statusCode, preview.body).toBe(200);
@@ -949,16 +956,20 @@ it("books foreign invoices and exact partial INR settlements with realized FX di
       remoteAddress: requestAddress,
       payload,
     });
-  const bankImport = await withTransaction(pool, ctx, { write: true }, (client) =>
-    importCsv(client, {
-      filename: "fx-bank.csv",
-      autoReconcile: false,
-      csv: [
-        "kind,id,reference,date,amount_paise,fee_paise",
-        "bank,fx_bank1,FXBANK111,2026-06-01,42500,0",
-        "bank,fx_bank2,FXBANK222,2026-06-02,40500,0",
-      ].join("\n"),
-    }),
+  const bankImport = await withTransaction(
+    pool,
+    ctx,
+    { write: true },
+    (client) =>
+      importCsv(client, {
+        filename: "fx-bank.csv",
+        autoReconcile: false,
+        csv: [
+          "kind,id,reference,date,amount_paise,fee_paise",
+          "bank,fx_bank1,FXBANK111,2026-06-01,42500,0",
+          "bank,fx_bank2,FXBANK222,2026-06-02,40500,0",
+        ].join("\n"),
+      }),
   );
   const id = randomUUID(),
     invoice = {
@@ -994,15 +1005,31 @@ it("books foreign invoices and exact partial INR settlements with realized FX di
   };
   const final = await fxPost("invoices/" + id + "/settlements", second);
   expect(final.statusCode, final.body).toBe(200);
-  await expect(withTransaction(pool, ctx, { write: true }, (client) =>
-    rollbackImportBatch(client, bankImport.batchId),
-  )).rejects.toThrow("already has posted ledger or subledger activity");
-  await expect(withTransaction(pool, ctx, { write: true }, (client) =>
-    client.query("INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)", [bankImport.batchId]),
-  )).rejects.toThrow("Cannot invalidate bank evidence used for FX settlement");
-  await expect(withTransaction(pool, ctx, { write: true, isolation: "REPEATABLE READ" }, (client) =>
-    client.query("INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)", [bankImport.batchId]),
-  )).rejects.toThrow("Bank evidence rollback requires READ COMMITTED");
+  await expect(
+    withTransaction(pool, ctx, { write: true }, (client) =>
+      rollbackImportBatch(client, bankImport.batchId),
+    ),
+  ).rejects.toThrow("already has posted ledger or subledger activity");
+  await expect(
+    withTransaction(pool, ctx, { write: true }, (client) =>
+      client.query(
+        "INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)",
+        [bankImport.batchId],
+      ),
+    ),
+  ).rejects.toThrow("Cannot invalidate bank evidence used for FX settlement");
+  await expect(
+    withTransaction(
+      pool,
+      ctx,
+      { write: true, isolation: "REPEATABLE READ" },
+      (client) =>
+        client.query(
+          "INSERT INTO rolled_back_evidence(kind,external_id,batch_id) VALUES('bank','fx_bank1',$1)",
+          [bankImport.batchId],
+        ),
+    ),
+  ).rejects.toThrow("Bank evidence rollback requires READ COMMITTED");
   expect(
     (
       await fxPost("invoices/" + id + "/settlements", {

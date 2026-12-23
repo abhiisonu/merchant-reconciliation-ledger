@@ -114,6 +114,18 @@ export function FinancialOperations({
     enabled: status.data?.enabled === true,
     refetchInterval: 60000,
   });
+  const webhookStatus = useQuery({
+    queryKey: ["gateway-webhook-status"],
+    queryFn: () =>
+      apiFetch<{
+        pending: number;
+        retrying: number;
+        oldestPending: string | null;
+        lastProcessed: string | null;
+      }>("razorpay/webhook-status"),
+    enabled: status.data?.enabled === true && status.data.canManage,
+    refetchInterval: 15000,
+  });
   const holds = useQuery({
     queryKey: ["dispute-holds"],
     queryFn: () =>
@@ -232,6 +244,17 @@ export function FinancialOperations({
             ))}
           </p>
         )}
+        {webhookStatus.data && (
+          <p>
+            Webhook inbox · {webhookStatus.data.pending} pending ·{" "}
+            {webhookStatus.data.retrying} retrying
+            {webhookStatus.data.oldestPending &&
+              ` · oldest ${new Date(webhookStatus.data.oldestPending).toLocaleString("en-IN")}`}
+            {webhookStatus.data.lastProcessed &&
+              ` · last processed ${new Date(webhookStatus.data.lastProcessed).toLocaleString("en-IN")}`}
+          </p>
+        )}
+        {webhookStatus.isError && <p>Webhook inbox status unavailable.</p>}
         {!status.data.bankEnabled && (
           <p>Bank synchronization requires separate RazorpayX credentials.</p>
         )}

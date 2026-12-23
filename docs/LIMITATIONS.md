@@ -9,5 +9,6 @@ RupeeTrace is a portfolio engineering demonstration for INR merchant reconciliat
 - Reversals preserve existing journals. Dependent allocations and settlements must be reversed before original bookings.
 - The local demo uses synthetic credentials and an owner database connection. Internet deployment requires restricted database roles, secure cookies, TLS, protected credentials, backups and operational monitoring.
 - The supplied verification and benchmarks are reproducible on a local host. Neither production financial accuracy nor production capacity has been established.
+- The separate [database failover lab](DATABASE_HA.md) exercises primary and consensus-member failure with synchronous replication on a single host. Multi-host and regional availability require independent infrastructure and operational verification.
 
 The pre-simplification version is preserved on the foundation branch and in a local archive. Historical migrations remain for safe database upgrades.

@@ -1,0 +1,101 @@
+# Disposable single-host failover lab. All database/control-plane ports stay internal.
+x-etcd: &etcd
+  image: quay.io/coreos/etcd:v3.6.8@sha256:b88bf32c663e2599bd3742ded6cd9106431288528c0d2c9425fb03f348f59419
+  environment: &etcd-env
+    ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+    ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+    ETCD_INITIAL_CLUSTER: etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380
+    ETCD_INITIAL_CLUSTER_STATE: new
+    ETCD_DATA_DIR: /etcd-data
+  networks: [cluster]
+x-patroni: &patroni
+  build: ./deploy/ha
+  image: rupeetrace-patroni-lab:4.1.5
+  networks: [cluster]
+  depends_on: [etcd1, etcd2, etcd3]
+  stop_grace_period: 30s
+x-app: &app
+  build: .
+  environment: &app-env
+    DATABASE_URL: postgres://rupeetrace:ha-synthetic-only@router:5432/postgres
+    DEMO_MODE: 'true'
+    RATE_LIMIT_STORE: postgres
+  networks: [cluster]
+services:
+  etcd1:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd1
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd1:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd1:2380
+    volumes: [etcd1:/etcd-data]
+  etcd2:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd2
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd2:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd2:2380
+    volumes: [etcd2:/etcd-data]
+  etcd3:
+    <<: *etcd
+    environment:
+      <<: *etcd-env
+      ETCD_NAME: etcd3
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd3:2379
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd3:2380
+    volumes: [etcd3:/etcd-data]
+  pg1:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg1:5432
+    volumes: [pg1:/var/lib/postgresql/data]
+  pg2:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg2:5432
+    volumes: [pg2:/var/lib/postgresql/data]
+  pg3:
+    <<: *patroni
+    environment:
+      PATRONI_NAME: pg3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg3:5432
+    volumes: [pg3:/var/lib/postgresql/data]
+  router:
+    image: haproxy:3.2-alpine@sha256:b0277d2d1dd31051fc74fe5f81b3ed1c9df10046b43a5ec3cf7eb3ce1e7a7d62
+    networks: [cluster]
+    volumes: [./deploy/ha/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro]
+    depends_on: [pg1, pg2, pg3]
+  migrate:
+    <<: *app
+    command: [node, apps/api/dist/migrate.js]
+    profiles: [application]
+  app:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports: ['127.0.0.1:${RX_HA_PORT:-8188}:3001']
+    profiles: [application]
+  worker:
+    <<: *app
+    command: [node, apps/worker/dist/worker.js]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    profiles: [application]
+networks:
+  cluster:
+volumes:
+  etcd1:
+  etcd2:
+  etcd3:
+  pg1:
+  pg2:
+  pg3:

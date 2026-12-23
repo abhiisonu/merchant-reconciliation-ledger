@@ -56,3 +56,20 @@ jobs:
       - run: pnpm exec playwright test tests/hosted.spec.mjs --workers=1
       - if: failure()
         run: docker compose -p public-ci -f compose.public.yaml logs --tail 35
+
+  database-failover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: rtverify-ha-ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - run: docker compose -f compose.ha.yaml up -d --build
+      - run: node scripts/verify-database-ha.mjs
+      - if: failure()
+        run: docker compose -f compose.ha.yaml --profile application logs --tail 40
+      - if: always()
+        run: docker compose -f compose.ha.yaml --profile application down --volumes
