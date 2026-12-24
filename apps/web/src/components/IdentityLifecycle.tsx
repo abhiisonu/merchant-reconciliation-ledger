@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "./Fields.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldAlert, UserCheck } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
@@ -19,10 +21,7 @@ export function IdentityLifecyclePanel({
   onSignedOut?: () => void;
 }) {
   const qc = useQueryClient();
-  const status = useQuery({
-    queryKey: ["identity-status"],
-    queryFn: ({ signal }) => apiFetch<IdentityStatus>("identity/status", { signal }),
-  });
+  const status = useApiQuery<IdentityStatus>(["identity-status"], "identity/status");
 
   const [setupData, setSetupData] = useState<{ secret: string; otpauthUri: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
@@ -43,14 +42,9 @@ export function IdentityLifecyclePanel({
   const [pwMessage, setPwMessage] = useState("");
   const [showAllEvents, setShowAllEvents] = useState(false);
 
-  const securityEvents = useQuery({
-    queryKey: ["security-events"],
-    queryFn: ({ signal }) =>
-      apiFetch<{ id: string; action: string; target: string; actor: string; createdAt: string }[]>(
-        "identity/security-events",
-        { signal },
-      ),
-  });
+  const securityEvents = useApiQuery<
+    { id: string; action: string; target: string; actor: string; createdAt: string }[]
+  >(["security-events"], "identity/security-events");
 
   const changePassword = useMutation({
     mutationFn: () =>
@@ -179,24 +173,24 @@ export function IdentityLifecyclePanel({
               Add this secret key to your authenticator app: <code className="mono" style={{ overflowWrap: "anywhere" }}>{setupData.secret}</code>
             </div>
             <div className="form-grid">
-              <label className="field">
-                Current password
-                <input
-                  className="input"
-                  type="password"
-                  value={mfaPassword}
-                  onChange={(e) => setMfaPassword(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                6-digit code
-                <input
-                  className="input mono"
-                  inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                />
-              </label>
+              <TextField
+                label="Current password"
+                labelClassName="field"
+                type="password"
+                value={mfaPassword}
+                onValueChange={setMfaPassword}
+              />
+              <TextField
+                label="6-digit code"
+                labelClassName="field"
+                className="input mono"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                value={mfaCode}
+                onValueChange={setMfaCode}
+              />
             </div>
             <div className="row-gap">
               <button
@@ -251,14 +245,20 @@ export function IdentityLifecyclePanel({
 
         {status.data?.mfaEnabled && (
           <div className="form-grid" style={{ alignItems: "end" }}>
-            <label className="field">
-              Password
-              <input className="input" type="password" value={mfaPassword} onChange={(e) => setMfaPassword(e.target.value)} />
-            </label>
-            <label className="field">
-              TOTP or recovery code
-              <input className="input mono" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} />
-            </label>
+            <TextField
+              label="Password"
+              labelClassName="field"
+              type="password"
+              value={mfaPassword}
+              onValueChange={setMfaPassword}
+            />
+            <TextField
+              label="TOTP or recovery code"
+              labelClassName="field"
+              className="input mono"
+              value={mfaCode}
+              onValueChange={setMfaCode}
+            />
             <button className="btn" disabled={disableMfa.isPending} onClick={() => disableMfa.mutate()}>
               Disable MFA
             </button>
@@ -285,26 +285,26 @@ export function IdentityLifecyclePanel({
             </span>
           ) : (
             <div className="form-grid" style={{ alignItems: "end" }}>
-              <label className="field">
-                New owner
-                <select className="select" value={targetOwner} onChange={(e) => setTargetOwner(e.target.value)}>
-                  <option value="">Select member…</option>
-                  {otherMembers.map((m) => (
-                    <option key={m.login} value={m.login}>
-                      {m.login} ({m.role})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                Confirm password
-                <input
-                  className="input"
-                  type="password"
-                  value={ownerPassword}
-                  onChange={(e) => setOwnerPassword(e.target.value)}
-                />
-              </label>
+              <SelectField
+                label="New owner"
+                labelClassName="field"
+                value={targetOwner}
+                onValueChange={setTargetOwner}
+              >
+                <option value="">Select member…</option>
+                {otherMembers.map((m) => (
+                  <option key={m.login} value={m.login}>
+                    {m.login} ({m.role})
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                label="Confirm password"
+                labelClassName="field"
+                type="password"
+                value={ownerPassword}
+                onValueChange={setOwnerPassword}
+              />
               <button
                 className="btn"
                 disabled={!targetOwner || !ownerPassword || transferOwner.isPending}
@@ -334,14 +334,23 @@ export function IdentityLifecyclePanel({
             </span>
           </div>
           <div className="form-grid" style={{ alignItems: "end" }}>
-            <label className="field">
-              Current password
-              <input className="input" type="password" autoComplete="current-password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
-            </label>
-            <label className="field">
-              New password
-              <input className="input" type="password" autoComplete="new-password" maxLength={200} value={nextPw} onChange={(e) => setNextPw(e.target.value)} />
-            </label>
+            <TextField
+              label="Current password"
+              labelClassName="field"
+              type="password"
+              autoComplete="current-password"
+              value={curPw}
+              onValueChange={setCurPw}
+            />
+            <TextField
+              label="New password"
+              labelClassName="field"
+              type="password"
+              autoComplete="new-password"
+              maxLength={200}
+              value={nextPw}
+              onValueChange={setNextPw}
+            />
             <button
               className="btn"
               disabled={!curPw || nextPw.length < 12 || changePassword.isPending}
@@ -405,14 +414,21 @@ export function IdentityLifecyclePanel({
             </span>
           </div>
           <div className="form-grid" style={{ alignItems: "end" }}>
-            <label className="field">
-              Password
-              <input className="input" type="password" value={closePassword} onChange={(e) => setClosePassword(e.target.value)} />
-            </label>
-            <label className="field">
-              Type CLOSE to confirm
-              <input className="input mono" placeholder="CLOSE" value={closeConfirm} onChange={(e) => setCloseConfirm(e.target.value)} />
-            </label>
+            <TextField
+              label="Password"
+              labelClassName="field"
+              type="password"
+              value={closePassword}
+              onValueChange={setClosePassword}
+            />
+            <TextField
+              label="Type CLOSE to confirm"
+              labelClassName="field"
+              className="input mono"
+              placeholder="CLOSE"
+              value={closeConfirm}
+              onValueChange={setCloseConfirm}
+            />
             <button
               className="btn btn-danger"
               disabled={closeConfirm !== "CLOSE" || !closePassword || closeAccount.isPending}

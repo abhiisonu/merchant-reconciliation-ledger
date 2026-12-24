@@ -1,4 +1,6 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextAreaField } from "./Fields.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import {
   ChevronLeft,
@@ -97,11 +99,7 @@ export function CreditTrace({
 }) {
   const qc = useQueryClient();
   const path = "credits/" + encodeURIComponent(id);
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["credit", id],
-    queryFn: ({ signal }) => apiFetch<Trace>(path, { signal }),
-    staleTime: 0,
-  });
+  const { data, isError, refetch } = useApiQuery<Trace>(["credit", id], path, { staleTime: 0 });
   const [choice, select] = useState("");
   const [note, write] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -282,22 +280,21 @@ export function CreditTrace({
                   The amounts agree but the bank reference does not identify a
                   payout. Verify the source documents before posting.
                 </p>
-                <label className="field">
-                  Payout
-                  <select
-                    className="input"
-                    disabled={confirm}
-                    value={choice}
-                    onChange={(e) => select(e.target.value)}
-                  >
-                    <option value="">Select a payout</option>
-                    {data.options.map((o) => (
-                      <option key={o.payout} value={o.payout}>
-                        {o.payout} · {o.payment} · {date(o.date)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SelectField
+                  label="Payout"
+                  labelClassName="field"
+                  className="input"
+                  disabled={confirm}
+                  value={choice}
+                  onValueChange={select}
+                >
+                  <option value="">Select a payout</option>
+                  {data.options.map((o) => (
+                    <option key={o.payout} value={o.payout}>
+                      {o.payout} · {o.payment} · {date(o.date)}
+                    </option>
+                  ))}
+                </SelectField>
                 {picked && (
                   <>
                     <div className="credit-amounts">
@@ -311,17 +308,16 @@ export function CreditTrace({
                         Bank debit<b>{money(data.credit.amount)}</b>
                       </span>
                     </div>
-                    <label className="field">
-                      Evidence for this match
-                      <textarea
-                        className="textarea"
-                        placeholder="Record the processor confirmation or statement reference"
-                        disabled={confirm}
-                        maxLength={300}
-                        value={note}
-                        onChange={(e) => write(e.target.value)}
-                      />
-                    </label>
+                    <TextAreaField
+                      label="Evidence for this match"
+                      labelClassName="field"
+                      className="textarea"
+                      placeholder="Record the processor confirmation or statement reference"
+                      disabled={confirm}
+                      maxLength={300}
+                      value={note}
+                      onValueChange={write}
+                    />
                     {confirm ? (
                       <>
                         <p>Post this settlement and resolve both exceptions?</p>
@@ -381,15 +377,10 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
     }, 200);
     return () => clearTimeout(timer);
   }, [input]);
-  const { data, isError, refetch } = useQuery({
-    queryKey: ["credits", filter, search, page],
-    queryFn: ({ signal }) =>
-      apiFetch<Report>(
-        "credits?" +
-          new URLSearchParams({ filter, search, page: String(page) }),
-        { signal },
-      ),
-  });
+  const { data, isError, refetch } = useApiQuery<Report>(
+    ["credits", filter, search, page],
+    "credits?" + new URLSearchParams({ filter, search, page: String(page) }),
+  );
   const summary = data?.summary;
   return (
     <section className="card credit-panel" aria-label="Bank reconciliation">

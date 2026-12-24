@@ -1,6 +1,9 @@
+import { parseInrPaise, todayInIndia } from "../lib/merchant.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { TextField } from "./Fields.js";
 import { FinancialOperations } from "./FinancialOperations.js";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "./Modal.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -27,12 +30,7 @@ interface Status {
   canManage: boolean;
 }
 function paise(value: string) {
-  if (!/^\d{1,8}(\.\d{1,2})?$/.test(value))
-    throw new Error("Enter a valid INR amount with up to two decimal places.");
-  const [whole, fraction = ""] = value.split(".");
-  const result = Number(
-    BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, "0")),
-  );
+  const result = parseInrPaise(value);
   if (result < 1 || result > 1_000_000_000)
     throw new Error("Amount is outside the supported range.");
   return result;
@@ -46,14 +44,8 @@ export function RazorpayCollection({
 }) {
   const qc = useQueryClient();
   const [financeOpen, setFinanceOpen] = useState(false);
-  const status = useQuery({
-    queryKey: ["razorpay-status"],
-    queryFn: () => apiFetch<Status>("razorpay/status"),
-  });
-  const data = useQuery({
-    queryKey: ["razorpay-links"],
-    queryFn: () =>
-      apiFetch<{ links: Link[]; refunds: Refund[] }>("razorpay/links"),
+  const status = useApiQuery<Status>(["razorpay-status"], "razorpay/status");
+  const data = useApiQuery<{ links: Link[]; refunds: Refund[] }>(["razorpay-links"], "razorpay/links", {
     enabled: status.data?.enabled === true,
   });
   const [amount, setAmount] = useState("");
@@ -62,7 +54,7 @@ export function RazorpayCollection({
   const [refundTarget, setRefundTarget] = useState<Link | null>(null);
   const [refundAmount, setRefundAmount] = useState("");
   const [refundId, setRefundId] = useState(() => crypto.randomUUID());
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayInIndia);
   const mutate = useMutation({
     mutationFn: async ({ path, body }: { path: string; body?: unknown }) =>
       apiFetch(path, { method: "POST", body: body ?? {} }),
@@ -183,27 +175,21 @@ export function RazorpayCollection({
                   alignItems: "end",
                 }}
               >
-                <label>
-                  Amount (INR)
-                  <input
-                    className="input"
-                    type="text"
-                    inputMode="decimal"
-                    required
-                    value={amount}
-                    onChange={(event) => setAmount(event.target.value)}
-                  />
-                </label>
-                <label>
-                  Description
-                  <input
-                    className="input"
-                    required
-                    maxLength={200}
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                  />
-                </label>
+                <TextField
+                  label="Amount (INR)"
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={amount}
+                  onValueChange={setAmount}
+                />
+                <TextField
+                  label="Description"
+                  required
+                  maxLength={200}
+                  value={description}
+                  onValueChange={setDescription}
+                />
                 <button className="btn btn-primary" disabled={mutate.isPending}>
                   Create link
                 </button>
@@ -359,16 +345,13 @@ export function RazorpayCollection({
                 Confirm the amount. The gateway will initiate the refund.
                 Accounting returns require independent bank debit evidence.
               </p>
-              <label>
-                Refund amount (INR)
-                <input
-                  className="input"
-                  inputMode="decimal"
-                  required
-                  value={refundAmount}
-                  onChange={(event) => setRefundAmount(event.target.value)}
-                />
-              </label>
+              <TextField
+                label="Refund amount (INR)"
+                inputMode="decimal"
+                required
+                value={refundAmount}
+                onValueChange={setRefundAmount}
+              />
               <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                 <button className="btn btn-primary" disabled={mutate.isPending}>
                   Confirm refund

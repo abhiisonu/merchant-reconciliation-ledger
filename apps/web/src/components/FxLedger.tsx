@@ -1,5 +1,8 @@
+import { todayInIndia } from "../lib/merchant.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "./Fields.js";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, formatInr } from "../lib/api.js";
 import { Modal } from "./Modal.js";
 type Invoice = {
@@ -53,7 +56,7 @@ export function FxLedger({
   readOnly: boolean;
 }) {
   const qc = useQueryClient(),
-    data = useQuery({ queryKey: ["fx"], queryFn: () => apiFetch<Data>("fx") });
+    data = useApiQuery<Data>(["fx"], "fx");
   const [id, setId] = useState(() => crypto.randomUUID()),
     [reference, setReference] = useState(""),
     [currency, setCurrency] = useState("USD"),
@@ -61,7 +64,7 @@ export function FxLedger({
     [numerator, setNumerator] = useState(""),
     [denominator, setDenominator] = useState("1"),
     [quoteSource, setQuoteSource] = useState(""),
-    [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+    [date, setDate] = useState(todayInIndia);
   const [target, setTarget] = useState<Invoice | null>(null),
     [bankId, setBankId] = useState(""),
     [paid, setPaid] = useState(""),
@@ -127,76 +130,40 @@ export function FxLedger({
         >
           <h3>Book foreign invoice</h3>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <label>
-              Reference
-              <input
-                required
-                className="input"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-              />
-            </label>
-            <label>
-              Currency
-              <select
-                className="input"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value)}
-              >
-                {currencies.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Foreign minor units
-              <input
-                required
-                pattern="[1-9][0-9]*"
-                className="input"
-                value={minor}
-                onChange={(e) => setMinor(e.target.value)}
-              />
-            </label>
-            <label>
-              Quote numerator (INR paise)
-              <input
-                required
-                pattern="[1-9][0-9]*"
-                className="input"
-                value={numerator}
-                onChange={(e) => setNumerator(e.target.value)}
-              />
-            </label>
-            <label>
-              Quote denominator (foreign minor units)
-              <input
-                required
-                pattern="[1-9][0-9]*"
-                className="input"
-                value={denominator}
-                onChange={(e) => setDenominator(e.target.value)}
-              />
-            </label>
-            <label>
-              Quote evidence/reference
-              <input
-                required
-                className="input"
-                value={quoteSource}
-                onChange={(e) => setQuoteSource(e.target.value)}
-              />
-            </label>
-            <label>
-              Booking date
-              <input
-                type="date"
-                required
-                className="input"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </label>
+            <TextField label="Reference" required value={reference} onValueChange={setReference} />
+            <SelectField label="Currency" className="input" value={currency} onValueChange={setCurrency}>
+              {currencies.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Foreign minor units"
+              required
+              pattern="[1-9][0-9]*"
+              value={minor}
+              onValueChange={setMinor}
+            />
+            <TextField
+              label="Quote numerator (INR paise)"
+              required
+              pattern="[1-9][0-9]*"
+              value={numerator}
+              onValueChange={setNumerator}
+            />
+            <TextField
+              label="Quote denominator (foreign minor units)"
+              required
+              pattern="[1-9][0-9]*"
+              value={denominator}
+              onValueChange={setDenominator}
+            />
+            <TextField
+              label="Quote evidence/reference"
+              required
+              value={quoteSource}
+              onValueChange={setQuoteSource}
+            />
+            <TextField label="Booking date" type="date" required value={date} onValueChange={setDate} />
           </div>
           <button className="btn btn-primary" disabled={action.isPending}>
             Post invoice
@@ -251,55 +218,40 @@ export function FxLedger({
           }}
         >
           <h3>Settle {target.reference}</h3>
-          <label>
-            Bank credit
-            <select
-              required
-              className="input"
-              value={bankId}
-              onChange={(e) => setBankId(e.target.value)}
-            >
-              <option value="">Select unused credit</option>
-              {data.data?.banks.map((row) => (
-                <option
-                  key={row.id}
-                  value={row.id}
-                  disabled={row.date < target.date}
-                >
-                  {row.id} · {formatInr(row.amount)} · {row.date}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Foreign minor units received
-            <input
-              required
-              pattern="[1-9][0-9]*"
-              className="input"
-              value={paid}
-              onChange={(e) => setPaid(e.target.value)}
-            />
-          </label>
-          <label>
-            Verified INR fees (paise)
-            <input
-              required
-              pattern="(0|[1-9][0-9]*)"
-              className="input"
-              value={fee}
-              onChange={(e) => setFee(e.target.value)}
-            />
-          </label>
-          <label>
-            Conversion statement reference
-            <input
-              required
-              className="input"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-            />
-          </label>
+          <SelectField
+            label="Bank credit"
+            required
+            className="input"
+            value={bankId}
+            onValueChange={setBankId}
+          >
+            <option value="">Select unused credit</option>
+            {data.data?.banks.map((row) => (
+              <option key={row.id} value={row.id} disabled={row.date < target.date}>
+                {row.id} · {formatInr(row.amount)} · {row.date}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Foreign minor units received"
+            required
+            pattern="[1-9][0-9]*"
+            value={paid}
+            onValueChange={setPaid}
+          />
+          <TextField
+            label="Verified INR fees (paise)"
+            required
+            pattern="(0|[1-9][0-9]*)"
+            value={fee}
+            onValueChange={setFee}
+          />
+          <TextField
+            label="Conversion statement reference"
+            required
+            value={source}
+            onValueChange={setSource}
+          />
           <button
             className="btn btn-primary"
             disabled={action.isPending || !bankId}

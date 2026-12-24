@@ -1,7 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
-import { apiFetch } from "../lib/api.js";
 
 interface IntegrityReport {
   healthy: boolean;
@@ -25,26 +26,18 @@ interface OperationsTelemetry {
 
 export default function IntegrityView(_props: { onNotify: (msg: string, isError?: boolean) => void; readOnly: boolean }) {
   const qc = useQueryClient();
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["integrity"],
-    queryFn: ({ signal }) => apiFetch<IntegrityReport>("integrity", { signal }),
-  });
+  const { data, isLoading, isError, refetch } = useApiQuery<IntegrityReport>(["integrity"], "integrity");
 
-  const telemetry = useQuery({
-    queryKey: ["operations-telemetry"],
-    queryFn: ({ signal }) => apiFetch<OperationsTelemetry>("operations/telemetry", { signal }),
+  const telemetry = useApiQuery<OperationsTelemetry>(["operations-telemetry"], "operations/telemetry", {
     refetchInterval: 5000,
   });
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Integrity checks</h2>
-          <span className="page-sub">
-            Check ledger balances, audit history and worker health.
-          </span>
-        </div>
+      <PageHeader
+        title="Integrity checks"
+        description="Check ledger balances, audit history and worker health."
+      >
         <div className="row-gap">
           <button
             className="btn"
@@ -53,7 +46,7 @@ export default function IntegrityView(_props: { onNotify: (msg: string, isError?
             <RefreshCw size={14} /> Re-verify Now
           </button>
         </div>
-      </div>
+      </PageHeader>
 
       {isError ? (
         <div className="card row-between" role="alert">

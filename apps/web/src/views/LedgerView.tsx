@@ -1,3 +1,7 @@
+import { PageHeader } from "../components/PageHeader.js";
+import { todayInIndia } from "../lib/merchant.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "../components/Fields.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { Download, Plus } from "lucide-react";
@@ -6,7 +10,6 @@ import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
-const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 interface JournalDetail {
   id: string;
@@ -53,19 +56,13 @@ export default function LedgerView({
     account: "Processing fees",
     counterAccount: "Bank",
     amountPaise: "",
-    bookedOn: today(),
+    bookedOn: todayInIndia(),
     reason: "",
   });
 
-  const tb = useQuery({
-    queryKey: ["trial-balance"],
-    queryFn: ({ signal }) => apiFetch<TrialRow[]>("ledger/trial-balance", { signal }),
-  });
+  const tb = useApiQuery<TrialRow[]>(["trial-balance"], "ledger/trial-balance");
 
-  const accountsQuery = useQuery({
-    queryKey: ["accounts"],
-    queryFn: ({ signal }) => apiFetch<{ code: string; name: string }[]>("accounts", { signal }),
-  });
+  const accountsQuery = useApiQuery<{ code: string; name: string }[]>(["accounts"], "accounts");
 
   useEffect(() => {
     const list = accountsQuery.data;
@@ -94,12 +91,11 @@ export default function LedgerView({
     },
   });
 
-  const journalDetail = useQuery({
-    queryKey: ["journal-detail", detailId],
-    enabled: detailId !== null,
-    queryFn: ({ signal }) =>
-      apiFetch<JournalDetail>(`ledger/journals/${detailId}`, { signal }),
-  });
+  const journalDetail = useApiQuery<JournalDetail>(
+    ["journal-detail", detailId],
+    `ledger/journals/${detailId}`,
+    { enabled: detailId !== null },
+  );
 
   const validAccounts = !accountsQuery.isError && !accountsQuery.isFetching && adj.account !== adj.counterAccount &&
     accountsQuery.data?.some(a => a.name === adj.account) && accountsQuery.data.some(a => a.name === adj.counterAccount);
@@ -120,13 +116,10 @@ export default function LedgerView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Ledger and trial balance</h2>
-          <span className="page-sub">
-            Immutable double-entry postings in exact INR paise
-          </span>
-        </div>
+      <PageHeader
+        title="Ledger and trial balance"
+        description="Immutable double-entry postings in exact INR paise"
+      >
         <div className="row-gap">
           <a className="btn" href="/api/v1/exports/ledger.csv" download="rupeetrace-ledger.csv">
             <Download size={14} /> Export CSV
@@ -134,14 +127,14 @@ export default function LedgerView({
           {!readOnly && (
             <button className="btn btn-primary" onClick={() => {
               setAdjustmentKey("adj-" + crypto.getRandomValues(new Uint32Array(4)).join("-"));
-              setAdj(current => ({ ...current, amountPaise: "", reason: "", bookedOn: today() }));
+              setAdj(current => ({ ...current, amountPaise: "", reason: "", bookedOn: todayInIndia() }));
               setShowAdj(true);
             }}>
               <Plus size={14} /> Post Adjustment
             </button>
           )}
         </div>
-      </div>
+      </PageHeader>
 
       <div className="card">
         <strong style={{ display: "block", marginBottom: 10, fontSize: 14 }}>
@@ -297,34 +290,45 @@ export default function LedgerView({
           : !validAccounts && <p role="alert">Choose two different accounts.</p>}
         <fieldset disabled={adjMut.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div className="form-grid" style={{ marginBottom: 12 }}>
-          <label className="field">
-            Debit Account
-            <select className="select" value={adj.account} onChange={(e) => setAdj({ ...adj, account: e.target.value })}>
-              {(accountsQuery.data ?? []).map((a) => (
-                <option key={a.code} value={a.name}>
-                  {a.code} · {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            Credit Account
-            <select className="select" value={adj.counterAccount} onChange={(e) => setAdj({ ...adj, counterAccount: e.target.value })}>
-              {(accountsQuery.data ?? []).map((a) => (
-                <option key={a.code} value={a.name}>
-                  {a.code} · {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            Amount (paise)
-            <input className="input" inputMode="numeric" maxLength={19} value={adj.amountPaise} onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })} />
-          </label>
-          <label className="field">
-            Booked On
-            <input className="input" type="date" value={adj.bookedOn} onChange={(e) => setAdj({ ...adj, bookedOn: e.target.value })} />
-          </label>
+          <SelectField
+            label="Debit Account"
+            labelClassName="field"
+            value={adj.account}
+            onChange={(e) => setAdj({ ...adj, account: e.target.value })}
+          >
+            {(accountsQuery.data ?? []).map((a) => (
+              <option key={a.code} value={a.name}>
+                {a.code} · {a.name}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            label="Credit Account"
+            labelClassName="field"
+            value={adj.counterAccount}
+            onChange={(e) => setAdj({ ...adj, counterAccount: e.target.value })}
+          >
+            {(accountsQuery.data ?? []).map((a) => (
+              <option key={a.code} value={a.name}>
+                {a.code} · {a.name}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Amount (paise)"
+            labelClassName="field"
+            inputMode="numeric"
+            maxLength={19}
+            value={adj.amountPaise}
+            onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })}
+          />
+          <TextField
+            label="Booked On"
+            labelClassName="field"
+            type="date"
+            value={adj.bookedOn}
+            onChange={(e) => setAdj({ ...adj, bookedOn: e.target.value })}
+          />
         </div>
         <label className="field" style={{ marginBottom: 12 }}>
           Reason

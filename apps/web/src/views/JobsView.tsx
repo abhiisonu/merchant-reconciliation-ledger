@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
@@ -27,11 +29,12 @@ export default function JobsView({
   readOnly: boolean;
 }) {
   const qc = useQueryClient();
-  const { data = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["jobs"],
-    queryFn: ({ signal }) => apiFetch<JobRow[]>("jobs", { signal }),
-    refetchInterval: 5000,
-  });
+  const {
+    data = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useApiQuery<JobRow[]>(["jobs"], "jobs", { refetchInterval: 5000 });
 
   const retryMut = useMutation({
     mutationFn: (id: string) => apiFetch(`jobs/${id}/retry`, { method: "POST" }),
@@ -44,17 +47,14 @@ export default function JobsView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Background jobs</h2>
-          <span className="page-sub">
-            Latest 50 jobs, updated every five seconds.
-          </span>
-        </div>
+      <PageHeader
+        title="Background jobs"
+        description="Latest 50 jobs, updated every five seconds."
+      >
         <button className="btn" onClick={() => void qc.invalidateQueries({ queryKey: ["jobs"] })}>
           <RefreshCw size={14} /> Refresh
         </button>
-      </div>
+      </PageHeader>
 
       <VirtualTable
         ariaLabel="Background jobs"

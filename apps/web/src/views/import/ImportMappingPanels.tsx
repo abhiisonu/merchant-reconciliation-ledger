@@ -1,3 +1,4 @@
+import { SelectField, TextField } from "../../components/Fields.js";
 import { useState } from "react";
 import { formatInr } from "../../lib/api.js";
 import { fields, unitFor, type Mapping } from "../../lib/importMapping.js";
@@ -155,22 +156,20 @@ export function MappingProfiles({
       </p>
       {!!saved.profiles.length && (
         <>
-          <label className="field">
-            Saved profile
-            <select
-              className="select"
-              value={selected}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                setFeedback(undefined);
-              }}
-            >
-              <option value="">Select profile</option>
-              {saved.profiles.map((entry) => (
-                <option key={entry.name}>{entry.name}</option>
-              ))}
-            </select>
-          </label>
+          <SelectField
+            label="Saved profile"
+            labelClassName="field"
+            value={selected}
+            onChange={(event) => {
+              setSelected(event.target.value);
+              setFeedback(undefined);
+            }}
+          >
+            <option value="">Select profile</option>
+            {saved.profiles.map((entry) => (
+              <option key={entry.name}>{entry.name}</option>
+            ))}
+          </SelectField>
           <div className="csv-profile-actions row-gap">
             <button
               type="button"
@@ -209,15 +208,13 @@ export function MappingProfiles({
       )}
       {validatedMapping ? (
         <>
-          <label className="field">
-            New profile name
-            <input
-              className="input"
-              maxLength={60}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
+          <TextField
+            label="New profile name"
+            labelClassName="field"
+            maxLength={60}
+            value={name}
+            onValueChange={setName}
+          />
           <div className="csv-profile-actions row-gap">
             <button
               type="button"

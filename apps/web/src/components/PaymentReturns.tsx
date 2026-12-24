@@ -1,5 +1,7 @@
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "./Fields.js";
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
 import { invalidateKeys } from "../lib/queryKeys.js";
 import { Modal } from "./Modal.js";
@@ -31,10 +33,7 @@ export function PaymentReturns({
 }) {
   const qc = useQueryClient();
   const path = `payments/${payment.id}/returns`;
-  const entries = useQuery({
-    queryKey: ["payment-returns", payment.id],
-    queryFn: ({ signal }) => apiFetch<Entry[]>(path, { signal }),
-  });
+  const entries = useApiQuery<Entry[]>(["payment-returns", payment.id], path);
   const [kind, setKind] = useState("refund");
   const [reverse, setReverse] = useState<Entry | null>(null);
   const [reference, setReference] = useState("");
@@ -170,74 +169,66 @@ export function PaymentReturns({
           >
             {!reverse && (
               <>
-                <label className="field">
-                  Event
-                  <select
-                    className="input"
-                    value={kind}
-                    onChange={(e) => { setKind(e.target.value); setFee("0"); }}
-                  >
-                    <option value="refund">Refund</option>
-                    <option value="chargeback">Chargeback</option>
-                  </select>
-                </label>
-                <label className="field">
-                  Amount in paise
-                  <input
-                    className="input"
-                    value={amount}
-                    inputMode="numeric"
-                    pattern="[1-9][0-9]{0,13}"
-                    required
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                </label>
+                <SelectField
+                  label="Event"
+                  labelClassName="field"
+                  className="input"
+                  value={kind}
+                  onChange={(e) => {
+                    setKind(e.target.value);
+                    setFee("0");
+                  }}
+                >
+                  <option value="refund">Refund</option>
+                  <option value="chargeback">Chargeback</option>
+                </SelectField>
+                <TextField
+                  label="Amount in paise"
+                  labelClassName="field"
+                  value={amount}
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]{0,13}"
+                  required
+                  onValueChange={setAmount}
+                />
                 {kind === "chargeback" && (
-                  <label className="field">
-                    Fee in paise
-                    <input
-                      className="input"
-                      value={fee}
-                      inputMode="numeric"
-                      pattern="0|[1-9][0-9]{0,13}"
-                      required
-                      onChange={(e) => setFee(e.target.value)}
-                    />
-                  </label>
+                  <TextField
+                    label="Fee in paise"
+                    labelClassName="field"
+                    value={fee}
+                    inputMode="numeric"
+                    pattern="0|[1-9][0-9]{0,13}"
+                    required
+                    onValueChange={setFee}
+                  />
                 )}
               </>
             )}
-            <label className="field">
-              Bank statement reference
-              <input
-                className="input"
-                value={reference}
-                required
-                maxLength={64}
-                onChange={(e) => setReference(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Booking date
-              <input
-                className="input"
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Reason
-              <input
-                className="input"
-                required
-                minLength={3}
-                maxLength={300}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
+            <TextField
+              label="Bank statement reference"
+              labelClassName="field"
+              value={reference}
+              required
+              maxLength={64}
+              onValueChange={setReference}
+            />
+            <TextField
+              label="Booking date"
+              labelClassName="field"
+              type="date"
+              required
+              value={date}
+              onValueChange={setDate}
+            />
+            <TextField
+              label="Reason"
+              labelClassName="field"
+              required
+              minLength={3}
+              maxLength={300}
+              value={reason}
+              onValueChange={setReason}
+            />
           </fieldset>
           {!reverse && <p>Unallocated amount <b>{formatInr(String(available))}</b></p>}
           {exceeds && <p role="alert">The return exceeds the unallocated amount.</p>}

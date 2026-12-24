@@ -1,4 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "../components/Fields.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -32,10 +35,7 @@ export default function AccountsView({
     normalBalance: "debit",
   });
 
-  const { data = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["accounts"],
-    queryFn: ({ signal }) => apiFetch<Account[]>("accounts", { signal }),
-  });
+  const { data = [], isLoading, isError, refetch } = useApiQuery<Account[]>(["accounts"], "accounts");
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -54,19 +54,16 @@ export default function AccountsView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Chart of accounts</h2>
-          <span className="page-sub">
-            Review account types, normal balances and current positions.
-          </span>
-        </div>
+      <PageHeader
+        title="Chart of accounts"
+        description="Review account types, normal balances and current positions."
+      >
         {!readOnly && (
           <button className="btn btn-primary" onClick={() => setShowCreate(true)}>
             <Plus size={14} /> New Account
           </button>
         )}
-      </div>
+      </PageHeader>
 
       <VirtualTable
         data={data}
@@ -92,31 +89,41 @@ export default function AccountsView({
       >
         <h3 style={{ marginTop: 0 }}>Create Ledger Account</h3>
         <div className="form-grid" style={{ marginBottom: 14 }}>
-          <label className="field">
-            Code
-            <input className="input" placeholder="e.g. 5200" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} />
-          </label>
-          <label className="field">
-            Name
-            <input className="input" placeholder="e.g. Refund expense" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </label>
-          <label className="field">
-            Account Type
-            <select className="select" value={form.accountType} onChange={(e) => setForm({ ...form, accountType: e.target.value })}>
-              <option value="asset">Asset</option>
-              <option value="liability">Liability</option>
-              <option value="equity">Equity</option>
-              <option value="revenue">Revenue</option>
-              <option value="expense">Expense</option>
-            </select>
-          </label>
-          <label className="field">
-            Normal Balance
-            <select className="select" value={form.normalBalance} onChange={(e) => setForm({ ...form, normalBalance: e.target.value })}>
-              <option value="debit">Debit</option>
-              <option value="credit">Credit</option>
-            </select>
-          </label>
+          <TextField
+            label="Code"
+            labelClassName="field"
+            placeholder="e.g. 5200"
+            value={form.code}
+            onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+          />
+          <TextField
+            label="Name"
+            labelClassName="field"
+            placeholder="e.g. Refund expense"
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+          />
+          <SelectField
+            label="Account Type"
+            labelClassName="field"
+            value={form.accountType}
+            onChange={(e) => setForm({ ...form, accountType: e.target.value })}
+          >
+            <option value="asset">Asset</option>
+            <option value="liability">Liability</option>
+            <option value="equity">Equity</option>
+            <option value="revenue">Revenue</option>
+            <option value="expense">Expense</option>
+          </SelectField>
+          <SelectField
+            label="Normal Balance"
+            labelClassName="field"
+            value={form.normalBalance}
+            onChange={(e) => setForm({ ...form, normalBalance: e.target.value })}
+          >
+            <option value="debit">Debit</option>
+            <option value="credit">Credit</option>
+          </SelectField>
         </div>
         <div className="row-gap">
           <button

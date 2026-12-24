@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
@@ -36,14 +38,10 @@ export default function ExceptionsView({
     isLoading,
     isError,
     refetch,
-  } = useQuery({
-    queryKey: ["exceptions", statusFilter],
-    queryFn: ({ signal }) =>
-      apiFetch<ExceptionRow[]>(
-        `reconciliation/exceptions?status=${statusFilter}`,
-        { signal },
-      ),
-  });
+  } = useApiQuery<ExceptionRow[]>(
+    ["exceptions", statusFilter],
+    `reconciliation/exceptions?status=${statusFilter}`,
+  );
 
   const resolveMut = useMutation({
     mutationFn: (vars: {
@@ -65,13 +63,10 @@ export default function ExceptionsView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Exceptions</h2>
-          <span className="page-sub">
-            Unmatched, ambiguous, or conflicting financial evidence
-          </span>
-        </div>
+      <PageHeader
+        title="Exceptions"
+        description="Unmatched, ambiguous, or conflicting financial evidence"
+      >
         <div
           className="segmented-control"
           role="tablist"
@@ -89,7 +84,7 @@ export default function ExceptionsView({
             </button>
           ))}
         </div>
-      </div>
+      </PageHeader>
 
       <VirtualTable
         data={data}

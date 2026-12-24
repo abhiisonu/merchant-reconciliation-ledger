@@ -1,5 +1,6 @@
+import { useApiQuery } from "../lib/useApiQuery.js";
 import { journalTotals } from "../lib/statement.js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { Check, Clock, Eye,  Play, X } from "lucide-react";
 import { useState } from "react";
@@ -91,11 +92,12 @@ export default function ReconciliationView({
   const proposalDebit = (p: Proposal) => journalTotals(p.legs).debit;
   const proposalAmount = (p: Proposal) => formatInr(proposalDebit(p).toString());
 
-  const { data = [], isLoading, error, refetch } = useQuery({
-    queryKey: ["proposals", filter],
-    queryFn: ({ signal }) =>
-      apiFetch<Proposal[]>(`reconciliation/proposals?status=${filter}`, { signal }),
-  });
+  const {
+    data = [],
+    isLoading,
+    error,
+    refetch,
+  } = useApiQuery<Proposal[]>(["proposals", filter], `reconciliation/proposals?status=${filter}`);
 
   const formatStoryText = (text: string) =>
     text.replace(/(\(\s*|Allocate\s+)(\d+)p(?=\s*\)|\s|,|\.(?:\s|$)|$)/g, (_m, lead: string, p: string) => {

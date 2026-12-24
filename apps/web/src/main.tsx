@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useApiQuery } from "./lib/useApiQuery.js";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   AlertCircle,
   Bell,
@@ -234,21 +235,16 @@ function AppShell() {
     setRoute(next);
   }, []);
 
-  const { data: loginOptions } = useQuery({
-    queryKey: ["login-options"],
-    queryFn: () => apiFetch<{ demo: boolean; publicDemo?: boolean }>("login-options"),
-    staleTime: Infinity,
-  });
+  const { data: loginOptions } = useApiQuery<{ demo: boolean; publicDemo?: boolean }>(
+    ["login-options"],
+    "login-options",
+    { staleTime: Infinity },
+  );
   const demo = loginOptions?.demo ?? false;
 
-  const { data: dashCounts } = useQuery({
-    queryKey: ["dashboard", "summary"],
-    enabled: Boolean(user),
-    queryFn: ({ signal }) =>
-      apiFetch<{
-        stats: { pending_proposals: string; open_exceptions: string; queued_jobs: string };
-      }>("dashboard?summary=1", { signal }),
-  });
+  const { data: dashCounts } = useApiQuery<{
+    stats: { pending_proposals: string; open_exceptions: string; queued_jobs: string };
+  }>(["dashboard", "summary"], "dashboard?summary=1", { enabled: Boolean(user) });
 
   const notify = useCallback((msg: string, isError?: boolean) => {
     const item: ToastItem = {
@@ -443,9 +439,11 @@ function AppShell() {
   }
 
   const readOnly = user.role === "auditor";
-  const pendingCount = Number(dashCounts?.stats.pending_proposals ?? 0);
-  const exceptionCount = Number(dashCounts?.stats.open_exceptions ?? 0);
-  const queuedCount = Number(dashCounts?.stats.queued_jobs ?? 0);
+  const navCounts: Record<string, number> = {
+    reconciliation: Number(dashCounts?.stats.pending_proposals ?? 0),
+    exceptions: Number(dashCounts?.stats.open_exceptions ?? 0),
+    jobs: Number(dashCounts?.stats.queued_jobs ?? 0),
+  };
 
 
   let activeTitle = "Overview";
@@ -485,14 +483,7 @@ function AppShell() {
               <span className="nav-heading" aria-hidden="true">{group.label}</span>
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const badge =
-                  item.id === "reconciliation" && pendingCount > 0
-                    ? pendingCount
-                    : item.id === "exceptions" && exceptionCount > 0
-                      ? exceptionCount
-                      : item.id === "jobs" && queuedCount > 0
-                        ? queuedCount
-                        : null;
+                const badge = navCounts[item.id] ?? 0;
                 return (
                   <button
                     key={item.id}
@@ -506,7 +497,7 @@ function AppShell() {
                       <Icon size={17} strokeWidth={1.9} aria-hidden="true" style={{ flexShrink: 0 }} />
                       <span className="nav-btn-text">{mobile ? item.label : shortLabels[item.id] ?? item.label}</span>
                     </span>
-                    {badge !== null && <span className="nav-count">{badge}</span>}
+                    {badge > 0 && <span className="nav-count">{badge}</span>}
                   </button>
                 );
               })}

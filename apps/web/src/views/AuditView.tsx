@@ -1,4 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "../components/Fields.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
@@ -39,15 +42,9 @@ export default function AuditView({
   const [reverseKey, setReverseKey] = useState("");
   const [reason, setReason] = useState("");
 
-  const auditEvents = useQuery({
-    queryKey: ["audit-events"],
-    queryFn: ({ signal }) => apiFetch<AuditRow[]>("audit", { signal }),
-  });
+  const auditEvents = useApiQuery<AuditRow[]>(["audit-events"], "audit");
 
-  const ws = useQuery({
-    queryKey: ["workspace-legacy"],
-    queryFn: ({ signal }) => apiFetch<WorkspaceAudit>("workspace", { signal }),
-  });
+  const ws = useApiQuery<WorkspaceAudit>(["workspace-legacy"], "workspace");
 
   const reverseMut = useMutation({
     mutationFn: (key: string) => apiFetch("reverse", { body: { key, reason } }),
@@ -73,14 +70,10 @@ export default function AuditView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Audit history</h2>
-          <span className="page-sub">
-            Reverse bookings and settlements here. Reverse allocations in the subledger.
-          </span>
-        </div>
-      </div>
+      <PageHeader
+        title="Audit history"
+        description="Reverse bookings and settlements here. Reverse allocations in the subledger."
+      />
 
       {!readOnly && (
         <div className="card">
@@ -90,32 +83,37 @@ export default function AuditView({
           {ws.isError && <p role="alert">Could not load approved events. <button className="btn" onClick={() => void ws.refetch()}>Retry</button></p>}
           {selected && <p className="mono">{selected.detail.evidence.join(" · ")}</p>}
           <div className="form-grid" style={{ alignItems: "end" }}>
-            <label className="field">
-              Approved Event
-              <select
-                className="select"
-                value={selectedKey ?? ""}
-                disabled={ws.isError || ws.isFetching || reverseMut.isPending}
-                onChange={(e) => { setReverseKey(e.target.value); setReason(""); }}
-              >
-                <option value="">{ws.isFetching ? "Loading events…" : reversible.length ? "Select an approved event" : "No reversible events"}</option>
-                {reversible.map((a) => (
-                    <option key={a.key} value={a.key}>
-                      {a.key} — {a.detail.title}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="field">
-              Reversal Reason
-              <input
-                className="input"
-                value={reason}
-                disabled={!selectedKey || reverseMut.isPending}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Reason (min 3 chars)…"
-              />
-            </label>
+            <SelectField
+              label="Approved Event"
+              labelClassName="field"
+              value={selectedKey ?? ""}
+              disabled={ws.isError || ws.isFetching || reverseMut.isPending}
+              onChange={(e) => {
+                setReverseKey(e.target.value);
+                setReason("");
+              }}
+            >
+              <option value="">
+                {ws.isFetching
+                  ? "Loading events…"
+                  : reversible.length
+                    ? "Select an approved event"
+                    : "No reversible events"}
+              </option>
+              {reversible.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.key} — {a.detail.title}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Reversal Reason"
+              labelClassName="field"
+              value={reason}
+              disabled={!selectedKey || reverseMut.isPending}
+              onValueChange={setReason}
+              placeholder="Reason (min 3 chars)…"
+            />
             <button
               className="btn btn-danger"
               disabled={!selectedKey || ws.isFetching || ws.isError || reason.trim().length < 3 || reverseMut.isPending}

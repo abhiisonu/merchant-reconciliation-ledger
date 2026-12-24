@@ -1,3 +1,4 @@
+import { TextField } from "./Fields.js";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
 import { Modal } from "./Modal.js";
@@ -41,16 +42,14 @@ export function RecoveryPanel() {
           }
         }}
       >
-        <label className="field">
-          Member username
-          <input
-            className="input"
-            required
-            maxLength={50}
-            value={login}
-            onChange={(event) => setLogin(event.target.value)}
-          />
-        </label>
+        <TextField
+          label="Member username"
+          labelClassName="field"
+          required
+          maxLength={50}
+          value={login}
+          onValueChange={setLogin}
+        />
         <button className="btn btn-primary" disabled={busy}>
           {busy ? "Issuing…" : "Issue recovery code"}
         </button>
@@ -123,41 +122,36 @@ export function ResetPassword({
           administrator, contact the deployment owner. Resetting closes all
           sessions for your account.
         </p>
-        <label className="field">
-          Username
-          <input
-            className="input"
-            autoComplete="username"
-            required
-            maxLength={50}
-            value={login}
-            onChange={(event) => setLogin(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          Recovery code
-          <input
-            className="input mono"
-            autoComplete="off"
-            required
-            maxLength={160}
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          New password (12 or more characters)
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={200}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </label>
+        <TextField
+          label="Username"
+          labelClassName="field"
+          autoComplete="username"
+          required
+          maxLength={50}
+          value={login}
+          onValueChange={setLogin}
+        />
+        <TextField
+          label="Recovery code"
+          labelClassName="field"
+          className="input mono"
+          autoComplete="off"
+          required
+          maxLength={160}
+          value={token}
+          onValueChange={setToken}
+        />
+        <TextField
+          label="New password (12 or more characters)"
+          labelClassName="field"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          maxLength={200}
+          value={password}
+          onValueChange={setPassword}
+        />
         {error && <p role="alert">{error}</p>}
         <div className="row-gap">
           <button className="btn btn-primary" disabled={busy}>

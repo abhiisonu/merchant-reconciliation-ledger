@@ -1,3 +1,6 @@
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { TextField } from "../components/Fields.js";
 import { FxLedger } from "../components/FxLedger.js";
 import { RazorpayCollection } from "../components/RazorpayCollection.js";
 import { PaymentReturns } from "../components/PaymentReturns.js";
@@ -132,16 +135,12 @@ export default function SubledgerView({
     },
   });
 
-  const settlements = useQuery({
-    queryKey: ["settlements"],
+  const settlements = useApiQuery<SettlementRow[]>(["settlements"], "settlements", {
     enabled: subtab === "settlements",
-    queryFn: ({ signal }) => apiFetch<SettlementRow[]>("settlements", { signal }),
   });
 
-  const allocations = useQuery({
-    queryKey: ["allocations"],
+  const allocations = useApiQuery<AllocationRow[]>(["allocations"], "allocations", {
     enabled: subtab === "allocations",
-    queryFn: ({ signal }) => apiFetch<AllocationRow[]>("allocations", { signal }),
   });
 
   const targets = useQuery({
@@ -195,13 +194,10 @@ export default function SubledgerView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Invoices and payments</h2>
-          <span className="page-sub">
-            Trace payments through invoice allocations and bank settlements.
-          </span>
-        </div>
+      <PageHeader
+        title="Invoices and payments"
+        description="Trace payments through invoice allocations and bank settlements."
+      >
         <div className="segmented-control" role="tablist" aria-label="Subledger views">
           {(
             [
@@ -222,7 +218,7 @@ export default function SubledgerView({
             </button>
           ))}
         </div>
-      </div>
+      </PageHeader>
 
       <div style={{marginBottom:8}}><button className="btn" onClick={()=>setFxOpen(true)}>Foreign currency ledger</button></div>
       {fxOpen&&<FxLedger close={()=>setFxOpen(false)} onNotify={onNotify} readOnly={readOnly}/>}
@@ -416,10 +412,14 @@ export default function SubledgerView({
       {undoTarget && <Modal open label="Reverse allocation" onClose={() => { if (!unallocMut.isPending) setUndoTarget(null); }}>
         <h3>Reverse allocation?</h3>
         <p>Post a compensating journal for {formatInr(undoTarget.amountPaise)} from payment {undoTarget.paymentExternalId} to invoice {undoTarget.invoiceExternalId}.</p>
-        <label className="field">Reason for reversal
-          <input className="input" maxLength={200} value={undoReason} disabled={unallocMut.isPending}
-            onChange={e => setUndoReason(e.target.value)} />
-        </label>
+        <TextField
+          label="Reason for reversal"
+          labelClassName="field"
+          maxLength={200}
+          value={undoReason}
+          disabled={unallocMut.isPending}
+          onValueChange={setUndoReason}
+        />
         <div className="row-gap" style={{ marginTop: 12 }}>
           <button className="btn" disabled={unallocMut.isPending} onClick={() => setUndoTarget(null)}>Cancel</button>
           <button className="btn btn-danger" disabled={undoReason.trim().length < 3 || unallocMut.isPending}

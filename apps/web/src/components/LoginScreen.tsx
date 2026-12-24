@@ -1,3 +1,4 @@
+import { TextField } from "./Fields.js";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { ApiError, apiFetch } from "../lib/api.js";
@@ -97,16 +98,19 @@ export function LoginScreen({
               }
             }}
           >
-            <label className="field">
-              Username
-              <input
-                className="input"
-                required
-                autoComplete="username"
-                value={login}
-                onChange={(e) => { setLogin(e.target.value); setMfaNeeded(false); setMfaCode(""); setAuthError(""); }}
-              />
-            </label>
+            <TextField
+              label="Username"
+              labelClassName="field"
+              required
+              autoComplete="username"
+              value={login}
+              onChange={(e) => {
+                setLogin(e.target.value);
+                setMfaNeeded(false);
+                setMfaCode("");
+                setAuthError("");
+              }}
+            />
             <label className="field">
               Password
               <div style={{ position: "relative" }}>
@@ -141,18 +145,17 @@ export function LoginScreen({
               </div>
             </label>
             {mfaNeeded && (
-              <label className="field">
-                MFA / Recovery Code
-                <input
-                  className="input mono"
-                  autoComplete="one-time-code"
-                  required
-                  autoFocus
-                  placeholder="6-digit TOTP or recovery code"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                />
-              </label>
+              <TextField
+                label="MFA / Recovery Code"
+                labelClassName="field"
+                className="input mono"
+                autoComplete="one-time-code"
+                required
+                autoFocus
+                placeholder="6-digit TOTP or recovery code"
+                value={mfaCode}
+                onValueChange={setMfaCode}
+              />
             )}
             {authError && <p role="alert" className="auth-error">{authError}</p>}
             <button className="btn btn-accent" disabled={authBusy} aria-busy={authBusy}>

@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import {
   ArrowUpRight,
@@ -55,10 +56,10 @@ export default function DashboardView({
   onNotify: (msg: string, isError?: boolean) => void;
 }) {
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: ({ signal }) => apiFetch<DashboardData>("dashboard", { signal }),
-  });
+  const { data, isLoading, error, refetch, isFetching } = useApiQuery<DashboardData>(
+    ["dashboard"],
+    "dashboard",
+  );
 
   const runMutation = useMutation({
     mutationFn: () => apiFetch("reconciliation/run", { method: "POST" }),

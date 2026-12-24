@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useApiQuery } from "../../lib/useApiQuery.js";
+import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Modal } from "../../components/Modal.js";
 import { apiFetch } from "../../lib/api.js";
 import { invalidateKeys } from "../../lib/queryKeys.js";
@@ -44,18 +45,15 @@ export function ImportBatchHistory({
     onError: (e: Error) => onNotify(e.message, true),
   });
 
-  const batchErrors = useQuery({
-    queryKey: ["batch-errors", inspect?.id],
+  const batchErrors = useApiQuery<
+    {
+      id: string;
+      rowNumber: number;
+      rawRow: string;
+      errorMessage: string;
+    }[]
+  >(["batch-errors", inspect?.id], `imports/batches/${inspect?.id}/errors`, {
     enabled: !!inspect?.errorRows,
-    queryFn: ({ signal }) =>
-      apiFetch<
-        {
-          id: string;
-          rowNumber: number;
-          rawRow: string;
-          errorMessage: string;
-        }[]
-      >(`imports/batches/${inspect?.id}/errors`, { signal }),
   });
 
   return (

@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileUp, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api.js";
@@ -46,9 +48,7 @@ async function digest(bytes: Uint8Array<ArrayBuffer>) {
 
 function JobStatus({ id }: { id: string }) {
   const qc = useQueryClient();
-  const job = useQuery({
-    queryKey: ["jobs"],
-    queryFn: ({ signal }) => apiFetch<Job[]>("jobs", { signal }),
+  const job = useApiQuery<Job[], Job | undefined>(["jobs"], "jobs", {
     select: (jobs) => jobs.find((j) => j.id === id),
     refetchInterval: (query) => {
       const status = query.state.data?.find((j) => j.id === id)?.status;
@@ -112,10 +112,7 @@ export default function ImportView({
   }, [draft.csv, indianPreset]);
   const [dragging, setDragging] = useState(false);
   const [inspect, setInspect] = useState<BatchRow | null>(null);
-  const batches = useQuery({
-    queryKey: ["import-batches"],
-    queryFn: ({ signal }) => apiFetch<BatchRow[]>("imports/batches", { signal }),
-  });
+  const batches = useApiQuery<BatchRow[]>(["import-batches"], "imports/batches");
 
   const validation = useMutation({
     mutationFn: async () => {
@@ -208,21 +205,18 @@ export default function ImportView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Import data</h2>
-          <span className="page-sub">
-            {readOnly
-              ? "Review past imports and quarantined rows."
-              : "Upload a file or paste records, then validate the mapped evidence."}
-          </span>
-        </div>
+      <PageHeader
+        title="Import data"
+        description={readOnly
+          ? "Review past imports and quarantined rows."
+          : "Upload a file or paste records, then validate the mapped evidence."}
+      >
         {!readOnly && (
           <button className="btn" disabled={busy} onClick={() => load.mutate(null)}>
             <Sparkles size={14} /> Load sample data
           </button>
         )}
-      </div>
+      </PageHeader>
 
       {!readOnly && (
         <section className="card csv-panel">

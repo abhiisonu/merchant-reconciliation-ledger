@@ -1,7 +1,9 @@
+import { PageHeader } from "../components/PageHeader.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
 import { InvitePanel } from "../components/Invitations.js";
 import { RecoveryPanel } from "../components/AccountRecovery.js";
 import { IdentityLifecyclePanel } from "../components/IdentityLifecycle.js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock, Unlock } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
@@ -44,10 +46,7 @@ export default function SettingsView({
   );
   const [periodMsg, setPeriodMsg] = useState("");
 
-  const sessions = useQuery({
-    queryKey: ["sessions"],
-    queryFn: ({ signal }) => apiFetch<ActiveSession[]>("sessions", { signal }),
-  });
+  const sessions = useApiQuery<ActiveSession[]>(["sessions"], "sessions");
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const revoke = useMutation({
     mutationFn: (id: string) =>
@@ -57,10 +56,7 @@ export default function SettingsView({
       await qc.invalidateQueries({ queryKey: ["sessions"] });
     },
   });
-  const periods = useQuery({
-    queryKey: ["periods"],
-    queryFn: ({ signal }) => apiFetch<PeriodRow[]>("periods", { signal }),
-  });
+  const periods = useApiQuery<PeriodRow[]>(["periods"], "periods");
 
   const periodMut = useMutation({
     mutationFn: (vars: { period: string; status: "open" | "closed" }) => {
@@ -81,14 +77,10 @@ export default function SettingsView({
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">Workspace settings</h2>
-          <span className="page-sub">
-            Manage access, appearance and accounting periods.
-          </span>
-        </div>
-      </div>
+      <PageHeader
+        title="Workspace settings"
+        description="Manage access, appearance and accounting periods."
+      />
 
       <div className="settings-layout">
         <nav className="settings-rail" aria-label="Settings sections">

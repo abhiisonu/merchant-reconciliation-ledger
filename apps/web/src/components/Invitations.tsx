@@ -1,5 +1,7 @@
+import { useApiQuery } from "../lib/useApiQuery.js";
+import { SelectField, TextField } from "./Fields.js";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../lib/api.js";
 import { Modal } from "./Modal.js";
 
@@ -19,10 +21,7 @@ export function InvitePanel() {
   const [role, setRole] = useState<Role>("analyst");
   const [copied, setCopied] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const list = useQuery({
-    queryKey: ["invitations"],
-    queryFn: ({ signal }) => apiFetch<InviteRow[]>("invitations", { signal }),
-  });
+  const list = useApiQuery<InviteRow[]>(["invitations"], "invitations");
   const invite = useMutation({
     mutationFn: () =>
       apiFetch<{ token: string; role: Role; expiresAt: string }>(
@@ -63,17 +62,16 @@ export function InvitePanel() {
           invite.mutate();
         }}
       >
-        <label className="field">
-          Workspace role
-          <select
-            className="input"
-            value={role}
-            onChange={(e) => setRole(e.target.value as Role)}
-          >
-            <option value="analyst">Analyst</option>
-            <option value="auditor">Auditor</option>
-          </select>
-        </label>
+        <SelectField
+          label="Workspace role"
+          labelClassName="field"
+          className="input"
+          value={role}
+          onChange={(e) => setRole(e.target.value as Role)}
+        >
+          <option value="analyst">Analyst</option>
+          <option value="auditor">Auditor</option>
+        </SelectField>
         <button className="btn btn-primary" disabled={invite.isPending || revoke.isPending}>
           {invite.isPending ? "Creating…" : "Create invitation"}
         </button>
@@ -186,42 +184,37 @@ export function JoinWorkspace({
           Enter the invitation code from your workspace administrator. Choose
           your own username and password.
         </p>
-        <label className="field">
-          Invitation code
-          <input
-            className="input mono"
-            autoComplete="off"
-            required
-            maxLength={160}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          New username
-          <input
-            className="input"
-            autoComplete="username"
-            required
-            maxLength={50}
-            pattern="[A-Za-z0-9_\\-]+"
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          New password
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={200}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        <TextField
+          label="Invitation code"
+          labelClassName="field"
+          className="input mono"
+          autoComplete="off"
+          required
+          maxLength={160}
+          value={token}
+          onValueChange={setToken}
+        />
+        <TextField
+          label="New username"
+          labelClassName="field"
+          autoComplete="username"
+          required
+          maxLength={50}
+          pattern="[A-Za-z0-9_\\-]+"
+          value={login}
+          onValueChange={setLogin}
+        />
+        <TextField
+          label="New password"
+          labelClassName="field"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          maxLength={200}
+          value={password}
+          onValueChange={setPassword}
+        />
         <p>Use at least 12 characters.</p>
         {join.isError && <p role="alert">{join.error.message}</p>}
         <div className="row-gap">
