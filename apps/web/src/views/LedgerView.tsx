@@ -1,4 +1,4 @@
-import { textColumn, amountColumn } from "../components/columns.js";
+import { badgeColumn, textColumn, amountColumn } from "../components/columns.js";
 import { JournalTable } from "../components/JournalTable.js";
 import { CursorButtons, useCursorPage } from "../components/CursorPage.js";
 import { PageHeader } from "../components/PageHeader.js";
@@ -11,7 +11,7 @@ import { Download, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { apiFetch } from "../lib/api.js";
 
 
 interface JournalDetail {
@@ -133,15 +133,13 @@ export default function LedgerView({
         </strong>
         <VirtualTable
           data={tb.data ?? []}
-          loading={tb.isLoading}
-          errorMessage={tb.isError ? "Could not load trial balance." : undefined}
-          onRetry={() => void tb.refetch()}
+          query={tb} errorMessage="Could not load trial balance."
           getRowKey={(r) => r.code}
           maxHeight={260}
           columns={[
             textColumn("code", "Code", "90px"),
             { key: "account", header: "Account", width: "minmax(160px, 1fr)", sortValue: (r) => r.account, render: (r) => r.account },
-            { key: "type", header: "Type", width: "100px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+            badgeColumn("accountType", "Type", "100px"),
             amountColumn("debitPaise", "Debit", "140px", { hideZero: true }),
             amountColumn("creditPaise", "Credit", "140px", { hideZero: true }),
           ]}
@@ -168,9 +166,7 @@ export default function LedgerView({
         </div>
         <VirtualTable
           data={journals.data?.items ?? []}
-          loading={journals.isLoading}
-          errorMessage={journals.isError ? "Could not load journal entries." : undefined}
-          onRetry={() => void journals.refetch()}
+          query={journals} errorMessage="Could not load journal entries."
           getRowKey={(r, i) => `${r.journalId}-${r.account}-${i}`}
           maxHeight={380}
           columns={[
@@ -191,14 +187,7 @@ export default function LedgerView({
             textColumn("bookedOn", "Booked On", "110px"),
             textColumn("source", "Source", "minmax(160px, 1fr)"),
             { key: "account", header: "Account", width: "170px", sortValue: (r) => r.account, render: (r) => r.account },
-            {
-              key: "amount",
-              header: "Signed Movement",
-              width: "150px",
-              align: "right",
-              sortValue: (r) => BigInt(r.amountPaise),
-              render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span>,
-            },
+            amountColumn("amountPaise", "Signed Movement", "150px"),
           ]}
         />
       </div>
@@ -241,45 +230,17 @@ export default function LedgerView({
           : !validAccounts && <p role="alert">Choose two different accounts.</p>}
         <fieldset disabled={adjMut.isPending} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div className="form-grid" style={{ marginBottom: 12 }}>
-          <SelectField
-            label="Debit Account"
-            labelClassName="field"
-            value={adj.account}
-            onChange={(e) => setAdj({ ...adj, account: e.target.value })}
-          >
-            {(accountsQuery.data ?? []).map((a) => (
-              <option key={a.code} value={a.name}>
-                {a.code} · {a.name}
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            label="Credit Account"
-            labelClassName="field"
-            value={adj.counterAccount}
-            onChange={(e) => setAdj({ ...adj, counterAccount: e.target.value })}
-          >
-            {(accountsQuery.data ?? []).map((a) => (
-              <option key={a.code} value={a.name}>
-                {a.code} · {a.name}
-              </option>
-            ))}
-          </SelectField>
-          <TextField
-            label="Amount (paise)"
-            labelClassName="field"
-            inputMode="numeric"
-            maxLength={19}
-            value={adj.amountPaise}
-            onChange={(e) => setAdj({ ...adj, amountPaise: e.target.value })}
-          />
-          <TextField
-            label="Booked On"
-            labelClassName="field"
-            type="date"
-            value={adj.bookedOn}
-            onChange={(e) => setAdj({ ...adj, bookedOn: e.target.value })}
-          />
+          {(["account", "counterAccount"] as const).map(field => (
+            <SelectField key={field} label={field === "account" ? "Debit Account" : "Credit Account"}
+              labelClassName="field" value={adj[field]}
+              onValueChange={value => setAdj({ ...adj, [field]: value })}>
+              {accountsQuery.data?.map(a => <option key={a.code} value={a.name}>{a.code} · {a.name}</option>)}
+            </SelectField>
+          ))}
+          <TextField label="Amount (paise)" labelClassName="field" inputMode="numeric" maxLength={19}
+            value={adj.amountPaise} onValueChange={amountPaise => setAdj({ ...adj, amountPaise })} />
+          <TextField label="Booked On" labelClassName="field" type="date"
+            value={adj.bookedOn} onValueChange={bookedOn => setAdj({ ...adj, bookedOn })} />
         </div>
         <label className="field" style={{ marginBottom: 12 }}>
           Reason

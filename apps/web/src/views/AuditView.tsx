@@ -1,4 +1,4 @@
-import { copyColumn } from "../components/columns.js";
+import { badgeColumn, copyColumn } from "../components/columns.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
@@ -129,15 +129,13 @@ export default function AuditView({
 
       <VirtualTable
         data={auditEvents.data ?? []}
-        loading={auditEvents.isLoading}
-        errorMessage={auditEvents.isError ? "Failed to load audit events." : undefined}
-        onRetry={() => void auditEvents.refetch()}
+        query={auditEvents} errorMessage="Failed to load audit events."
         getRowKey={(r) => r.id}
         emptyMessage="No audit events recorded yet."
         columns={[
           { key: "time", header: "Recorded At", width: "165px", sortValue: (r) => r.createdAt, render: (r) => <span className="mono">{new Date(r.createdAt).toLocaleString()}</span> },
           { key: "actor", header: "Actor", width: "100px", sortValue: (r) => r.actor, render: (r) => r.actor },
-          { key: "action", header: "Action", width: "155px", sortValue: (r) => r.outcome, render: (r) => <span className="badge badge-neutral">{r.outcome}</span> },
+          badgeColumn("outcome", "Action", "155px"),
           copyColumn("key", "Entity", "175px", "Copy audit entity"),
           {
             key: "detail",

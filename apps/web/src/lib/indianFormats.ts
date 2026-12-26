@@ -1,4 +1,4 @@
-import { parseDelimitedRow } from "./importMapping.js";
+import { header, parseDelimitedRow } from "./importMapping.js";
 
 /**
  * Client-side preset converters for common Indian payment-gateway settlement
@@ -21,7 +21,7 @@ export interface IndianConversionResult {
   notes: string[];
 }
 
-const CANONICAL_HEADER = "kind,id,reference,date,amount_paise,fee_paise";
+
 
 const MONTHS: Record<string, string> = {
   jan: "01",
@@ -141,21 +141,26 @@ function findCol(headers: string[], candidates: string[]): number {
   return -1;
 }
 
+const columns = {
+  entity: ["entity_id", "payment_id", "transaction_id"],
+  settlement: ["settlement_id", "settlement_utr", "utr"],
+  gross: ["amount", "gross_amount"],
+  date: ["date", "txn_date", "transaction_date", "value_date", "value_dt"],
+  narration: ["narration", "description", "particulars", "transaction_remarks", "remarks"],
+  credit: ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"],
+};
+
 function findReportHeader(lines: string[]): { format: IndianFormatId; index: number; headers: string[] } | null {
   for (let i = 0; i < Math.min(lines.length, 15); i++) {
     const line = lines[i]?.trim() ?? "";
     if (!line || !line.includes(",")) continue;
     const headers = splitCsvLine(line).map(normHeader);
     if (new Set(headers).size !== headers.length) continue;
-    const hasRzpId = findCol(headers, ["entity_id", "payment_id", "transaction_id"]) >= 0;
-    const hasRzpSettle = findCol(headers, ["settlement_id", "settlement_utr", "utr"]) >= 0;
-    const hasRzpAmt = findCol(headers, ["amount", "gross_amount"]) >= 0;
-    if (hasRzpId && hasRzpSettle && hasRzpAmt) return {format:"razorpay-settlement",index:i,headers};
-
-    const hasDate = findCol(headers, ["date", "txn_date", "transaction_date", "value_date", "value_dt"]) >= 0;
-    const hasNarration = findCol(headers, ["narration", "description", "particulars", "transaction_remarks", "remarks"]) >= 0;
-    const hasCredit = findCol(headers, ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"]) >= 0;
-    if (hasDate && hasNarration && hasCredit) return {format:"indian-bank-statement",index:i,headers};
+    const has = (names: string[]) => findCol(headers, names) >= 0;
+    if ([columns.entity, columns.settlement, columns.gross].every(has))
+      return { format: "razorpay-settlement", index: i, headers };
+    if ([columns.date, columns.narration, columns.credit].every(has))
+      return { format: "indian-bank-statement", index: i, headers };
   }
   return null;
 }
@@ -164,10 +169,16 @@ export function detectIndianFormat(csv: string): IndianFormatId | null {
   return findReportHeader(csv.replace(/^\uFEFF/, "").split(/\r?\n/))?.format ?? null;
 }
 
+function* reportRows(lines: string[], headerIdx: number) {
+  for (const row of lines.slice(headerIdx + 1)) {
+    if (row.trim()) yield splitCsvLine(row.trim());
+  }
+}
+
 function convertRazorpay(lines: string[], headerIdx: number, headers: string[]): IndianConversionResult {
-  const idIdx = findCol(headers, ["entity_id", "payment_id", "transaction_id"]);
+  const idIdx = findCol(headers, columns.entity);
   const typeIdx = findCol(headers, ["type", "transaction_type"]);
-  const amountIdx = findCol(headers, ["amount", "gross_amount"]);
+  const amountIdx = findCol(headers, columns.gross);
   const feeIdx = findCol(headers, ["fee", "gateway_fee"]);
   const taxIdx = findCol(headers, ["tax", "gst", "fee_tax"]);
   const orderIdx = findCol(headers, ["order_id", "reference", "receipt"]);
@@ -181,19 +192,15 @@ function convertRazorpay(lines: string[], headerIdx: number, headers: string[]):
   const settledIdx = findCol(headers, ["settled"]);
   const holdIdx = findCol(headers, ["on_hold"]);
 
-  const out = [CANONICAL_HEADER];
-  let convertedRows = 0;
+  const out = [header];
   let skippedRows = 0;
   const notes: string[] = [];
   let gstFoldedCount = 0;
   const blocked = new Set<string>();
   const converted: { groups: string[]; lines: string[] }[] = [];
 
-  for (let i = headerIdx + 1; i < lines.length; i++) {
-    const raw = lines[i]?.trim() ?? "";
-    if (!raw) continue;
-    const cols = splitCsvLine(raw);
-    if (!cols.length || cols.length !== headers.length) return { format: "razorpay-settlement", label: "Razorpay settlement report", csv: CANONICAL_HEADER, convertedRows: 0, skippedRows: lines.length - headerIdx - 1, notes: ["Malformed CSV row. Correct the source before converting."] };
+  for (const cols of reportRows(lines, headerIdx)) {
+    if (!cols.length || cols.length !== headers.length) return { format: "razorpay-settlement", label: "Razorpay settlement report", csv: header, convertedRows: 0, skippedRows: lines.length - headerIdx - 1, notes: ["Malformed CSV row. Correct the source before converting."] };
     const groups = [cols[utrIdx], cols[settleIdx]].filter(Boolean).map(value => value!.trim().toUpperCase());
     const skip = () => { skippedRows++; for (const group of groups.length ? groups : [""]) blocked.add(group); };
     if ((currencyIdx >= 0 && cols[currencyIdx]?.toUpperCase() !== "INR") ||
@@ -242,7 +249,6 @@ function convertRazorpay(lines: string[], headerIdx: number, headers: string[]):
   for (const row of converted) {
     if (blocked.has("") || row.groups.some(group => blocked.has(group))) { skippedRows++; continue; }
     out.push(...row.lines);
-    convertedRows += row.lines.length;
   }
   if (blocked.size) notes.push("Held transfer groups with unsupported or invalid members. Review their source records separately.");
   if (gstFoldedCount > 0) {
@@ -255,29 +261,25 @@ function convertRazorpay(lines: string[], headerIdx: number, headers: string[]):
     format: "razorpay-settlement",
     label: "Razorpay settlement report",
     csv: out.join("\n"),
-    convertedRows,
+    convertedRows: out.length - 1,
     skippedRows,
     notes,
   };
 }
 
 function convertIndianBank(lines: string[], headerIdx: number, headers: string[]): IndianConversionResult {
-  const dateIdx = findCol(headers, ["date", "txn_date", "transaction_date", "value_date", "value_dt"]);
-  const narrIdx = findCol(headers, ["narration", "description", "particulars", "transaction_remarks", "remarks"]);
+  const dateIdx = findCol(headers, columns.date);
+  const narrIdx = findCol(headers, columns.narration);
   const refIdx = findCol(headers, ["chq_ref_no", "chq_no", "ref_no", "reference", "reference_no"]);
-  const creditIdx = findCol(headers, ["deposit_amt", "deposit", "credit", "credit_amount", "cr_amt"]);
+  const creditIdx = findCol(headers, columns.credit);
   const debitIdx = findCol(headers, ["withdrawal_amt", "withdrawal", "debit", "debit_amount", "dr_amt"]);
   const currencyIdx = findCol(headers, ["currency"]);
 
-  const out = [CANONICAL_HEADER];
-  let convertedRows = 0;
+  const out = [header];
   let skippedRows = 0;
   let extractedUtrCount = 0;
 
-  for (let i = headerIdx + 1; i < lines.length; i++) {
-    const raw = lines[i]?.trim() ?? "";
-    if (!raw) continue;
-    const cols = splitCsvLine(raw);
+  for (const cols of reportRows(lines, headerIdx)) {
     const credit = parseInrToPaise(cols[creditIdx] ?? "");
     const date = normalizeIndianDate(cols[dateIdx] ?? "");
     if (cols.length !== headers.length || !date || credit === null || credit <= 0n ||
@@ -293,7 +295,6 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
     const rowId = (chqRef || utr).trim();
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(rowId) || !utr) { skippedRows++; continue; }
     out.push(`bank,${rowId},${utr},${date},${credit},0`);
-    convertedRows++;
   }
 
   const notes: string[] = [];
@@ -307,7 +308,7 @@ function convertIndianBank(lines: string[], headerIdx: number, headers: string[]
     format: "indian-bank-statement",
     label: "Indian bank statement",
     csv: out.join("\n"),
-    convertedRows,
+    convertedRows: out.length - 1,
     skippedRows,
     notes,
   };

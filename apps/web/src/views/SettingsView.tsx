@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { InvitePanel } from "../components/Invitations.js";
@@ -23,6 +24,18 @@ interface PeriodRow {
   closedAt: string | null;
 }
 
+function Setting({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
+  return (
+    <div className="row-between">
+      <div>
+        <strong>{title}</strong>
+        <div className="settings-note">{detail}</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 export default function SettingsView({
   user,
   theme,
@@ -44,7 +57,6 @@ export default function SettingsView({
   const [periodInput, setPeriodInput] = useState(
     () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7),
   );
-  const [periodMsg, setPeriodMsg] = useState("");
 
   const sessions = useApiQuery<ActiveSession[]>(["sessions"], "sessions");
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
@@ -68,11 +80,9 @@ export default function SettingsView({
         body: { status: vars.status },
       });
     },
-    onSuccess: (_d, vars) => {
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["periods"] });
-      setPeriodMsg(`Period ${vars.period.trim()} is now ${vars.status}.`);
     },
-    onError: (e: Error) => setPeriodMsg(e.message),
   });
 
   return (
@@ -97,33 +107,15 @@ export default function SettingsView({
         id="sec-workspace"
         className="card settings-card"
       >
-        <div className="row-between">
-          <div>
-            <strong>Workspace</strong>
-            <div className="settings-note">
-              Records are isolated by workspace.
-            </div>
-          </div>
+        <Setting title="Workspace" detail="Records are isolated by workspace.">
           <span className="badge badge-neutral mono">{user.tenant}</span>
-        </div>
-        <div className="row-between">
-          <div>
-            <strong>Signed in as</strong>
-            <div className="settings-note">
-              {user.login}
-            </div>
-          </div>
+        </Setting>
+        <Setting title="Signed in as" detail={user.login}>
           <span className="badge badge-neutral" aria-label={`Role: ${user.role}`}>
             {user.role}
           </span>
-        </div>
-        <div className="row-between">
-          <div>
-            <strong>Appearance</strong>
-            <div className="settings-note">
-              System follows your device. OLED uses true black surfaces.
-            </div>
-          </div>
+        </Setting>
+        <Setting title="Appearance" detail="System follows your device. OLED uses true black surfaces.">
           {onUpdatePrefs ? (
             <div className="theme-picker" role="group" aria-label="Theme preference">
               {themes.map((opt) => (
@@ -144,15 +136,9 @@ export default function SettingsView({
               {themeNames[theme]} · Switch theme
             </button>
           )}
-        </div>
+        </Setting>
         {onUpdatePrefs && (
-          <div className="row-between">
-            <div>
-              <strong>Display density</strong>
-              <div className="settings-note">
-                Choose how much space to leave between rows and cards.
-              </div>
-            </div>
+          <Setting title="Display density" detail="Choose how much space to leave between rows and cards.">
             <div className="segmented-control" role="group" aria-label="Table density">
               {(["comfortable", "compact"] as const).map((opt) => (
                 <button
@@ -166,7 +152,7 @@ export default function SettingsView({
                 </button>
               ))}
             </div>
-          </div>
+          </Setting>
         )}
       </div>
 
@@ -241,13 +227,7 @@ export default function SettingsView({
         id="sec-periods"
         className="card settings-card"
       >
-        <div className="row-between">
-          <div>
-            <strong>Accounting period locks</strong>
-            <div className="settings-note">
-              Closed months block new journal postings.
-            </div>
-          </div>
+        <Setting title="Accounting period locks" detail="Closed months block new journal postings.">
           {user.role === "admin" && (
             <div className="row-gap">
               <input
@@ -256,34 +236,25 @@ export default function SettingsView({
                 aria-label="Accounting period (YYYY-MM)"
                 value={periodInput}
                 onChange={(e) => {
-                  setPeriodMsg("");
+                  periodMut.reset();
                   setPeriodInput(e.target.value);
                 }}
                 disabled={periodMut.isPending}
                 placeholder="YYYY-MM"
               />
-              <button
-                className="btn btn-sm"
-                disabled={periodMut.isPending}
-                onClick={() =>
-                  periodMut.mutate({ period: periodInput, status: "closed" })
-                }
-              >
-                <Lock size={13} /> Close
-              </button>
-              <button
-                className="btn btn-sm"
-                disabled={periodMut.isPending}
-                onClick={() =>
-                  periodMut.mutate({ period: periodInput, status: "open" })
-                }
-              >
-                <Unlock size={13} /> Reopen
-              </button>
+              {(["closed", "open"] as const).map(status => (
+                <button key={status} className="btn btn-sm" disabled={periodMut.isPending}
+                  onClick={() => periodMut.mutate({ period: periodInput, status })}>
+                  {status === "closed" ? <><Lock size={13} /> Close</> : <><Unlock size={13} /> Reopen</>}
+                </button>
+              ))}
             </div>
           )}
-        </div>
-        {periodMsg && <p role={periodMut.isError ? "alert" : "status"}>{periodMsg}</p>}
+        </Setting>
+        {periodMut.isError && <p role="alert">{periodMut.error.message}</p>}
+        {periodMut.isSuccess && <p role="status">
+          Period {periodMut.variables.period.trim()} is now {periodMut.variables.status}.
+        </p>}
         {periods.isError ? (
           <div className="row-between" role="alert" style={{ fontSize: 13 }}>
             <span style={{ color: "var(--danger)" }}>Could not load accounting periods.</span>

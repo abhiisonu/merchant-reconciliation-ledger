@@ -28,13 +28,12 @@ function compareValues(a: string | number | bigint, b: string | number | bigint)
 }
 
 export function VirtualTable<T>({
+  query,
   data,
   columns,
   getRowKey,
   emptyMessage = "No records found.",
-  loading = false,
   errorMessage,
-  onRetry,
   ariaLabel = "Financial records",
   maxHeight = 460,
 }: {
@@ -42,9 +41,8 @@ export function VirtualTable<T>({
   columns: ColumnDef<T>[];
   getRowKey?: (row: T, index: number) => string | number;
   emptyMessage?: string;
-  loading?: boolean;
-  errorMessage?: string;
-  onRetry?: () => void;
+  query: { isLoading: boolean; isError: boolean; refetch: () => unknown };
+  errorMessage: string;
   ariaLabel?: string;
   maxHeight?: number;
 }) {
@@ -83,20 +81,16 @@ export function VirtualTable<T>({
     setVisible((prev) => (sortedData.length > 0 && prev > sortedData.length ? Math.max(10, sortedData.length) : prev));
   }, [sortedData.length]);
 
-  if (errorMessage) {
+  if (query.isError) {
     return (
       <div className="empty-state" role="alert">
         <span>{errorMessage}</span>
-        {onRetry && (
-          <button type="button" className="btn btn-sm" onClick={onRetry}>
-            Retry
-          </button>
-        )}
+        <button type="button" className="btn btn-sm" onClick={() => void query.refetch()}>Retry</button>
       </div>
     );
   }
 
-  if (loading) {
+  if (query.isLoading) {
     return (
       <div className="vtable-wrap" role="status" aria-busy="true" aria-label="Loading records">
         <div style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>

@@ -34,12 +34,7 @@ export default function ExceptionsView({
   const [credit, openCredit] = useState("");
   const [note, setNote] = useState("");
 
-  const {
-    data = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useApiQuery<ExceptionRow[]>(
+  const query = useApiQuery<ExceptionRow[]>(
     ["exceptions", statusFilter],
     `reconciliation/exceptions?status=${statusFilter}`,
   );
@@ -73,10 +68,8 @@ export default function ExceptionsView({
       </PageHeader>
 
       <VirtualTable
-        data={data}
-        loading={isLoading}
-        errorMessage={isError ? "Could not load exceptions." : undefined}
-        onRetry={() => void refetch()}
+        data={query.data ?? []}
+        query={query} errorMessage="Could not load exceptions."
         getRowKey={(r) => r.id}
         emptyMessage={`No ${statusFilter} exceptions.`}
         columns={[

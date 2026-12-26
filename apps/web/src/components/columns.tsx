@@ -31,3 +31,11 @@ export function copyColumn<K extends string>(field: K, header: string, width: st
     render: row => <CopyValue value={row[field]} label={label} />,
   };
 }
+
+export function badgeColumn<K extends string>(field: K, header: string, width: string): ColumnDef<Field<K>> {
+  return {
+    key: field, header, width,
+    sortValue: row => row[field],
+    render: row => <span className="badge badge-neutral">{row[field]}</span>,
+  };
+}

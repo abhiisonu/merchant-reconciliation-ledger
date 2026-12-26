@@ -1,4 +1,4 @@
-import { copyColumn, textColumn, amountColumn } from "../components/columns.js";
+import { badgeColumn, copyColumn, textColumn, amountColumn } from "../components/columns.js";
 import { useDebouncedValue } from "../lib/useDebouncedValue.js";
 import { TabList } from "../components/TabList.js";
 import { CursorButtons, useCursorPage } from "../components/CursorPage.js";
@@ -194,9 +194,7 @@ export default function SubledgerView({
       {subtab === "invoices" && (
         <VirtualTable
           data={invoices.query.data?.items ?? []}
-          loading={invoices.query.isLoading}
-          errorMessage={invoices.query.isError ? "Could not load invoices." : undefined}
-          onRetry={() => void invoices.query.refetch()}
+          query={invoices.query} errorMessage="Could not load invoices."
           getRowKey={(r) => r.id}
           emptyMessage={search ? `No invoices matching "${search}".` : "No booked invoices yet. Import CSV and approve booking proposals."}
           columns={[
@@ -205,7 +203,7 @@ export default function SubledgerView({
             textColumn("businessDate", "Date", "110px"),
             amountColumn("amountPaise", "Amount", "130px"),
             amountColumn("remainingPaise", "Remaining", "130px"),
-            { key: "status", header: "Status", width: "120px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
+            badgeColumn("status", "Status", "120px"),
           ]}
         />
       )}
@@ -213,9 +211,7 @@ export default function SubledgerView({
       {subtab === "payments" && (
         <VirtualTable
           data={payments.query.data?.items ?? []}
-          loading={payments.query.isLoading}
-          errorMessage={payments.query.isError ? "Could not load payments." : undefined}
-          onRetry={() => void payments.query.refetch()}
+          query={payments.query} errorMessage="Could not load payments."
           getRowKey={(r) => r.id}
           emptyMessage={search ? `No payments matching "${search}".` : "No booked payments yet."}
           columns={[
@@ -223,7 +219,7 @@ export default function SubledgerView({
             copyColumn("reference", "Reference", "145px", "Copy reference"),
             textColumn("businessDate", "Date", "110px"),
             amountColumn("amountPaise", "Amount", "130px"),
-            { key: "status", header: "Status", width: "140px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
+            badgeColumn("status", "Status", "140px"),
             ...(__WORKSPACE_MODULES__.returns ? [{ key: "returns", header: "Returns", width: "120px", render:(r: PaymentRow)=><button className="btn btn-sm" onClick={()=>setReturnTarget(r)}>View returns</button> }] : []),
             amountColumn("unallocatedPaise", "Unallocated", "130px"),
             {
@@ -265,9 +261,7 @@ export default function SubledgerView({
               r.status.toLowerCase().includes(q)
             );
           })}
-          loading={allocations.isLoading}
-          errorMessage={allocations.isError ? "Could not load allocations." : undefined}
-          onRetry={() => void allocations.refetch()}
+          query={allocations} errorMessage="Could not load allocations."
           getRowKey={(r) => r.id}
           emptyMessage="No allocations recorded yet."
           columns={[
@@ -300,9 +294,7 @@ export default function SubledgerView({
       {subtab === "settlements" && (
         <VirtualTable
           data={settlements.data ?? []}
-          loading={settlements.isLoading}
-          errorMessage={settlements.isError ? "Could not load settlements." : undefined}
-          onRetry={() => void settlements.refetch()}
+          query={settlements} errorMessage="Could not load settlements."
           getRowKey={(r) => `${r.payoutExternalId}:${r.bankExternalId}`}
           emptyMessage="No verified bank settlements recorded yet."
           columns={[

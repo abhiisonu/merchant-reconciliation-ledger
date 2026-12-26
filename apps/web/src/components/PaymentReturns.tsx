@@ -22,6 +22,8 @@ interface Entry {
   recoveredFee?: string;
 }
 
+const emptyReturn = { kind: "refund", reference: "", date: "", amount: "", fee: "0", reason: "" };
+
 export function PaymentReturns({
   payment,
   readOnly,
@@ -34,50 +36,30 @@ export function PaymentReturns({
   const qc = useQueryClient();
   const path = `payments/${payment.id}/returns`;
   const entries = useApiQuery<Entry[]>(["payment-returns", payment.id], path);
-  const [kind, setKind] = useState("refund");
   const [reverse, setReverse] = useState<Entry | null>(null);
-  const [reference, setReference] = useState("");
-  const [date, setDate] = useState("");
-  const [amount, setAmount] = useState("");
-  const [fee, setFee] = useState("0");
-  const [reason, setReason] = useState("");
+  const [draft, setDraft] = useState(emptyReturn);
+  const { kind, reference, date, amount, fee, reason } = draft;
   const [confirm, setConfirm] = useState(false);
+  const charge = reverse?.feePaise ?? (kind === "chargeback" ? fee : "0");
   const write = useMutation({
-    mutationFn: () =>
-      apiFetch<{ journalId: string }>(
-        reverse ? `payment-returns/${reverse.id}/reverse` : path,
-        {
-          body: {
-            reference,
-            date,
-            reason,
-            ...(reverse
-              ? {}
-              : {
-                  kind,
-                  amountPaise: amount,
-                  feePaise: kind === "refund" ? "0" : fee,
-                }),
-          },
-          idempotencyKey: reverse
-            ? makeIdempotencyKey("rev-ret", reverse.id, reference, date, reason)
-            : makeIdempotencyKey("pay-ret", payment.id, kind, reference, date, amount, fee, reason),
-        },
-      ),
+    mutationFn: () => {
+      const evidence = { reference, date, reason };
+      const body = reverse ? evidence : { ...evidence, kind, amountPaise: amount, feePaise: charge };
+      const idempotencyKey = reverse
+        ? makeIdempotencyKey("rev-ret", reverse.id, reference, date, reason)
+        : makeIdempotencyKey("pay-ret", payment.id, kind, reference, date, amount, fee, reason);
+      const endpoint = reverse ? "payment-returns/" + reverse.id + "/reverse" : path;
+      return apiFetch<{ journalId: string }>(endpoint, { body, idempotencyKey });
+    },
     onSuccess: async () => {
       setConfirm(false);
       setReverse(null);
-      setReference("");
-      setAmount("");
-      setFee("0");
-      setDate("");
-      setReason("");
+      setDraft(emptyReturn);
       await invalidateKeys(qc, ["payment-returns", "payments", "trial-balance", "journals", "ledger", "accounts", "dashboard"]);
     },
   });
   const available = BigInt(payment.unallocatedPaise);
   const principal = reverse?.amountPaise ?? amount;
-  const charge = reverse?.feePaise ?? (kind === "chargeback" ? fee : "0");
   const valid = /^[1-9][0-9]{0,13}$/.test(principal) && /^(0|[1-9][0-9]{0,13})$/.test(charge);
   const exceeds = !reverse && valid && BigInt(principal) > available;
   return (
@@ -128,9 +110,7 @@ export function PaymentReturns({
                   disabled={write.isPending}
                   onClick={() => {
                     setReverse(e);
-                    setReference("");
-                    setDate("");
-                    setReason("");
+                    setDraft({ ...draft, reference: "", date: "", reason: "" });
                     setConfirm(false);
                     write.reset();
                   }}
@@ -164,71 +144,32 @@ export function PaymentReturns({
               : "Use the confirmed bank debit. Unallocate any applied amount before returning it."}
           </p>
           <fieldset
-            disabled={confirm}
+            disabled={confirm || write.isPending}
             className="return-fields"
           >
             {!reverse && (
               <>
-                <SelectField
-                  label="Event"
-                  labelClassName="field"
-                  className="input"
-                  value={kind}
-                  onChange={(e) => {
-                    setKind(e.target.value);
-                    setFee("0");
-                  }}
-                >
+                <SelectField label="Event" labelClassName="field" className="input" value={kind}
+                  onValueChange={kind => setDraft({ ...draft, kind, fee: "0" })}>
                   <option value="refund">Refund</option>
                   <option value="chargeback">Chargeback</option>
                 </SelectField>
-                <TextField
-                  label="Amount in paise"
-                  labelClassName="field"
-                  value={amount}
-                  inputMode="numeric"
-                  pattern="[1-9][0-9]{0,13}"
-                  required
-                  onValueChange={setAmount}
-                />
+                <TextField label="Amount in paise" labelClassName="field" value={amount}
+                  inputMode="numeric" pattern="[1-9][0-9]{0,13}" required
+                  onValueChange={amount => setDraft({ ...draft, amount })} />
                 {kind === "chargeback" && (
-                  <TextField
-                    label="Fee in paise"
-                    labelClassName="field"
-                    value={fee}
-                    inputMode="numeric"
-                    pattern="0|[1-9][0-9]{0,13}"
-                    required
-                    onValueChange={setFee}
-                  />
+                  <TextField label="Fee in paise" labelClassName="field" value={fee}
+                    inputMode="numeric" pattern="0|[1-9][0-9]{0,13}" required
+                    onValueChange={fee => setDraft({ ...draft, fee })} />
                 )}
               </>
             )}
-            <TextField
-              label="Bank statement reference"
-              labelClassName="field"
-              value={reference}
-              required
-              maxLength={64}
-              onValueChange={setReference}
-            />
-            <TextField
-              label="Booking date"
-              labelClassName="field"
-              type="date"
-              required
-              value={date}
-              onValueChange={setDate}
-            />
-            <TextField
-              label="Reason"
-              labelClassName="field"
-              required
-              minLength={3}
-              maxLength={300}
-              value={reason}
-              onValueChange={setReason}
-            />
+            <TextField label="Bank statement reference" labelClassName="field" value={reference}
+              required maxLength={64} onValueChange={reference => setDraft({ ...draft, reference })} />
+            <TextField label="Booking date" labelClassName="field" type="date" required
+              value={date} onValueChange={date => setDraft({ ...draft, date })} />
+            <TextField label="Reason" labelClassName="field" required minLength={3} maxLength={300}
+              value={reason} onValueChange={reason => setDraft({ ...draft, reason })} />
           </fieldset>
           {!reverse && <p>Unallocated amount <b>{formatInr(String(available))}</b></p>}
           {exceeds && <p role="alert">The return exceeds the unallocated amount.</p>}
@@ -247,6 +188,7 @@ export function PaymentReturns({
             {reverse && (
               <button
                 type="button"
+                disabled={write.isPending}
                 className="btn"
                 onClick={() => {
                   setReverse(null);
@@ -259,6 +201,7 @@ export function PaymentReturns({
             {confirm && (
               <button
                 type="button"
+                disabled={write.isPending}
                 className="btn"
                 onClick={() => setConfirm(false)}
               >

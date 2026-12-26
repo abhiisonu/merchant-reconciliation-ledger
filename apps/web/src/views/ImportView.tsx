@@ -180,6 +180,12 @@ export default function ImportView({
   const duplicate = batches.data?.find((b) => b.fileHash === preview?.hash);
   const result = commit.data;
   const error = load.error ?? validation.error ?? commit.error;
+  function resetPreview() {
+    load.reset();
+    validation.reset();
+    commit.reset();
+  }
+
   function edit(next: typeof draft) {
     if (mapping) {
       const previous = source instanceof Error ? undefined : source?.columns;
@@ -190,16 +196,12 @@ export default function ImportView({
         setMapping(undefined);
       }
     }
-    load.reset();
-    validation.reset();
-    commit.reset();
+    resetPreview();
     setDraft(next);
   }
 
   function updateMapping(next: Mapping) {
-    load.reset();
-    validation.reset();
-    commit.reset();
+    resetPreview();
     setMapping(next);
   }
 
@@ -221,18 +223,16 @@ export default function ImportView({
       {!readOnly && (
         <section className="card csv-panel">
           <div className="csv-steps" aria-label="Import workflow progress">
-            <div className={`csv-step ${draft.csv.trim() ? "done" : "active"}`}>
-              <span className="csv-step-num">1</span>
-              <span>Choose source</span>
-            </div>
-            <div className={`csv-step ${preview ? "done" : draft.csv.trim() ? "active" : ""}`}>
-              <span className="csv-step-num">2</span>
-              <span>Map and validate</span>
-            </div>
-            <div className={`csv-step ${result ? "done" : preview?.result.validCount ? "active" : ""}`}>
-              <span className="csv-step-num">3</span>
-              <span>Import and reconcile</span>
-            </div>
+            {[
+              { label: "Choose source", done: !!draft.csv.trim(), active: true },
+              { label: "Map and validate", done: !!preview, active: !!draft.csv.trim() },
+              { label: "Import and reconcile", done: !!result, active: !!preview?.result.validCount },
+            ].map(({ label, done, active }, i) => (
+              <div key={label} className={"csv-step " + (done ? "done" : active ? "active" : "")}>
+                <span className="csv-step-num">{i + 1}</span>
+                <span>{label}</span>
+              </div>
+            ))}
           </div>
           <input
             hidden

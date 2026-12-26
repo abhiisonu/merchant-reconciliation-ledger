@@ -43,7 +43,8 @@ export function IdentityLifecyclePanel({
   const passwordForm = useRef<HTMLFormElement>(null);
   const closureForm = useRef<HTMLFormElement>(null);
   const changePassword = useMutation({
-    gcTime: 0,    mutationFn: () => apiFetch("identity/password/change", {
+    gcTime: 0,
+    mutationFn: () => apiFetch("identity/password/change", {
       body: Object.fromEntries(new FormData(passwordForm.current!)),
     }),
     onSuccess: () => {
@@ -53,8 +54,18 @@ export function IdentityLifecyclePanel({
     },
   });
 
+  function finishMfa(message: string, codes: string[] | null) {
+    setSetupData(null);
+    setMfaPassword("");
+    setMfaCode("");
+    setRecoveryCodes(codes);
+    setMfaMessage(message);
+    void invalidateKeys(qc, ["identity-status", "sessions", "security-events"]);
+  }
+
   const setupMfa = useMutation({
-    gcTime: 0,    mutationFn: () => apiFetch<{ secret: string; otpauthUri: string }>("identity/mfa/setup", { method: "POST" }),
+    gcTime: 0,
+    mutationFn: () => apiFetch<{ secret: string; otpauthUri: string }>("identity/mfa/setup", { method: "POST" }),
     onSuccess: (d) => {
       setSetupData(d);
       setRecoveryCodes(null);
@@ -64,38 +75,28 @@ export function IdentityLifecyclePanel({
   });
 
   const enableMfa = useMutation({
-    gcTime: 0,    mutationFn: () =>
+    gcTime: 0,
+    mutationFn: () =>
       apiFetch<{ enabled: boolean; recoveryCodes: string[] }>("identity/mfa/enable", {
         body: { password: mfaPassword, secret: setupData?.secret, code: mfaCode },
       }),
-    onSuccess: (d) => {
-      setRecoveryCodes(d.recoveryCodes);
-      setSetupData(null);
-      setMfaPassword("");
-      setMfaCode("");
-      setMfaMessage("Two-factor authentication enabled.");
-      void invalidateKeys(qc, ["identity-status", "sessions", "security-events"]);
-    },
+    onSuccess: data => finishMfa("Two-factor authentication enabled.", data.recoveryCodes),
     onError: (e: Error) => setMfaMessage(e.message),
   });
 
   const disableMfa = useMutation({
-    gcTime: 0,    mutationFn: () =>
+    gcTime: 0,
+    mutationFn: () =>
       apiFetch("identity/mfa/disable", {
         body: { password: mfaPassword, code: mfaCode },
       }),
-    onSuccess: () => {
-      setMfaPassword("");
-      setMfaCode("");
-      setRecoveryCodes(null);
-      setMfaMessage("Two-factor authentication disabled.");
-      void invalidateKeys(qc, ["identity-status", "sessions", "security-events"]);
-    },
+    onSuccess: () => finishMfa("Two-factor authentication disabled.", null),
     onError: (e: Error) => setMfaMessage(e.message),
   });
 
   const transferOwner = useMutation({
-    gcTime: 0,    mutationFn: () =>
+    gcTime: 0,
+    mutationFn: () =>
       apiFetch<{ transferredTo: string }>("identity/ownership/transfer", {
         body: { targetLogin: targetOwner, password: ownerPassword },
       }),
@@ -111,7 +112,8 @@ export function IdentityLifecyclePanel({
   });
 
   const closeAccount = useMutation({
-    gcTime: 0,    mutationFn: () => apiFetch("identity/account/close", {
+    gcTime: 0,
+    mutationFn: () => apiFetch("identity/account/close", {
       body: Object.fromEntries(new FormData(closureForm.current!)),
     }),
     onSuccess: () => {
@@ -120,6 +122,10 @@ export function IdentityLifecyclePanel({
     },
   });
 
+  const passwordField = (
+    <TextField label={setupData ? "Current password" : "Password"} labelClassName="field"
+      type="password" value={mfaPassword} onValueChange={setMfaPassword} />
+  );
   const readOnly = user.role === "auditor";
   const otherMembers = (status.data?.workspaceMembers ?? []).filter((m) => m.login !== user.login);
 
@@ -161,13 +167,7 @@ export function IdentityLifecyclePanel({
               Add this secret key to your authenticator app: <code className="mono" style={{ overflowWrap: "anywhere" }}>{setupData.secret}</code>
             </div>
             <div className="form-grid">
-              <TextField
-                label="Current password"
-                labelClassName="field"
-                type="password"
-                value={mfaPassword}
-                onValueChange={setMfaPassword}
-              />
+              {passwordField}
               <TextField
                 label="6-digit code"
                 labelClassName="field"
@@ -233,13 +233,7 @@ export function IdentityLifecyclePanel({
 
         {status.data?.mfaEnabled && (
           <div className="form-grid">
-            <TextField
-              label="Password"
-              labelClassName="field"
-              type="password"
-              value={mfaPassword}
-              onValueChange={setMfaPassword}
-            />
+            {passwordField}
             <TextField
               label="TOTP or recovery code"
               labelClassName="field"

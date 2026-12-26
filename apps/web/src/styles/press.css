@@ -14,8 +14,6 @@
 .btn { font-size: 15px; font-weight: 540; border-radius: var(--radius-sm); padding-inline: 15px; min-height: var(--control-h); }
 .btn.btn-sm { font-size: 13.5px; padding-inline: 12px; min-height: 32px; }
 .btn.btn-accent { box-shadow: inset 0 1px 0 #ffffff21; }
-.segmented-control { border-radius: var(--radius-sm); }
-.segmented-btn { border-radius: calc(var(--radius-sm) - 2px); }
 .vtable-header { background: var(--bg-subtle); }
 .vtable-header .vtable-th { font-weight: 560; }
 .vtable-wrap, .card, .split-list { box-shadow: none; }
@@ -36,7 +34,7 @@
 .sidebar-toggle-desktop { order: 5; }
 .topbar-left .sidebar-toggle-desktop { margin-left: 4px; }
 .main-col > .sidebar {
-  position: sticky; z-index: var(--z-sticky); top: 0; height: auto; background: var(--bg-canvas);
+  position: sticky; z-index: var(--z-sticky); top: 0; height: auto;
   color: var(--text); border: none; padding-block: 0; overflow: visible;
   --border-strong: inherit;
   --border: inherit;
@@ -53,7 +51,7 @@
   flex-direction: row; align-items: center; padding: 0; gap: clamp(10px,1.45vw,24px); border: none;
 }
 .main-col > .sidebar .nav-btn {
-  font-size: 15px; font-weight: 500; min-height: 46px; padding: 0; width: auto;
+  font-size: 15px; font-weight: 500; padding: 0; width: auto;
   border-radius: 0; color: var(--text-muted); gap: 5px; border-bottom: 2px solid transparent;
 }
 .main-col > .sidebar .nav-btn:is(:hover,.active) { background: none; color: var(--brand-ink); border-color: currentColor; }
@@ -95,7 +93,7 @@
 .statement strong { display:block; font-size:clamp(26px,2.3vw,36px); line-height:1.15; letter-spacing:-.025em; font-weight:600; margin-top:8px; overflow-wrap:anywhere; }
 .statement small { font-size:.82em; font-weight:450; }
 .statement button:hover :is(strong,span,svg) { color:var(--brand-ink); }
-.ledger-check { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; background:var(--bg-card); margin-top:-20px; border:1px solid var(--border); border-top:0; border-radius:0 0 10px 10px; padding:11px clamp(14px,1.8vw,28px); font-size:14px; color:var(--text-muted); }
+.ledger-check { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; margin-top:-20px; border:1px solid var(--border); border-top:0; border-radius:0 0 10px 10px; padding:11px clamp(14px,1.8vw,28px); font-size:14px; color:var(--text-muted); }
 .ledger-check button { display:flex; gap:6px; align-items:center; color:var(--success); font-weight:550; }
 .ledger-check.check-alert button { color:var(--danger); }
 .ledger-check button:hover { text-decoration:underline; }
@@ -107,7 +105,7 @@
 .credit-summary { grid-column:2; grid-row:1; overflow-wrap:anywhere; }
 .credit-summary p { margin:4px 0 16px; color:var(--text-muted); font-size:13.5px; }
 .credit-summary dl > div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:3px 8px; font-size:15px; margin-top:12px; }
-.credit-summary dl > div:last-child { border-top:1px solid var(--border-strong); padding-top:10px; font-weight:630; }
+.credit-summary dl > div:last-child { border-top:1px solid var(--border-strong); font-weight:630; }
 .credit-summary dd { font-variant-numeric:tabular-nums; font-weight:560; }
 .settlement-progress { margin-top:20px; color:var(--text-muted); font-size:13.5px; }
 .settlement-progress progress { width:100%; height:6px; display:block; margin-top:8px; border:0; background:var(--border); accent-color:var(--success); }
@@ -140,7 +138,7 @@
 .credit-state::before { content: ""; display: inline-block; margin-right: 7px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .credit-state.settled { color: var(--success); }
 .credit-state.unmatched,.credit-state.difference { color: var(--warn); }
-.credit-list > .row-gap { justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 12px; font-size: 14px; color: var(--text-muted); }
+.credit-list > .row-gap { justify-content: flex-end; border-top: 1px solid var(--border); font-size: 14px; color: var(--text-muted); }
 .credit-trace h3,.credit-trace h4 { font-weight: 600; }
 .bento-grid { border-top: 1px solid var(--border-strong); padding-top: 24px; }
 

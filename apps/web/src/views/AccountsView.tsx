@@ -1,4 +1,4 @@
-import { textColumn, amountColumn } from "../components/columns.js";
+import { badgeColumn, textColumn, amountColumn } from "../components/columns.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
@@ -36,7 +36,7 @@ export default function AccountsView({
     normalBalance: "debit",
   });
 
-  const { data = [], isLoading, isError, refetch } = useApiQuery<Account[]>(["accounts"], "accounts");
+  const query = useApiQuery<Account[]>(["accounts"], "accounts");
 
   const createMut = useMutation({
     mutationFn: () =>
@@ -67,15 +67,13 @@ export default function AccountsView({
       </PageHeader>
 
       <VirtualTable
-        data={data}
-        loading={isLoading}
-        errorMessage={isError ? "Could not load accounts." : undefined}
-        onRetry={() => void refetch()}
+        data={query.data ?? []}
+        query={query} errorMessage="Could not load accounts."
         getRowKey={(r) => r.id}
         columns={[
           textColumn("code", "Code", "100px"),
           { key: "name", header: "Account Name", width: "minmax(180px, 1fr)", sortValue: (r) => r.name, render: (r) => r.name },
-          { key: "type", header: "Type", width: "110px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
+          badgeColumn("accountType", "Type", "110px"),
           { key: "norm", header: "Normal", width: "90px", render: (r) => r.normalBalance },
           { key: "sys", header: "Scope", width: "90px", render: (r) => (r.isSystem ? "System" : "Custom") },
           amountColumn("balancePaise", "Net Balance", "150px"),
@@ -90,38 +88,20 @@ export default function AccountsView({
       >
         <h3 style={{ marginTop: 0 }}>Create Ledger Account</h3>
         <div className="form-grid" style={{ marginBottom: 14 }}>
-          <TextField
-            label="Code"
-            labelClassName="field"
-            placeholder="e.g. 5200"
-            value={form.code}
-            onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-          />
-          <TextField
-            label="Name"
-            labelClassName="field"
-            placeholder="e.g. Refund expense"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-          />
-          <SelectField
-            label="Account Type"
-            labelClassName="field"
-            value={form.accountType}
-            onChange={(e) => setForm({ ...form, accountType: e.target.value })}
-          >
+          <TextField label="Code" labelClassName="field" placeholder="e.g. 5200" value={form.code}
+            onValueChange={code => setForm({ ...form, code: code.toUpperCase() })} />
+          <TextField label="Name" labelClassName="field" placeholder="e.g. Refund expense" value={form.name}
+            onValueChange={name => setForm({ ...form, name })} />
+          <SelectField label="Account Type" labelClassName="field" value={form.accountType}
+            onValueChange={accountType => setForm({ ...form, accountType })}>
             <option value="asset">Asset</option>
             <option value="liability">Liability</option>
             <option value="equity">Equity</option>
             <option value="revenue">Revenue</option>
             <option value="expense">Expense</option>
           </SelectField>
-          <SelectField
-            label="Normal Balance"
-            labelClassName="field"
-            value={form.normalBalance}
-            onChange={(e) => setForm({ ...form, normalBalance: e.target.value })}
-          >
+          <SelectField label="Normal Balance" labelClassName="field" value={form.normalBalance}
+            onValueChange={normalBalance => setForm({ ...form, normalBalance })}>
             <option value="debit">Debit</option>
             <option value="credit">Credit</option>
           </SelectField>

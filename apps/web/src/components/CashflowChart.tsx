@@ -18,18 +18,20 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
     const net = BigInt(r.netBalancePaise);
     return {
       ...r,
-      net,
       debit: net > 0n ? net : 0n,
       credit: net < 0n ? -net : 0n,
     };
   });
 
-  const totalDebit = parsed.reduce((s, r) => s + r.debit, 0n);
-  const totalCredit = parsed.reduce((s, r) => s + r.credit, 0n);
-  const maxAbs = parsed.reduce((m, r) => {
-    const abs = r.debit > 0n ? r.debit : r.credit;
-    return abs > m ? abs : m;
-  }, 1n);
+  let totalDebit = 0n;
+  let totalCredit = 0n;
+  let maxAbs = 0n;
+  for (const row of parsed) {
+    totalDebit += row.debit;
+    totalCredit += row.credit;
+    const amount = row.debit + row.credit;
+    if (amount > maxAbs) maxAbs = amount;
+  }
   const hovered = parsed.find((r) => r.code === hoveredCode) ?? null;
 
   const pctOf = (part: bigint, whole: bigint): string => {
@@ -40,29 +42,10 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="balance-chart" role="group" aria-label="Net balances by account"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: 4,
-        }}
-      >
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "var(--balance-columns)",
-            gap: 12,
-            fontSize: 13,
-            fontWeight: 600,
-            color: "var(--text-subtle)",
-
-
-            paddingBottom: 6,
-            borderBottom: "1px solid var(--border)",
-          }}
-        >
+      <div className="balance-chart" role="group" aria-label="Net balances by account">
+        <div className="balance-heading">
           <span>Account</span>
-          <div className="balance-bars" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="balance-bars">
             <span style={{ textAlign: "right" }}>← Debits</span>
             <span>Credits →</span>
           </div>
@@ -70,69 +53,37 @@ export function CashflowChart({ rows }: { rows: AccountBar[] }) {
         </div>
 
         {parsed.map((r) => {
-          const abs = r.debit > 0n ? r.debit : r.credit;
-          const widthPct = maxAbs > 0n && abs > 0n ? Math.max(3, Number((abs * 100n) / maxAbs)) : 0;
+          const abs = r.debit + r.credit;
+          const side = r.debit ? "DR" : r.credit ? "CR" : "";
+          const widthPct = abs > 0n ? Math.max(3, Number((abs * 100n) / maxAbs)) : 0;
           const active = hoveredCode === r.code;
           return (
             <div
               key={r.code}
               role="group"
               tabIndex={0}
-              aria-label={`${r.code} ${r.account}: ${formatInr(String(abs))} ${r.net === 0n ? "" : r.debit > 0n ? "DR" : "CR"}`}
+              aria-label={`${r.code} ${r.account}: ${formatInr(String(abs))} ${side}`}
               title={r.account}
               onFocus={() => setHoveredCode(r.code)}
               onBlur={() => setHoveredCode(null)}
               onMouseEnter={() => setHoveredCode(r.code)}
               onMouseLeave={() => setHoveredCode(null)}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "var(--balance-columns)",
-                gap: 12,
-                alignItems: "center",
-                padding: "6px 4px",
-                borderRadius: 6,
-                background: active ? "var(--bg-hover)" : "transparent",
-              }}
+              className={active ? "balance-row active" : "balance-row"}
             >
               <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13.5 }}>
                 <span className="mono" style={{ color: "var(--text-subtle)", marginRight: 6 }}>{r.code}</span>
                 <span style={{ fontWeight: 500 }}>{r.account}</span>
               </div>
 
-              <div className="balance-bars" style={{ display: "grid", gridTemplateColumns: "1fr 1px 1fr", alignItems: "center", height: 18 }}>
-                <div style={{ display: "flex", justifyContent: "flex-end", paddingRight: 4 }}>
-                  {r.debit > 0n && (
-                    <div
-                      style={{
-                        height: 8,
-                        width: `${widthPct}%`,
-                        borderRadius: "4px 0 0 4px",
-                        background: "var(--bar-debit)",
-                        opacity: active ? 1 : 0.85,
-                      }}
-                    />
-                  )}
-                </div>
-                <div style={{ width: 1, height: "100%", background: "var(--border-strong)" }} />
-                <div style={{ display: "flex", justifyContent: "flex-start", paddingLeft: 4 }}>
-                  {r.credit > 0n && (
-                    <div
-                      style={{
-                        height: 8,
-                        width: `${widthPct}%`,
-                        borderRadius: "0 4px 4px 0",
-                        background: "var(--bar-credit)",
-                        opacity: active ? 1 : 0.88,
-                      }}
-                    />
-                  )}
-                </div>
+              <div className="balance-bars">
+                <div>{r.debit > 0n && <span style={{ width: widthPct + "%" }} />}</div>
+                <div>{r.credit > 0n && <span style={{ width: widthPct + "%" }} />}</div>
               </div>
 
               <div style={{ textAlign: "right", fontSize: 14 }} className="mono">
                 {formatInr(String(abs))}{" "}
                 <span style={{ color: "var(--text-muted)", fontSize: 12.5 }}>
-                  {r.net === 0n ? "" : r.debit > 0n ? "DR" : "CR"}
+                  {side}
                 </span>
               </div>
             </div>

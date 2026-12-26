@@ -29,12 +29,7 @@ export default function JobsView({
   readOnly: boolean;
 }) {
   const qc = useQueryClient();
-  const {
-    data = [],
-    isLoading,
-    isError,
-    refetch,
-  } = useApiQuery<JobRow[]>(["jobs"], "jobs", { refetchInterval: 5000 });
+  const query = useApiQuery<JobRow[]>(["jobs"], "jobs", { refetchInterval: 5000 });
 
   const retryMut = useMutation({
     mutationFn: (id: string) => apiFetch(`jobs/${id}/retry`, { method: "POST" }),
@@ -58,10 +53,8 @@ export default function JobsView({
 
       <VirtualTable
         ariaLabel="Background jobs"
-        data={data}
-        loading={isLoading}
-        errorMessage={isError ? "Could not load background jobs." : undefined}
-        onRetry={() => void refetch()}
+        data={query.data ?? []}
+        query={query} errorMessage="Could not load background jobs."
         getRowKey={(r) => r.id}
         emptyMessage="No background jobs queued yet."
         columns={[
