@@ -77,7 +77,7 @@
 .topbar .spotlight-trigger { background:rgba(255,255,255,0.11); color:#f4f8f7; border-color: rgba(255,255,255,0.3); }
 .topbar kbd { color:#f4f8f7; background:rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.28); }
 .topbar .popover-panel { color: var(--text); --text-muted:var(--text); --text-subtle:var(--text-muted); --border:var(--border-strong); --brand-ink:var(--brand-accent); --bg-hover:var(--bg-subtle); }
-.demo-label { color:#fce6b9; font-size:12.5px; font-weight:550; border:1px solid #e2bf8d80; padding:1px 7px; border-radius:3px; }
+
 .main-col > .sidebar { background:var(--bg-card); box-shadow:0 1px var(--border),0 0 0 100vmax var(--bg-card); clip-path:inset(0 -100vmax -1px); }
 .main-col > .sidebar .sidebar-scroll { border:0; }
 .main-col > .sidebar .nav-btn { min-height:44px; }
@@ -275,6 +275,15 @@
 .voucher-sources .copy-pill { padding:0; min-width:0; overflow-wrap:anywhere; }
 .voucher { border:1px solid var(--border); border-radius:5px; overflow:auto; }
 .voucher summary { padding:12px 14px; font-size:13px; font-weight:600; background:var(--bg-subtle); cursor:pointer; }
+.journal-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+.journal-table tr { border-top: 1px solid var(--border); }
+.journal-table thead { background: var(--bg-subtle); }
+.journal-table :is(th, td) { padding: 7px 10px; }
+.journal-table :is(th, td):not(:first-child) { text-align: right; }
+.voucher .journal-table { font-size: 14px; }
+.voucher .journal-table thead { background: var(--bg-card); font-size: 12px; color: var(--text-subtle); }
+.voucher .journal-table :is(th, td) { padding: 9px 14px; }
+.voucher .journal-table td:first-child { font-weight: 500; }
 .voucher tfoot { border-top:1px solid var(--border-strong); font-weight:600; }
 .voucher tfoot :is(td,th) { padding:12px 14px; text-align:right; font-variant-numeric:tabular-nums; }
 .voucher tfoot th { text-align:left; }
@@ -341,13 +350,13 @@
 .swatch-oled { background:#000; box-shadow:inset 0 5px #0f2a27, inset 0 -4px 0 #70c8bb; }
 .swatch-petrol { background:linear-gradient(#162624 0 22%,#f6f7f4 22%); box-shadow:inset 0 -4px 0 #126b65; }
 :root[data-theme=petrol] .btn-accent { background:var(--brand-accent); box-shadow:none; }
-:root[data-theme=petrol] .brand-mark { background:#126b65; color:#fff; box-shadow:none; }
-:root[data-theme=petrol] .demo-label { color:#f5d5c5; border-color:#a34e2b; }
+
+
 :root[data-theme=petrol] .statement button:nth-child(2) strong { color:var(--brass); }
 :root[data-theme=oled] :is(.ledger-check,.nav-drawer .sidebar,.credit-head,.vtable-header) { background:#000; }
 :root[data-theme=oled] :is(.card,.statement,.credit-list,.credit-summary,.review-links,.split-list,.vtable-wrap,.popover-panel,.modal-backdrop > .card) { border-color: var(--border); }
 :root[data-theme=oled] .statement button:nth-child(2) strong { color: var(--brass); }
-:root[data-theme=oled] .demo-label { color: #f5cdb9; border-color: #6b3822; }
+
 :root[data-theme=oled] .topbar { border-bottom:1px solid var(--border); }
 :root[data-theme=oled] .folio { box-shadow:0 0 0 1px var(--border); }
 :root[data-density=compact] .credit-row { padding-block:7px; }

@@ -1,7 +1,8 @@
+import { useDebouncedValue } from "../lib/useDebouncedValue.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextAreaField } from "./Fields.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -368,15 +369,8 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
   const [filter, setFilter] = useState("all"),
     [page, setPage] = useState(0),
     [input, setInput] = useState(""),
-    [search, setSearch] = useState(""),
     [id, open] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setPage(0);
-      setSearch(input.trim());
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [input]);
+  const search = useDebouncedValue(input.trim());
   const { data, isError, refetch } = useApiQuery<Report>(
     ["credits", filter, search, page],
     "credits?" + new URLSearchParams({ filter, search, page: String(page) }),
@@ -408,7 +402,7 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
         <h3>Bank reconciliation</h3>
         <div className="credit-controls">
           <div className="row-gap credit-tabs">
-            {["all", "open", "settled"].map((v, i) => (
+            {Object.entries({ all: "All credits", open: "Outstanding", settled: "Settled" }).map(([v, label]) => (
               <button
                 key={v}
                 className="btn btn-sm"
@@ -418,7 +412,7 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
                   setFilter(v);
                 }}
               >
-                {["All credits", "Outstanding", "Settled"][i]}
+                {label}
               </button>
             ))}
           </div>
@@ -430,7 +424,7 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
               placeholder="Search ID or reference"
               aria-label="Search bank credits"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={event => { setInput(event.target.value); setPage(0); }}
             />
           </label>
         </div>
@@ -444,7 +438,7 @@ export function Credits({ readOnly }: { readOnly: boolean }) {
           <div className="empty-state">
             <p>{data.summary.total === 0 ? "No bank credits imported yet." : "No credits match these filters."}</p>
             {(input || filter !== "all") && <button className="btn btn-sm" onClick={() => {
-              setInput(""); setSearch(""); setPage(0); setFilter("all");
+              setInput(""); setPage(0); setFilter("all");
             }}>Clear filters</button>}
           </div>
         ) : (

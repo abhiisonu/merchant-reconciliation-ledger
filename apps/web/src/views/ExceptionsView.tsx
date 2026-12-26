@@ -1,3 +1,4 @@
+import { TabList } from "../components/TabList.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -67,23 +68,8 @@ export default function ExceptionsView({
         title="Exceptions"
         description="Unmatched, ambiguous, or conflicting financial evidence"
       >
-        <div
-          className="segmented-control"
-          role="tablist"
-          aria-label="Filter exceptions"
-        >
-          {(["open", "resolved", "ignored"] as const).map((status) => (
-            <button
-              key={status}
-              role="tab"
-              aria-selected={statusFilter === status}
-              className={`segmented-btn ${statusFilter === status ? "active" : ""}`}
-              onClick={() => setStatusFilter(status)}
-            >
-              {status[0]!.toUpperCase() + status.slice(1)}
-            </button>
-          ))}
-        </div>
+        <TabList label="Filter exceptions" value={statusFilter} onChange={setStatusFilter}
+          options={["open", "resolved", "ignored"]} />
       </PageHeader>
 
       <VirtualTable
@@ -187,32 +173,14 @@ export default function ExceptionsView({
               />
             </label>
             <div className="row-gap">
-              <button
-                className="btn btn-primary"
-                disabled={note.trim().length < 2 || resolveMut.isPending}
-                onClick={() =>
-                  resolveMut.mutate({
-                    id: selected.id,
-                    status: "resolved",
-                    note,
-                  })
-                }
-              >
-                Mark Resolved
-              </button>
-              <button
-                className="btn"
-                disabled={note.trim().length < 2 || resolveMut.isPending}
-                onClick={() =>
-                  resolveMut.mutate({
-                    id: selected.id,
-                    status: "ignored",
-                    note,
-                  })
-                }
-              >
-                Ignore
-              </button>
+              {(["resolved", "ignored"] as const).map(status => (
+                <button key={status}
+                  className={status === "resolved" ? "btn btn-primary" : "btn"}
+                  disabled={note.trim().length < 2 || resolveMut.isPending}
+                  onClick={() => resolveMut.mutate({ id: selected.id, status, note })}>
+                  {status === "resolved" ? "Mark Resolved" : "Ignore"}
+                </button>
+              ))}
               <button className="btn" disabled={resolveMut.isPending} onClick={() => setSelected(null)}>
                 Cancel
               </button>

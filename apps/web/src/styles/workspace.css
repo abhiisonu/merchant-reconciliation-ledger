@@ -27,7 +27,7 @@
   --border-strong: rgba(255, 255, 255, 0.28);
 }
 .brand-row { min-height: 56px; padding-bottom: 16px; }
-.brand-mark { color: #0b1c1a; background: #70c8bb; border-radius: 10px; width: 34px; height: 34px; box-shadow: none; }
+
 .brand-title { font-size: 18px; letter-spacing: -.045em; }
 .tenant-dot { background: #70c8bb; }
 .nav-group { border: none; gap: 3px; margin: 0; padding-bottom: 6px; }
@@ -72,7 +72,7 @@ body:has(.nav-drawer[open]) { overflow: hidden; }
 @media (max-width: 560px) {
   .overview-heading .btn { flex: auto; }
   .topbar-actions, .topbar-left { gap: 2px; }
-  .topbar-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 }
 
 .record-list { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; font-size: 15px; }

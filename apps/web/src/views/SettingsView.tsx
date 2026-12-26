@@ -95,13 +95,12 @@ export default function SettingsView({
         <div className="settings-stack">
       <div
         id="sec-workspace"
-        className="card"
-        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        className="card settings-card"
       >
         <div className="row-between">
           <div>
             <strong>Workspace</strong>
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <div className="settings-note">
               Records are isolated by workspace.
             </div>
           </div>
@@ -110,7 +109,7 @@ export default function SettingsView({
         <div className="row-between">
           <div>
             <strong>Signed in as</strong>
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <div className="settings-note">
               {user.login}
             </div>
           </div>
@@ -121,7 +120,7 @@ export default function SettingsView({
         <div className="row-between">
           <div>
             <strong>Appearance</strong>
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <div className="settings-note">
               System follows your device. OLED uses true black surfaces.
             </div>
           </div>
@@ -150,7 +149,7 @@ export default function SettingsView({
           <div className="row-between">
             <div>
               <strong>Display density</strong>
-              <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+              <div className="settings-note">
                 Choose how much space to leave between rows and cards.
               </div>
             </div>
@@ -171,11 +170,11 @@ export default function SettingsView({
         )}
       </div>
 
-      <div id="sec-team" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div id="sec-team" className="settings-stack">
         {user.role === "admin" && <InvitePanel />}
         {user.role === "admin" && __WORKSPACE_MODULES__.recovery && <RecoveryPanel />}
       </div>
-      {__WORKSPACE_MODULES__.identity && !user.login.startsWith("guest-") && <div id="sec-security" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {__WORKSPACE_MODULES__.identity && !user.login.startsWith("guest-") && <div id="sec-security" className="settings-stack">
         <IdentityLifecyclePanel user={user} onSignedOut={onSignedOut} />
       </div>}
       <section id="sec-sessions" className="card" aria-label="Active sessions">
@@ -240,13 +239,12 @@ export default function SettingsView({
 
       <div
         id="sec-periods"
-        className="card"
-        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        className="card settings-card"
       >
         <div className="row-between">
           <div>
             <strong>Accounting period locks</strong>
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <div className="settings-note">
               Closed months block new journal postings.
             </div>
           </div>

@@ -1,3 +1,4 @@
+import { textColumn, amountColumn } from "../components/columns.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
@@ -7,7 +8,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
-import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
+import { apiFetch, makeIdempotencyKey } from "../lib/api.js";
 
 interface Account {
   id: string;
@@ -72,12 +73,12 @@ export default function AccountsView({
         onRetry={() => void refetch()}
         getRowKey={(r) => r.id}
         columns={[
-          { key: "code", header: "Code", width: "100px", sortValue: (r) => r.code, render: (r) => <span className="mono">{r.code}</span> },
+          textColumn("code", "Code", "100px"),
           { key: "name", header: "Account Name", width: "minmax(180px, 1fr)", sortValue: (r) => r.name, render: (r) => r.name },
           { key: "type", header: "Type", width: "110px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
           { key: "norm", header: "Normal", width: "90px", render: (r) => r.normalBalance },
           { key: "sys", header: "Scope", width: "90px", render: (r) => (r.isSystem ? "System" : "Custom") },
-          { key: "bal", header: "Net Balance", width: "150px", align: "right", sortValue: (r) => BigInt(r.balancePaise), render: (r) => <span className="mono">{formatInr(r.balancePaise)}</span> },
+          amountColumn("balancePaise", "Net Balance", "150px"),
         ]}
       />
 

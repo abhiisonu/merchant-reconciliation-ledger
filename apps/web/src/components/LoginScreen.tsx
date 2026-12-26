@@ -2,9 +2,8 @@ import { TextField } from "./Fields.js";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { ApiError, apiFetch } from "../lib/api.js";
-import { ResetPassword } from "./AccountRecovery.js";
+import { AccessDialog } from "./AccessDialog.js";
 import { BrandMark } from "./BrandMark.js";
-import { JoinWorkspace } from "./Invitations.js";
 
 export interface SessionUser {
   login: string;
@@ -23,8 +22,7 @@ export function LoginScreen({
   onSignedIn: (user: SessionUser) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }) {
-  const [joining, setJoining] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [dialog, setDialog] = useState<"join" | "reset" | null>(null);
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
@@ -164,44 +162,30 @@ export function LoginScreen({
           </form>
 
           <div className="login-links">
-            <button type="button" className="btn" onClick={() => setJoining(true)}>
+            <button type="button" className="btn" onClick={() => setDialog("join")}>
               Join with invitation
             </button>
-            {__WORKSPACE_MODULES__.recovery && <button type="button" className="btn" onClick={() => setResetting(true)}>
+            {__WORKSPACE_MODULES__.recovery && <button type="button" className="btn" onClick={() => setDialog("reset")}>
               Forgot password?
             </button>}
           </div>
 
-          {resetting && (
-            <ResetPassword
-              initialLogin={login}
-              close={() => setResetting(false)}
-              done={(name) => {
-                setResetting(false);
+          {dialog && (
+            <AccessDialog
+              initialLogin={dialog === "reset" ? login : undefined}
+              close={() => setDialog(null)}
+              done={name => {
+                setDialog(null);
                 setAuthError("");
                 setMfaCode("");
                 setMfaNeeded(false);
                 setLogin(name);
                 setPassword("");
-                onNotify("Password reset. Sign in with your new password.");
+                const action = dialog === "reset" ? "Password reset" : "Workspace joined";
+                onNotify(action + ". Sign in with your new password.");
               }}
             />
           )}
-          {joining && (
-            <JoinWorkspace
-              close={() => setJoining(false)}
-              done={(name) => {
-                setJoining(false);
-                setAuthError("");
-                setMfaCode("");
-                setMfaNeeded(false);
-                setLogin(name);
-                setPassword("");
-                onNotify("Workspace joined. Sign in with your new password.");
-              }}
-            />
-          )}
-
           </>}
           {demo && (
             <div className="demo-roles">

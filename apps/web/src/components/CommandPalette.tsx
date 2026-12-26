@@ -1,6 +1,8 @@
+import { useDebouncedValue } from "../lib/useDebouncedValue.js";
+import { useApiQuery } from "../lib/useApiQuery.js";
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { formatInr } from "../lib/api.js";
 
 export interface CommandItem {
   id: string;
@@ -31,9 +33,14 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
-  const [remoteHits, setRemoteHits] = useState<CommandItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searchFailed, setSearchFailed] = useState(false);
+  const search = useDebouncedValue(query.trim(), 180);
+  const enabled = open && search.length >= 2 && search === query.trim() && !!onNavigateSearch;
+  const params = "?limit=4&search=" + encodeURIComponent(search);
+  const options = { enabled, staleTime: 0, gcTime: 0, retry: false };
+  const invoices = useApiQuery<{ items: SearchHit[] }>(["invoices", "palette", search], "invoices" + params, options);
+  const payments = useApiQuery<{ items: SearchHit[] }>(["payments", "palette", search], "payments" + params, options);
+  const searching = !!onNavigateSearch && query.trim().length >= 2 && (!enabled || invoices.isFetching || payments.isFetching);
+  const searchFailed = enabled && (invoices.isError || payments.isError);
 
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -41,8 +48,6 @@ export function CommandPalette({
     if (!open) {
       setQuery("");
       setActiveIdx(0);
-      setRemoteHits([]);
-      setSearching(false);
     }
   }, [open]);
 
@@ -54,56 +59,20 @@ export function CommandPalette({
   }, [open]);
 
   // Debounced live tenant-scoped financial search across invoices & payments
-  useEffect(() => {
-    const q = query.trim();
-    setSearchFailed(false);
-    if (!open || q.length < 2 || !onNavigateSearch) {
-      setRemoteHits([]);
-      setSearching(false);
-      return;
-    }
-    const ctrl = new AbortController();
-    setSearching(true);
-    const timer = setTimeout(async () => {
-      try {
-        const qs = encodeURIComponent(q);
-        const [invRes, payRes] = await Promise.all([
-          apiFetch<{ items: SearchHit[] }>(`invoices?limit=4&search=${qs}`, { signal: ctrl.signal }),
-          apiFetch<{ items: SearchHit[] }>(`payments?limit=4&search=${qs}`, { signal: ctrl.signal }),
-        ]);
-        if (ctrl.signal.aborted) return;
-        const hits: CommandItem[] = [
-          ...invRes.items.map((inv) => ({
-            id: `inv-${inv.id}`,
-            label: `${inv.externalId} · Ref ${inv.reference}`,
-            group: "Invoice",
-            meta: `${formatInr(inv.amountPaise)} · ${inv.status}`,
-            action: () => onNavigateSearch("subledger", "invoices", inv.externalId),
-          })),
-          ...payRes.items.map((pay) => ({
-            id: `pay-${pay.id}`,
-            label: `${pay.externalId} · Ref ${pay.reference}`,
-            group: "Payment",
-            meta: `${formatInr(pay.amountPaise)} · ${pay.status}`,
-            action: () => onNavigateSearch("subledger", "payments", pay.externalId),
-          })),
-        ];
-        setRemoteHits(hits);
-      } catch {
-        if (!ctrl.signal.aborted) {
-          setRemoteHits([]);
-          setSearchFailed(true);
-        }
-      } finally {
-        if (!ctrl.signal.aborted) setSearching(false);
-      }
-    }, 180);
-
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [query, open, onNavigateSearch]);
+  const remoteHits = useMemo(() => {
+    if (!enabled || !invoices.data || !payments.data || searchFailed || !onNavigateSearch) return [];
+    const results = [
+      ["invoices", "Invoice", invoices.data.items],
+      ["payments", "Payment", payments.data.items],
+    ] as const;
+    return results.flatMap(([tab, group, hits]) => hits.map(hit => ({
+      id: tab + "-" + hit.id,
+      label: hit.externalId + " · Ref " + hit.reference,
+      group,
+      meta: formatInr(hit.amountPaise) + " · " + hit.status,
+      action: () => onNavigateSearch("subledger", tab, hit.externalId),
+    })));
+  }, [enabled, invoices.data, payments.data, searchFailed, onNavigateSearch]);
 
   useEffect(() => {
     dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
@@ -143,7 +112,6 @@ export function CommandPalette({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setRemoteHits([]);
               setActiveIdx(0);
             }}
             onKeyDown={(e) => {

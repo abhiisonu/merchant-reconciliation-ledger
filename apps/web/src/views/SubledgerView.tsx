@@ -1,13 +1,16 @@
+import { copyColumn, textColumn, amountColumn } from "../components/columns.js";
+import { useDebouncedValue } from "../lib/useDebouncedValue.js";
+import { TabList } from "../components/TabList.js";
+import { CursorButtons, useCursorPage } from "../components/CursorPage.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { TextField } from "../components/Fields.js";
 import { FxLedger } from "../components/FxLedger.js";
 import { RazorpayCollection } from "../components/RazorpayCollection.js";
 import { PaymentReturns } from "../components/PaymentReturns.js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { useEffect, useState } from "react";
-import { CopyValue } from "../components/CopyButton.js";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch, formatInr } from "../lib/api.js";
@@ -76,14 +79,9 @@ export default function SubledgerView({
       : "invoices",
   );
   const [search, setSearch] = useState(initialSearch ?? "");
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch ?? "");
-  const [invStack, setInvStack] = useState<(string | null)[]>([null]);
-  const [payStack, setPayStack] = useState<(string | null)[]>([null]);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedSearch(search), 200);
-    return () => window.clearTimeout(t);
-  }, [search]);
+  const debouncedSearch = useDebouncedValue(search);
+  const invoices = useCursorPage<InvoiceRow>("invoices", "invoices", debouncedSearch, subtab === "invoices");
+  const payments = useCursorPage<PaymentRow>("payments", "payments", debouncedSearch, subtab === "payments");
 
   useEffect(() => {
     if (initialSubtab === "invoices" || initialSubtab === "payments" || initialSubtab === "allocations" || initialSubtab === "settlements") {
@@ -91,9 +89,8 @@ export default function SubledgerView({
     }
     if (initialSearch !== undefined) {
       setSearch(initialSearch);
-      setDebouncedSearch(initialSearch);
-      setInvStack([null]);
-      setPayStack([null]);
+      invoices.reset();
+      payments.reset();
     }
   }, [initialSubtab, initialSearch]);
   const [allocTarget, setAllocTarget] = useState<PaymentRow | null>(null);
@@ -104,37 +101,6 @@ export default function SubledgerView({
   const [invoiceId, setInvoiceId] = useState("");
   const [allocPaise, setAllocPaise] = useState("");
 
-  const invCursor = invStack[invStack.length - 1] ?? null;
-  const payCursor = payStack[payStack.length - 1] ?? null;
-
-  const invoices = useQuery({
-    queryKey: ["invoices", debouncedSearch, invCursor],
-    enabled: subtab === "invoices",
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams({ limit: "50" });
-      if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
-      if (invCursor) qs.set("cursor", invCursor);
-      return apiFetch<{ items: InvoiceRow[]; nextCursor: string | null; hasMore: boolean }>(
-        `invoices?${qs.toString()}`,
-        { signal },
-      );
-    },
-  });
-
-  const payments = useQuery({
-    queryKey: ["payments", debouncedSearch, payCursor],
-    enabled: subtab === "payments",
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams({ limit: "50" });
-      if (debouncedSearch.trim()) qs.set("search", debouncedSearch.trim());
-      if (payCursor) qs.set("cursor", payCursor);
-      return apiFetch<{ items: PaymentRow[]; nextCursor: string | null; hasMore: boolean }>(
-        `payments?${qs.toString()}`,
-        { signal },
-      );
-    },
-  });
-
   const settlements = useApiQuery<SettlementRow[]>(["settlements"], "settlements", {
     enabled: subtab === "settlements",
   });
@@ -143,15 +109,11 @@ export default function SubledgerView({
     enabled: subtab === "allocations",
   });
 
-  const targets = useQuery({
-    queryKey: ["invoices", "allocation-options", invoiceSearch],
-    enabled: !!allocTarget,
-    staleTime: 0,
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams({ limit: "200", search: invoiceSearch.trim() });
-      return apiFetch<{ items: InvoiceRow[]; hasMore: boolean }>(`invoices?${qs}`, { signal });
-    },
-  });
+  const options = new URLSearchParams({ limit: "200", search: invoiceSearch.trim() });
+  const targets = useApiQuery<{ items: InvoiceRow[]; hasMore: boolean }>(
+    ["invoices", "allocation-options", invoiceSearch], "invoices?" + options,
+    { enabled: !!allocTarget, staleTime: 0 },
+  );
   const eligible = (targets.data?.items ?? []).filter(i =>
     allocTarget && i.businessDate <= allocTarget.businessDate && BigInt(i.remainingPaise) > 0n);
   const invoice = eligible.find(i => i.id === invoiceId);
@@ -198,26 +160,9 @@ export default function SubledgerView({
         title="Invoices and payments"
         description="Trace payments through invoice allocations and bank settlements."
       >
-        <div className="segmented-control" role="tablist" aria-label="Subledger views">
-          {(
-            [
-              ["invoices", "Invoices"],
-              ["payments", "Payments"],
-              ["allocations", "Allocations"],
-              ["settlements", "Bank Settlements"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={subtab === id}
-              className={`segmented-btn ${subtab === id ? "active" : ""}`}
-              onClick={() => setSubtab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <TabList label="Subledger views" value={subtab} onChange={setSubtab}
+          options={["invoices", "payments", "allocations", "settlements"]}
+          names={{ settlements: "Bank Settlements" }} />
       </PageHeader>
 
       <div style={{marginBottom:8}}><button className="btn" onClick={()=>setFxOpen(true)}>Foreign currency ledger</button></div>
@@ -234,50 +179,13 @@ export default function SubledgerView({
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setInvStack([null]);
-              setPayStack([null]);
+              invoices.reset();
+              payments.reset();
             }}
           />
-          {subtab === "invoices" && (
+          {(subtab === "invoices" || subtab === "payments") && (
             <div className="row-gap">
-              <button
-                className="btn btn-sm"
-                disabled={invStack.length <= 1}
-                onClick={() => setInvStack((s) => s.slice(0, -1))}
-              >
-                Prev Page
-              </button>
-              <button
-                className="btn btn-sm"
-                disabled={!invoices.data?.hasMore || !invoices.data?.nextCursor}
-                onClick={() => {
-                  const next = invoices.data?.nextCursor;
-                  if (next) setInvStack((s) => [...s, next]);
-                }}
-              >
-                Next Page
-              </button>
-            </div>
-          )}
-          {subtab === "payments" && (
-            <div className="row-gap">
-              <button
-                className="btn btn-sm"
-                disabled={payStack.length <= 1}
-                onClick={() => setPayStack((s) => s.slice(0, -1))}
-              >
-                Prev Page
-              </button>
-              <button
-                className="btn btn-sm"
-                disabled={!payments.data?.hasMore || !payments.data?.nextCursor}
-                onClick={() => {
-                  const next = payments.data?.nextCursor;
-                  if (next) setPayStack((s) => [...s, next]);
-                }}
-              >
-                Next Page
-              </button>
+              <CursorButtons {...(subtab === "invoices" ? invoices : payments)} />
             </div>
           )}
         </div>
@@ -285,18 +193,18 @@ export default function SubledgerView({
 
       {subtab === "invoices" && (
         <VirtualTable
-          data={invoices.data?.items ?? []}
-          loading={invoices.isLoading}
-          errorMessage={invoices.isError ? "Could not load invoices." : undefined}
-          onRetry={() => void invoices.refetch()}
+          data={invoices.query.data?.items ?? []}
+          loading={invoices.query.isLoading}
+          errorMessage={invoices.query.isError ? "Could not load invoices." : undefined}
+          onRetry={() => void invoices.query.refetch()}
           getRowKey={(r) => r.id}
           emptyMessage={search ? `No invoices matching "${search}".` : "No booked invoices yet. Import CSV and approve booking proposals."}
           columns={[
-            { key: "id", header: "Invoice ID", width: "145px", sortValue: (r) => r.externalId, render: (r) => <CopyValue value={r.externalId} label="Copy invoice ID" /> },
-            { key: "ref", header: "Reference", width: "145px", sortValue: (r) => r.reference, render: (r) => <CopyValue value={r.reference} label="Copy reference" /> },
-            { key: "date", header: "Date", width: "110px", sortValue: (r) => r.businessDate, render: (r) => <span className="mono">{r.businessDate}</span> },
-            { key: "amt", header: "Amount", width: "130px", align: "right", sortValue: (r) => BigInt(r.amountPaise), render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
-            { key: "rem", header: "Remaining", width: "130px", align: "right", sortValue: (r) => BigInt(r.remainingPaise), render: (r) => <span className="mono">{formatInr(r.remainingPaise)}</span> },
+            copyColumn("externalId", "Invoice ID", "145px", "Copy invoice ID"),
+            copyColumn("reference", "Reference", "145px", "Copy reference"),
+            textColumn("businessDate", "Date", "110px"),
+            amountColumn("amountPaise", "Amount", "130px"),
+            amountColumn("remainingPaise", "Remaining", "130px"),
             { key: "status", header: "Status", width: "120px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
           ]}
         />
@@ -304,20 +212,20 @@ export default function SubledgerView({
 
       {subtab === "payments" && (
         <VirtualTable
-          data={payments.data?.items ?? []}
-          loading={payments.isLoading}
-          errorMessage={payments.isError ? "Could not load payments." : undefined}
-          onRetry={() => void payments.refetch()}
+          data={payments.query.data?.items ?? []}
+          loading={payments.query.isLoading}
+          errorMessage={payments.query.isError ? "Could not load payments." : undefined}
+          onRetry={() => void payments.query.refetch()}
           getRowKey={(r) => r.id}
           emptyMessage={search ? `No payments matching "${search}".` : "No booked payments yet."}
           columns={[
-            { key: "id", header: "Payment ID", width: "145px", sortValue: (r) => r.externalId, render: (r) => <CopyValue value={r.externalId} label="Copy payment ID" /> },
-            { key: "ref", header: "Reference", width: "145px", sortValue: (r) => r.reference, render: (r) => <CopyValue value={r.reference} label="Copy reference" /> },
-            { key: "date", header: "Date", width: "110px", sortValue: (r) => r.businessDate, render: (r) => <span className="mono">{r.businessDate}</span> },
-            { key: "amt", header: "Amount", width: "130px", align: "right", sortValue: (r) => BigInt(r.amountPaise), render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
+            copyColumn("externalId", "Payment ID", "145px", "Copy payment ID"),
+            copyColumn("reference", "Reference", "145px", "Copy reference"),
+            textColumn("businessDate", "Date", "110px"),
+            amountColumn("amountPaise", "Amount", "130px"),
             { key: "status", header: "Status", width: "140px", sortValue: (r) => r.status, render: (r) => <span className="badge badge-neutral">{r.status}</span> },
             ...(__WORKSPACE_MODULES__.returns ? [{ key: "returns", header: "Returns", width: "120px", render:(r: PaymentRow)=><button className="btn btn-sm" onClick={()=>setReturnTarget(r)}>View returns</button> }] : []),
-            { key: "unalloc", header: "Unallocated", width: "130px", align: "right", sortValue: (r) => BigInt(r.unallocatedPaise), render: (r) => <span className="mono">{formatInr(r.unallocatedPaise)}</span> },
+            amountColumn("unallocatedPaise", "Unallocated", "130px"),
             {
               key: "act",
               header: "Action",
@@ -345,7 +253,7 @@ export default function SubledgerView({
         />
       )}
 
-      {returnTarget&&<PaymentReturns payment={payments.data?.items.find(p=>p.id===returnTarget.id)??returnTarget} readOnly={readOnly} close={()=>setReturnTarget(null)}/>}
+      {returnTarget&&<PaymentReturns payment={payments.query.data?.items.find(p=>p.id===returnTarget.id)??returnTarget} readOnly={readOnly} close={()=>setReturnTarget(null)}/>}
       {subtab === "allocations" && (
         <VirtualTable
           data={(allocations.data ?? []).filter((r) => {
@@ -363,9 +271,9 @@ export default function SubledgerView({
           getRowKey={(r) => r.id}
           emptyMessage="No allocations recorded yet."
           columns={[
-            { key: "pay", header: "Payment", width: "130px", render: (r) => <span className="mono">{r.paymentExternalId}</span> },
-            { key: "inv", header: "Invoice", width: "130px", render: (r) => <span className="mono">{r.invoiceExternalId}</span> },
-            { key: "amt", header: "Allocated", width: "130px", align: "right", render: (r) => <span className="mono">{formatInr(r.amountPaise)}</span> },
+            textColumn("paymentExternalId", "Payment", "130px", false),
+            textColumn("invoiceExternalId", "Invoice", "130px", false),
+            amountColumn("amountPaise", "Allocated", "130px", { sortable: false }),
             { key: "status", header: "Status", width: "110px", render: (r) => <span className={`badge ${r.status === "active" ? "badge-success" : "badge-neutral"}`}>{r.status}</span> },
             {
               key: "act",
@@ -398,12 +306,12 @@ export default function SubledgerView({
           getRowKey={(r) => `${r.payoutExternalId}:${r.bankExternalId}`}
           emptyMessage="No verified bank settlements recorded yet."
           columns={[
-            { key: "payout", header: "Payout ID", width: "130px", render: (r) => <span className="mono">{r.payoutExternalId}</span> },
-            { key: "bank", header: "Bank Entry", width: "130px", render: (r) => <span className="mono">{r.bankExternalId}</span> },
-            { key: "pay", header: "Payment", width: "130px", render: (r) => <span className="mono">{r.paymentExternalId}</span> },
-            { key: "gross", header: "Gross", width: "120px", align: "right", render: (r) => <span className="mono">{formatInr(r.grossPaise)}</span> },
-            { key: "fee", header: "Fee", width: "100px", align: "right", render: (r) => <span className="mono">{formatInr(r.feePaise)}</span> },
-            { key: "net", header: "Net", width: "120px", align: "right", render: (r) => <span className="mono">{formatInr(r.netPaise)}</span> },
+            textColumn("payoutExternalId", "Payout ID", "130px", false),
+            textColumn("bankExternalId", "Bank Entry", "130px", false),
+            textColumn("paymentExternalId", "Payment", "130px", false),
+            amountColumn("grossPaise", "Gross", "120px", { sortable: false }),
+            amountColumn("feePaise", "Fee", "100px", { sortable: false }),
+            amountColumn("netPaise", "Net", "120px", { sortable: false }),
             { key: "status", header: "Status", width: "110px", render: (r) => r.status },
           ]}
         />

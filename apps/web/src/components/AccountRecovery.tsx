@@ -1,17 +1,18 @@
+import { useMutation } from "@tanstack/react-query";
 import { TextField } from "./Fields.js";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
-import { Modal } from "./Modal.js";
 
 export function RecoveryPanel() {
   const [login, setLogin] = useState("");
-  const [issued, setIssued] = useState<{
-    login: string;
-    token: string;
-    expiresAt: string;
-  }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const issue = useMutation({
+    gcTime: 0,
+    mutationFn: () => apiFetch<{ login: string; token: string; expiresAt: string }>(
+      "account-recovery", { body: { login: login.trim() } },
+    ),
+  });
+  const issued = issue.data;
+  const busy = issue.isPending;
 
   return (
     <section className="card" aria-label="Member account recovery">
@@ -24,22 +25,9 @@ export function RecoveryPanel() {
       <form
         className="row-gap"
         style={{ flexWrap: "wrap", margin: "10px 0" }}
-        onSubmit={async (event) => {
+        onSubmit={event => {
           event.preventDefault();
-          setBusy(true);
-          setIssued(undefined);
-          setError("");
-          try {
-            setIssued(
-              await apiFetch("account-recovery", {
-                body: { login: login.trim() },
-              }),
-            );
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
+          if (!busy) issue.mutate();
         }}
       >
         <TextField
@@ -68,100 +56,12 @@ export function RecoveryPanel() {
           <p role="status">
             Expires {new Date(issued.expiresAt).toLocaleString()}.
           </p>
-          <button className="btn btn-sm" onClick={() => setIssued(undefined)}>
+          <button className="btn btn-sm" onClick={() => issue.reset()}>
             Hide code
           </button>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {issue.isError && <p role="alert">{issue.error.message}</p>}
     </section>
-  );
-}
-
-export function ResetPassword({
-  close,
-  done,
-  initialLogin,
-}: {
-  close: () => void;
-  done: (login: string) => void;
-  initialLogin: string;
-}) {
-  const [login, setLogin] = useState(initialLogin);
-  const [token, setToken] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  return (
-    <Modal open label="Reset password" onClose={() => { if (!busy) close(); }}>
-      <form
-        className="document-review"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          setBusy(true);
-          setError("");
-          try {
-            const result = await apiFetch<{ login: string }>(
-              "account-recovery/redeem",
-              {
-                body: { login: login.trim(), token: token.trim(), password },
-              },
-            );
-            done(result.login);
-          } catch (err) {
-            setError((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <h3>Reset password</h3>
-        <p>
-          Ask your workspace administrator for a one-time code. If you are an
-          administrator, contact the deployment owner. Resetting closes all
-          sessions for your account.
-        </p>
-        <TextField
-          label="Username"
-          labelClassName="field"
-          autoComplete="username"
-          required
-          maxLength={50}
-          value={login}
-          onValueChange={setLogin}
-        />
-        <TextField
-          label="Recovery code"
-          labelClassName="field"
-          className="input mono"
-          autoComplete="off"
-          required
-          maxLength={160}
-          value={token}
-          onValueChange={setToken}
-        />
-        <TextField
-          label="New password (12 or more characters)"
-          labelClassName="field"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={12}
-          maxLength={200}
-          value={password}
-          onValueChange={setPassword}
-        />
-        {error && <p role="alert">{error}</p>}
-        <div className="row-gap">
-          <button className="btn btn-primary" disabled={busy}>
-            {busy ? "Resetting…" : "Reset password"}
-          </button>
-          <button className="btn" type="button" onClick={close} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }

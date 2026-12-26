@@ -1,9 +1,8 @@
 import { useApiQuery } from "../lib/useApiQuery.js";
-import { SelectField, TextField } from "./Fields.js";
+import { SelectField } from "./Fields.js";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "../lib/api.js";
-import { Modal } from "./Modal.js";
 
 type Role = "analyst" | "auditor";
 interface InviteRow {
@@ -148,89 +147,5 @@ export function InvitePanel() {
         </div>
       )}
     </section>
-  );
-}
-
-export function JoinWorkspace({
-  close,
-  done,
-}: {
-  close: () => void;
-  done: (login: string) => void;
-}) {
-  const [token, setToken] = useState("");
-  const [login, setLogin] = useState("");
-  const [password, setPassword] = useState("");
-  const join = useMutation({
-    mutationFn: () =>
-      apiFetch<{ login: string }>("invitations/redeem", {
-        body: { token: token.trim(), login: login.trim(), password },
-      }),
-    onSuccess: (data) => done(data.login),
-  });
-  return (
-    <Modal open label="Join a workspace" onClose={() => { if (!join.isPending) close(); }}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          join.mutate();
-        }}
-        className="document-review"
-      >
-        <h3>
-          <strong>Join a workspace</strong>
-        </h3>
-        <p>
-          Enter the invitation code from your workspace administrator. Choose
-          your own username and password.
-        </p>
-        <TextField
-          label="Invitation code"
-          labelClassName="field"
-          className="input mono"
-          autoComplete="off"
-          required
-          maxLength={160}
-          value={token}
-          onValueChange={setToken}
-        />
-        <TextField
-          label="New username"
-          labelClassName="field"
-          autoComplete="username"
-          required
-          maxLength={50}
-          pattern="[A-Za-z0-9_\\-]+"
-          value={login}
-          onValueChange={setLogin}
-        />
-        <TextField
-          label="New password"
-          labelClassName="field"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={12}
-          maxLength={200}
-          value={password}
-          onValueChange={setPassword}
-        />
-        <p>Use at least 12 characters.</p>
-        {join.isError && <p role="alert">{join.error.message}</p>}
-        <div className="row-gap">
-          <button className="btn btn-primary" disabled={join.isPending}>
-            {join.isPending ? "Joining…" : "Join workspace"}
-          </button>
-          <button
-            className="btn"
-            type="button"
-            disabled={join.isPending}
-            onClick={close}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Modal>
   );
 }

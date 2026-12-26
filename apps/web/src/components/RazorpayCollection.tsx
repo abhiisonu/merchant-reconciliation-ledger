@@ -3,7 +3,7 @@ import { useApiQuery } from "../lib/useApiQuery.js";
 import { TextField } from "./Fields.js";
 import { FinancialOperations } from "./FinancialOperations.js";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useGatewayAction } from "../lib/useGatewayAction.js";
 import { Modal } from "./Modal.js";
 import { apiFetch, formatInr } from "../lib/api.js";
 
@@ -35,6 +35,8 @@ function paise(value: string) {
     throw new Error("Amount is outside the supported range.");
   return result;
 }
+type RefundRequest = { link: Link; id: string };
+
 export function RazorpayCollection({
   close,
   onNotify,
@@ -42,32 +44,16 @@ export function RazorpayCollection({
   close: () => void;
   onNotify: (message: string, error?: boolean) => void;
 }) {
-  const qc = useQueryClient();
   const [financeOpen, setFinanceOpen] = useState(false);
   const status = useApiQuery<Status>(["razorpay-status"], "razorpay/status");
   const data = useApiQuery<{ links: Link[]; refunds: Refund[] }>(["razorpay-links"], "razorpay/links", {
     enabled: status.data?.enabled === true,
   });
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [refundTarget, setRefundTarget] = useState<Link | null>(null);
-  const [refundAmount, setRefundAmount] = useState("");
-  const [refundId, setRefundId] = useState(() => crypto.randomUUID());
+  const [refund, setRefund] = useState<RefundRequest | null>(null);
   const [date, setDate] = useState(todayInIndia);
-  const mutate = useMutation({
-    mutationFn: async ({ path, body }: { path: string; body?: unknown }) =>
-      apiFetch(path, { method: "POST", body: body ?? {} }),
-    onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ["razorpay-links"] });
-      await qc.invalidateQueries({ queryKey: ["dashboard"] });
-      onNotify("Razorpay status updated.");
-    },
-    onError: (error: Error) => {
-      void qc.invalidateQueries({ queryKey: ["razorpay-links"] });
-      onNotify(error.message, true);
-    },
-  });
+  const { post, pending } = useGatewayAction(onNotify, ["razorpay-links"], "Razorpay status updated.");
+
   async function downloadReport() {
     try {
       const report = await apiFetch(
@@ -88,47 +74,27 @@ export function RazorpayCollection({
       onNotify((error as Error).message, true);
     }
   }
-  function submitLink(event: React.FormEvent) {
+  function submitPayment(event: React.FormEvent<HTMLFormElement>, target?: RefundRequest) {
     event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
     try {
-      mutate.mutate(
-        {
-          path: "razorpay/links",
-          body: { id: requestId, amountPaise: paise(amount), description },
-        },
-        {
-          onSuccess: () => {
-            setAmount("");
-            setDescription("");
-            setRequestId(crypto.randomUUID());
-          },
-        },
-      );
+      const amountPaise = paise(String(fields.get("amount")));
+      if (target) {
+        post("razorpay/links/" + target.link.id + "/refunds", { id: target.id, amountPaise },
+          () => setRefund(null));
+      } else {
+        post("razorpay/links", { id: requestId, amountPaise, description: fields.get("description") }, () => {
+          form.reset();
+          setRequestId(crypto.randomUUID());
+        });
+      }
     } catch (error) {
       onNotify((error as Error).message, true);
     }
   }
-  function submitRefund(event: React.FormEvent) {
-    event.preventDefault();
-    if (!refundTarget) return;
-    try {
-      mutate.mutate(
-        {
-          path: "razorpay/links/" + refundTarget.id + "/refunds",
-          body: { id: refundId, amountPaise: paise(refundAmount) },
-        },
-        {
-          onSuccess: () => {
-            setRefundTarget(null);
-            setRefundAmount("");
-            setRefundId(crypto.randomUUID());
-          },
-        },
-      );
-    } catch (error) {
-      onNotify((error as Error).message, true);
-    }
-  }
+
   return (
     <Modal
       open
@@ -162,35 +128,26 @@ export function RazorpayCollection({
           </p>
           {status.data.canManage && (
             <form
-              onSubmit={submitLink}
+              onSubmit={submitPayment}
               className="card"
               style={{ marginBottom: 16 }}
             >
               <h3>Create payment link</h3>
-              <div
-                style={{
-                  display: "flex",
-                  gap: 12,
-                  flexWrap: "wrap",
-                  alignItems: "end",
-                }}
-              >
+              <div className="form-row" style={{ gap: 12 }}>
                 <TextField
                   label="Amount (INR)"
                   type="text"
                   inputMode="decimal"
                   required
-                  value={amount}
-                  onValueChange={setAmount}
+                  name="amount"
                 />
                 <TextField
                   label="Description"
                   required
                   maxLength={200}
-                  value={description}
-                  onValueChange={setDescription}
+                  name="description"
                 />
-                <button className="btn btn-primary" disabled={mutate.isPending}>
+                <button className="btn btn-primary" disabled={pending}>
                   Create link
                 </button>
               </div>
@@ -224,54 +181,45 @@ export function RazorpayCollection({
                   Payment {link.payment_id} · {link.payment_reference}
                 </p>
               )}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <div className="row-gap">
                 {link.url && link.status === "created" && (
-                  <a
-                    className="btn"
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Open checkout
-                  </a>
-                )}
-                {link.url && link.status === "created" && (
-                  <button
-                    className="btn"
-                    onClick={() =>
-                      void navigator.clipboard
-                        .writeText(link.url!)
-                        .then(() => onNotify("Payment link copied."))
-                        .catch(() =>
-                          onNotify(
-                            "Clipboard unavailable; open checkout to copy the URL.",
-                            true,
-                          ),
-                        )
-                    }
-                  >
-                    Copy link
-                  </button>
+                  <>
+                    <a
+                      className="btn"
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Open checkout
+                    </a>
+                    <button
+                      className="btn"
+                      onClick={() =>
+                        void navigator.clipboard
+                          .writeText(link.url!)
+                          .then(() => onNotify("Payment link copied."))
+                          .catch(() =>
+                            onNotify(
+                              "Clipboard unavailable; open checkout to copy the URL.",
+                              true,
+                            ),
+                          )
+                      }
+                    >
+                      Copy link
+                    </button>
+                  </>
                 )}
                 {status.data.canManage && (
                   <>
                     <button
                       className="btn"
-                      disabled={mutate.isPending}
-                      onClick={() =>
-                        mutate.mutate(
-                          link.status === "pending"
-                            ? {
-                                path: "razorpay/links",
-                                body: {
-                                  id: link.id,
-                                  amountPaise: Number(link.amount),
-                                  description: link.description,
-                                },
-                              }
-                            : { path: "razorpay/links/" + link.id + "/sync" },
-                        )
-                      }
+                      disabled={pending}
+                      onClick={() => link.status === "pending"
+                        ? post("razorpay/links", {
+                            id: link.id, amountPaise: Number(link.amount), description: link.description,
+                          })
+                        : post("razorpay/links/" + link.id + "/sync")}
                     >
                       {link.status === "pending"
                         ? "Recover link"
@@ -280,14 +228,11 @@ export function RazorpayCollection({
                     {link.status === "created" && (
                       <button
                         className="btn"
-                        disabled={mutate.isPending}
+                        disabled={pending}
                         onClick={() => {
-                          if (
-                            window.confirm("Cancel this unpaid checkout link?")
-                          )
-                            mutate.mutate({
-                              path: "razorpay/links/" + link.id + "/cancel",
-                            });
+                          if (window.confirm("Cancel this unpaid checkout link?")) {
+                            post("razorpay/links/" + link.id + "/cancel");
+                          }
                         }}
                       >
                         Cancel link
@@ -296,11 +241,9 @@ export function RazorpayCollection({
                     {link.status === "paid" && (
                       <button
                         className="btn"
-                        disabled={mutate.isPending}
+                        disabled={pending}
                         onClick={() => {
-                          setRefundTarget(link);
-                          setRefundAmount("");
-                          setRefundId(crypto.randomUUID());
+                          setRefund({ link, id: crypto.randomUUID() });
                         }}
                       >
                         Request refund
@@ -324,12 +267,8 @@ export function RazorpayCollection({
                     {status.data.canManage && r.status === "pending" && (
                       <button
                         className="btn"
-                        disabled={mutate.isPending}
-                        onClick={() =>
-                          mutate.mutate({
-                            path: "razorpay/refunds/" + r.id + "/sync",
-                          })
-                        }
+                        disabled={pending}
+                        onClick={() => post("razorpay/refunds/" + r.id + "/sync")}
                       >
                         Sync refund
                       </button>
@@ -338,9 +277,9 @@ export function RazorpayCollection({
                 ))}
             </section>
           ))}
-          {refundTarget && (
-            <form className="card" onSubmit={submitRefund}>
-              <h3>Refund {refundTarget.description}</h3>
+          {refund && (
+            <form className="card" key={refund.id} onSubmit={event => submitPayment(event, refund)}>
+              <h3>Refund {refund.link.description}</h3>
               <p>
                 Confirm the amount. The gateway will initiate the refund.
                 Accounting returns require independent bank debit evidence.
@@ -349,17 +288,16 @@ export function RazorpayCollection({
                 label="Refund amount (INR)"
                 inputMode="decimal"
                 required
-                value={refundAmount}
-                onValueChange={setRefundAmount}
+                name="amount"
               />
-              <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                <button className="btn btn-primary" disabled={mutate.isPending}>
+              <div className="row-gap" style={{ marginTop: 8 }}>
+                <button className="btn btn-primary" disabled={pending}>
                   Confirm refund
                 </button>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => setRefundTarget(null)}
+                  onClick={() => setRefund(null)}
                 >
                   Close refund
                 </button>

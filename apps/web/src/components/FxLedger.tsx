@@ -57,20 +57,11 @@ export function FxLedger({
 }) {
   const qc = useQueryClient(),
     data = useApiQuery<Data>(["fx"], "fx");
-  const [id, setId] = useState(() => crypto.randomUUID()),
-    [reference, setReference] = useState(""),
-    [currency, setCurrency] = useState("USD"),
-    [minor, setMinor] = useState(""),
-    [numerator, setNumerator] = useState(""),
-    [denominator, setDenominator] = useState("1"),
-    [quoteSource, setQuoteSource] = useState(""),
-    [date, setDate] = useState(todayInIndia);
-  const [target, setTarget] = useState<Invoice | null>(null),
-    [bankId, setBankId] = useState(""),
-    [paid, setPaid] = useState(""),
-    [fee, setFee] = useState("0"),
-    [source, setSource] = useState(""),
-    [settleId, setSettleId] = useState(() => crypto.randomUUID());
+  const [bookingDate] = useState(todayInIndia);
+  const [id, setId] = useState(() => crypto.randomUUID());
+  const [target, setTarget] = useState<Invoice | null>(null);
+  const [settleId, setSettleId] = useState(() => crypto.randomUUID());
+  const [bankId, setBankId] = useState("");
   const action = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
       apiFetch(path, { method: "POST", body }),
@@ -102,68 +93,33 @@ export function FxLedger({
       {!readOnly && data.data?.canManage && (
         <form
           className="card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            action.mutate(
-              {
-                path: "fx/invoices",
-                body: {
-                  id,
-                  reference,
-                  currency,
-                  foreignMinor: minor,
-                  quoteNumerator: numerator,
-                  quoteDenominator: denominator,
-                  quoteSource,
-                  date,
-                },
+          onSubmit={event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const body = { id, ...Object.fromEntries(new FormData(form)) };
+            action.mutate({ path: "fx/invoices", body }, {
+              onSuccess: () => {
+                setId(crypto.randomUUID());
+                for (const name of ["reference", "foreignMinor"]) {
+                  const control = form.elements.namedItem(name);
+                  if (control instanceof HTMLInputElement) control.value = "";
+                }
               },
-              {
-                onSuccess: () => {
-                  setId(crypto.randomUUID());
-                  setReference("");
-                  setMinor("");
-                },
-              },
-            );
+            });
           }}
         >
           <h3>Book foreign invoice</h3>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <TextField label="Reference" required value={reference} onValueChange={setReference} />
-            <SelectField label="Currency" className="input" value={currency} onValueChange={setCurrency}>
-              {currencies.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
+            <TextField label="Reference" name="reference" required />
+            <SelectField label="Currency" className="input" name="currency">
+              {currencies.map(c => <option key={c}>{c}</option>)}
             </SelectField>
-            <TextField
-              label="Foreign minor units"
-              required
-              pattern="[1-9][0-9]*"
-              value={minor}
-              onValueChange={setMinor}
-            />
-            <TextField
-              label="Quote numerator (INR paise)"
-              required
-              pattern="[1-9][0-9]*"
-              value={numerator}
-              onValueChange={setNumerator}
-            />
-            <TextField
-              label="Quote denominator (foreign minor units)"
-              required
-              pattern="[1-9][0-9]*"
-              value={denominator}
-              onValueChange={setDenominator}
-            />
-            <TextField
-              label="Quote evidence/reference"
-              required
-              value={quoteSource}
-              onValueChange={setQuoteSource}
-            />
-            <TextField label="Booking date" type="date" required value={date} onValueChange={setDate} />
+            <TextField label="Foreign minor units" name="foreignMinor" required pattern="[1-9][0-9]*" />
+            <TextField label="Quote numerator (INR paise)" name="quoteNumerator" required pattern="[1-9][0-9]*" />
+            <TextField label="Quote denominator (foreign minor units)" name="quoteDenominator"
+              required pattern="[1-9][0-9]*" defaultValue="1" />
+            <TextField label="Quote evidence/reference" name="quoteSource" required />
+            <TextField label="Booking date" name="date" type="date" required defaultValue={bookingDate} />
           </div>
           <button className="btn btn-primary" disabled={action.isPending}>
             Post invoice
@@ -185,10 +141,7 @@ export function FxLedger({
               className="btn"
               onClick={() => {
                 setTarget(row);
-                setPaid(row.remaining);
                 setBankId("");
-                setSource("");
-                setFee("0");
                 setSettleId(crypto.randomUUID());
               }}
             >
@@ -200,26 +153,18 @@ export function FxLedger({
       {target && (
         <form
           className="card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            action.mutate(
-              {
-                path: "fx/invoices/" + target.id + "/settlements",
-                body: {
-                  id: settleId,
-                  bankId,
-                  foreignMinor: paid,
-                  feePaise: fee,
-                  evidenceReference: source,
-                },
-              },
-              { onSuccess: () => setTarget(null) },
-            );
+          key={settleId}
+          onSubmit={event => {
+            event.preventDefault();
+            const body = { id: settleId, ...Object.fromEntries(new FormData(event.currentTarget)) };
+            action.mutate({ path: "fx/invoices/" + target.id + "/settlements", body }, {
+              onSuccess: () => setTarget(null),
+            });
           }}
         >
           <h3>Settle {target.reference}</h3>
           <SelectField
-            label="Bank credit"
+            label="Bank credit" name="bankId"
             required
             className="input"
             value={bankId}
@@ -232,26 +177,11 @@ export function FxLedger({
               </option>
             ))}
           </SelectField>
-          <TextField
-            label="Foreign minor units received"
-            required
-            pattern="[1-9][0-9]*"
-            value={paid}
-            onValueChange={setPaid}
-          />
-          <TextField
-            label="Verified INR fees (paise)"
-            required
-            pattern="(0|[1-9][0-9]*)"
-            value={fee}
-            onValueChange={setFee}
-          />
-          <TextField
-            label="Conversion statement reference"
-            required
-            value={source}
-            onValueChange={setSource}
-          />
+          <TextField label="Foreign minor units received" name="foreignMinor"
+            required pattern="[1-9][0-9]*" defaultValue={target.remaining} />
+          <TextField label="Verified INR fees (paise)" name="feePaise"
+            required pattern="(0|[1-9][0-9]*)" defaultValue="0" />
+          <TextField label="Conversion statement reference" name="evidenceReference" required />
           <button
             className="btn btn-primary"
             disabled={action.isPending || !bankId}

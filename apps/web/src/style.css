@@ -176,17 +176,9 @@ button { cursor: pointer; font-family: inherit; }
 }
 .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .topbar-center { display: flex; justify-content: center; min-width: 0; }
-.topbar-crumb { font-size: var(--text-xs); color: var(--text-muted); font-weight: 500; white-space: nowrap; }
-.topbar-sep { color: var(--text-muted); opacity: 0.78; }
-.topbar-title {
-  font-size: var(--text-base);
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+
+
+
 .topbar-actions { display: flex; align-items: center; gap: 4px; position: relative; flex-shrink: 0; }
 
 .btn-ghost-icon {
@@ -415,11 +407,6 @@ button { cursor: pointer; font-family: inherit; }
 .icon-action.reject:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
 .icon-action:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.flow-strip {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 10px 15px; border-radius: var(--radius-md);
-  background: var(--bg-card); backdrop-filter: var(--glass-blur); border: 1px solid var(--border); box-shadow: var(--glass-specular); font-size: var(--text-sm);
-}
 
 /* Controls & Tactile Buttons */
 .btn {
@@ -446,7 +433,7 @@ button { cursor: pointer; font-family: inherit; }
 .btn-danger { background: var(--danger); border-color: var(--danger); color: #fdfcf9; }
 .btn-danger:hover:not(:disabled) { opacity: 0.92; }
 .btn-sm { height: 32px; padding: 0 12px; font-size: var(--text-xs); }
-.btn-icon { width: var(--control-h); padding: 0; }
+
 
 kbd {
   font-family: var(--font-mono); font-size: 12px; padding: 2px 6px;
@@ -466,7 +453,7 @@ kbd {
 .badge-warn::before { background: var(--warn); }
 .badge-danger::before { background: var(--danger); }
 .badge-danger { border-color: var(--danger); color: var(--danger); }
-.badge-accent { background: var(--brand-accent-soft); color: var(--brand-ink); border-color: color-mix(in srgb, var(--brand-ink) 22%, transparent); }
+
 
 .segmented-control {
   display: inline-flex; align-items: center; gap: 2px; padding: 3px;
@@ -582,6 +569,11 @@ body:has(dialog[open]) { overflow: hidden; }
   color: var(--text-muted); text-decoration: none;
 }
 .settings-rail a:hover { background: var(--bg-hover); color: var(--text); }
+.settings-card { display: flex; flex-direction: column; gap: 12px; }
+.settings-card .form-grid { align-items: end; }
+.settings-note { font-size: 13px; color: var(--text-muted); }
+.settings-heading { margin: 0; font-size: 16px; }
+.settings-icon { vertical-align: text-bottom; margin-right: 6px; }
 .settings-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
 /* Page Header & Helpers */
@@ -615,7 +607,7 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 860px) {
   .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .app-shell, .app-shell.sidebar-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; }
-  .sidebar-toggle-desktop, .topbar-crumb, .topbar-sep { display: none; }
+  .sidebar-toggle-desktop { display: none; }
   .topbar { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
   .topbar-center { justify-content: flex-end; }
   .spotlight-trigger { min-width: auto; width: 32px; padding: 0; justify-content: center; }

@@ -2,8 +2,8 @@ import { parseInrPaise, todayInIndia } from "../lib/merchant.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextAreaField, TextField } from "./Fields.js";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, formatInr } from "../lib/api.js";
+import { useGatewayAction } from "../lib/useGatewayAction.js";
+import { formatInr } from "../lib/api.js";
 
 type FinanceStatus = {
   enabled: boolean;
@@ -67,6 +67,17 @@ type Preview = {
   };
   banks: { id: string; amount: string; date: string }[];
 };
+function settlementNet(group: Preview["group"]) {
+  let net = 0n;
+  for (const row of group.payments) net += BigInt(row.gross) - BigInt(row.fee);
+  for (const row of group.recoveries ?? []) net += BigInt(row.credit);
+  for (const row of group.adjustments ?? []) net += BigInt(row.amount);
+  for (const row of [...group.returns, ...(group.holds ?? [])]) {
+    net -= BigInt(row.principal) + BigInt(row.fee);
+  }
+  return net;
+}
+
 function fileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -80,13 +91,13 @@ export function FinancialOperations({
 }: {
   onNotify: (message: string, error?: boolean) => void;
 }) {
-  const qc = useQueryClient();
   const status = useApiQuery<FinanceStatus>(["finance-status"], "razorpay/finance/status");
+  const enabled = status.data?.enabled === true;
   const banks = useApiQuery<Bank[]>(["bank-sync"], "razorpay/bank/transactions", {
-    enabled: status.data?.enabled === true,
+    enabled,
   });
   const disputes = useApiQuery<Dispute[]>(["disputes"], "razorpay/disputes", {
-    enabled: status.data?.enabled === true,
+    enabled,
   });
   const sync = useApiQuery<{
     enabled: boolean;
@@ -97,7 +108,7 @@ export function FinancialOperations({
       last_error: string | null;
     }[];
   }>(["gateway-sync-status"], "razorpay/sync-status", {
-    enabled: status.data?.enabled === true,
+    enabled,
     refetchInterval: 60000,
   });
   const webhookStatus = useApiQuery<{
@@ -107,7 +118,7 @@ export function FinancialOperations({
     oldestPending: string | null;
     lastProcessed: string | null;
   }>(["gateway-webhook-status"], "razorpay/webhook-status", {
-    enabled: status.data?.enabled === true && status.data.canManage,
+    enabled: enabled && status.data?.canManage,
     refetchInterval: 15000,
   });
   const holds = useApiQuery<
@@ -119,79 +130,43 @@ export function FinancialOperations({
       fee: string;
       booked_on: string;
     }[]
-  >(["dispute-holds"], "razorpay/holds", { enabled: status.data?.enabled === true });
+  >(["dispute-holds"], "razorpay/holds", { enabled });
   const [adjustmentPage, setAdjustmentPage] = useState(1);
   const adjustments = useApiQuery<AdjustmentReview>(
     ["gateway-adjustments", adjustmentPage],
     "razorpay/adjustments?page=" + adjustmentPage,
-    { enabled: status.data?.enabled === true },
+    { enabled },
   );
   const [reviewTarget, setReviewTarget] = useState<AdjustmentItem | null>(null);
-  const [reviewAccount, setReviewAccount] = useState(""),
-    [reviewDate, setReviewDate] = useState(todayInIndia),
-    [reviewReason, setReviewReason] = useState("");
+  const [review, setReview] = useState({ account: "", reason: "" });
   const [acknowledgeAdjustments, setAcknowledgeAdjustments] = useState(false);
-  const [from, setFrom] = useState(todayInIndia),
-    [to, setTo] = useState(todayInIndia);
-  const [settlementId, setSettlementId] = useState("");
-  const [day, setDay] = useState(todayInIndia),
-    [utr, setUtr] = useState("");
-  const [preview, setPreview] = useState<Preview | null>(null),
-    [bankId, setBankId] = useState("");
-  const [selected, setSelected] = useState<Dispute | null>(null),
-    [summary, setSummary] = useState(""),
-    [contest, setContest] = useState("");
-  const [proof, setProof] = useState("billing_proof"),
-    [documents, setDocuments] = useState<string[]>([]);
-  const [file, setFile] = useState<File | null>(null);
-  const mutation = useMutation({
-    mutationFn: ({ path, body }: { path: string; body: unknown }) =>
-      apiFetch<unknown>(path, { method: "POST", body }),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["bank-sync"] }),
-        qc.invalidateQueries({ queryKey: ["disputes"] }),
-        qc.invalidateQueries({ queryKey: ["dispute-holds"] }),
-        qc.invalidateQueries({ queryKey: ["gateway-adjustments"] }),
-        qc.invalidateQueries({ queryKey: ["dashboard"] }),
-      ]);
-    },
-    onError: (error: Error) => onNotify(error.message, true),
+  const [range, setRange] = useState(() => {
+    const date = todayInIndia();
+    return { from: date, to: date };
   });
-  const post = (
-    path: string,
-    body: unknown,
-    onSuccess?: (data: unknown) => void,
-  ) =>
-    mutation.mutate(
-      { path, body },
-      {
-        onSuccess: (data) => {
-          onSuccess?.(data);
-          onNotify("Operation completed.");
-        },
-      },
-    );
+  const [source, setSource] = useState(() => ({ date: todayInIndia(), utr: "", settlementId: "" }));
+  const { date: day, utr, settlementId } = source;
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [bankId, setBankId] = useState("");
+  const [selected, setSelected] = useState<Dispute | null>(null);
+  const [proof, setProof] = useState("billing_proof");
+  const [documents, setDocuments] = useState<string[]>([]);
+  const [file, setFile] = useState<File | null>(null);
+  const { post, pending } = useGatewayAction(onNotify,
+    ["bank-sync", "disputes", "dispute-holds", "gateway-adjustments"],
+    "Operation completed.",
+  );
   const manage = status.data?.canManage === true;
-  const net = preview
-    ? preview.group.payments.reduce((n, r) => n + BigInt(r.gross - r.fee), 0n) -
-      preview.group.returns.reduce(
-        (n, r) => n + BigInt(r.principal + r.fee),
-        0n,
-      ) +
-      (preview.group.recoveries ?? []).reduce(
-        (n, row) => n + BigInt(row.credit),
-        0n,
-      ) +
-      (preview.group.adjustments ?? []).reduce(
-        (n, row) => n + BigInt(row.amount),
-        0n,
-      ) -
-      (preview.group.holds ?? []).reduce(
-        (n, row) => n + BigInt(row.principal + row.fee),
-        0n,
-      )
-    : 0n;
+  function changeSource(patch: Partial<typeof source>) {
+    setSource({ ...source, ...patch });
+    setPreview(null);
+  }
+
+  const settlement = { date: day, utr, settlementId: settlementId || undefined };
+  const group = preview?.group;
+  const net = group ? settlementNet(group) : 0n;
+  const hasOffsets = group && [group.returns, group.recoveries, group.adjustments, group.holds]
+    .some(rows => rows?.length);
   if (status.isPending) return <p>Loading financial operations…</p>;
   if (!status.data?.enabled)
     return <p>Merchant financial operations are unavailable.</p>;
@@ -238,15 +213,13 @@ export function FinancialOperations({
           <p>Bank synchronization requires separate RazorpayX credentials.</p>
         )}
         {manage && status.data.bankEnabled && (
-          <div
-            className="form-row"
-          >
-            <TextField label="From" type="date" value={from} onValueChange={setFrom} />
-            <TextField label="To" type="date" value={to} onValueChange={setTo} />
+          <div className="form-row">
+            <TextField label="From" type="date" value={range.from} onValueChange={from => setRange({ ...range, from })} />
+            <TextField label="To" type="date" value={range.to} onValueChange={to => setRange({ ...range, to })} />
             <button
               className="btn btn-primary"
-              disabled={mutation.isPending || !from || !to}
-              onClick={() => post("razorpay/bank/sync", { from, to })}
+              disabled={pending || !range.from || !range.to}
+              onClick={() => post("razorpay/bank/sync", range)}
             >
               Sync bank
             </button>
@@ -275,43 +248,32 @@ export function FinancialOperations({
         </p>
         {manage && (
           <>
-            <div
-              className="form-row"
-            >
+            <div className="form-row">
               <TextField
-                label="Settlement date"
+                label="Settlement date" disabled={pending}
                 type="date"
                 value={day}
-                onChange={(e) => {
-                  setDay(e.target.value);
-                  setPreview(null);
-                }}
+                onValueChange={date => changeSource({ date })}
               />
               <TextField
-                label="Transfer UTR"
+                label="Transfer UTR" disabled={pending}
                 value={utr}
-                onChange={(e) => {
-                  setUtr(e.target.value.toUpperCase());
-                  setPreview(null);
-                }}
+                onValueChange={value => changeSource({ utr: value.toUpperCase() })}
                 maxLength={24}
               />
               <TextField
-                label="Settlement ID (if UTR is missing from report)"
+                label="Settlement ID (if UTR is missing from report)" disabled={pending}
                 value={settlementId}
-                onChange={(e) => {
-                  setSettlementId(e.target.value.trim());
-                  setPreview(null);
-                }}
+                onValueChange={value => changeSource({ settlementId: value.trim() })}
                 maxLength={64}
               />
               <button
                 className="btn"
-                disabled={mutation.isPending || !day || !utr}
+                disabled={pending || !day || !utr}
                 onClick={() =>
                   post(
                     "razorpay/offsets/preview",
-                    { date: day, utr, settlementId: settlementId || undefined },
+                    settlement,
                     (data) => {
                       setPreview(data as Preview);
                       setBankId("");
@@ -323,33 +285,33 @@ export function FinancialOperations({
                 Preview mixed settlement
               </button>
             </div>
-            {preview && (
+            {preview && group && (
               <div style={{ marginTop: 12 }}>
                 <p>
                   <strong>Net bank credit {formatInr(net.toString())}</strong> ·{" "}
-                  {preview.group.payments.length} payment(s),{" "}
-                  {preview.group.returns.length} deduction(s),{" "}
-                  {(preview.group.recoveries ?? []).length} recovery credit(s),{" "}
-                  {(preview.group.adjustments ?? []).length} adjustment(s)
+                  {group.payments.length} payment(s),{" "}
+                  {group.returns.length} deduction(s),{" "}
+                  {(group.recoveries ?? []).length} recovery credit(s),{" "}
+                  {(group.adjustments ?? []).length} adjustment(s)
                 </p>
-                {preview.group.returns.map((row) => (
+                {group.returns.map((row) => (
                   <p key={row.id}>
                     {row.kind} {row.id} ·{" "}
                     {formatInr(String(row.principal + row.fee))}
                   </p>
                 ))}
-                {(preview.group.holds ?? []).map((row) => (
+                {(group.holds ?? []).map((row) => (
                   <p key={row.id}>
                     Temporary dispute hold {row.disputeId} ·{" "}
                     {formatInr(String(row.principal + row.fee))}
                   </p>
                 ))}
-                {(preview.group.recoveries ?? []).map((row) => (
+                {(group.recoveries ?? []).map((row) => (
                   <p key={row.id}>
                     Recovery {row.disputeId} · {formatInr(String(row.credit))}
                   </p>
                 ))}
-                {(preview.group.adjustments ?? []).map((row) => (
+                {(group.adjustments ?? []).map((row) => (
                   <p key={row.id}>
                     <strong>
                       {row.amount > 0 ? "Credit" : "Debit"}{" "}
@@ -358,7 +320,7 @@ export function FinancialOperations({
                     · {row.description} · {row.id}
                   </p>
                 ))}
-                {!!preview.group.adjustments?.length && (
+                {!!group.adjustments?.length && (
                   <label
                     className="row-between"
                     style={{ gap: 8, alignItems: "start" }}
@@ -397,14 +359,11 @@ export function FinancialOperations({
                 <button
                   className="btn btn-primary"
                   disabled={
-                    mutation.isPending ||
+                    pending ||
                     !bankId ||
                     net <= 0n ||
-                    (!preview.group.returns.length &&
-                      !preview.group.recoveries?.length &&
-                      !preview.group.adjustments?.length &&
-                      !preview.group.holds?.length) ||
-                    (!!preview.group.adjustments?.length &&
+                    !hasOffsets ||
+                    (!!group.adjustments?.length &&
                       !acknowledgeAdjustments)
                   }
                   onClick={() => {
@@ -416,11 +375,9 @@ export function FinancialOperations({
                       post(
                         "razorpay/offsets/post",
                         {
-                          date: day,
-                          utr,
+                          ...settlement,
                           bankId,
                           confirmAdjustments: acknowledgeAdjustments,
-                          settlementId: settlementId || undefined,
                         },
                         () => setPreview(null),
                       );
@@ -476,9 +433,7 @@ export function FinancialOperations({
                   className="btn"
                   onClick={() => {
                     setReviewTarget(row);
-                    setReviewAccount("");
-                    setReviewDate(row.date);
-                    setReviewReason("");
+                    setReview({ account: "", reason: "" });
                   }}
                 >
                   Review adjustment
@@ -509,6 +464,7 @@ export function FinancialOperations({
         {reviewTarget && (
           <form
             className="card"
+            key={reviewTarget.id}
             style={{ marginTop: 8 }}
             onSubmit={(e) => {
               e.preventDefault();
@@ -516,9 +472,8 @@ export function FinancialOperations({
                 post(
                   "razorpay/adjustments/" + reviewTarget.id + "/review",
                   {
-                    account: reviewAccount,
-                    date: reviewDate,
-                    reason: reviewReason,
+                    ...review,
+                    date: new FormData(e.currentTarget).get("date"),
                   },
                   () => setReviewTarget(null),
                 );
@@ -529,8 +484,8 @@ export function FinancialOperations({
               label="Target ledger account"
               className="input"
               required
-              value={reviewAccount}
-              onValueChange={setReviewAccount}
+              value={review.account}
+              onValueChange={account => setReview({ ...review, account })}
             >
               <option value="">Select an eligible account</option>
               {adjustments.data?.accounts.map((account) => (
@@ -544,24 +499,23 @@ export function FinancialOperations({
               type="date"
               required
               min={reviewTarget.date}
-              value={reviewDate}
-              onValueChange={setReviewDate}
+              name="date" defaultValue={reviewTarget.date}
             />
             <TextAreaField
               label="Classification reason"
               required
               minLength={3}
               maxLength={300}
-              value={reviewReason}
-              onValueChange={setReviewReason}
+              value={review.reason}
+              onValueChange={reason => setReview({ ...review, reason })}
             />
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <div className="row-gap" style={{ marginTop: 8 }}>
               <button
                 className="btn btn-primary"
                 disabled={
-                  mutation.isPending ||
-                  !reviewAccount ||
-                  reviewReason.trim().length < 3
+                  pending ||
+                  !review.account ||
+                  review.reason.trim().length < 3
                 }
               >
                 Post classification
@@ -616,7 +570,7 @@ export function FinancialOperations({
           {manage && (
             <button
               className="btn"
-              disabled={mutation.isPending}
+              disabled={pending}
               onClick={() => post("razorpay/disputes/sync", {})}
             >
               Sync disputes
@@ -657,8 +611,6 @@ export function FinancialOperations({
                   className="btn"
                   onClick={() => {
                     setSelected(row);
-                    setContest((Number(row.amount) / 100).toFixed(2));
-                    setSummary("");
                     setDocuments([]);
                     setFile(null);
                   }}
@@ -669,15 +621,14 @@ export function FinancialOperations({
           </div>
         ))}
         {selected && (
-          <div className="card" style={{ marginTop: 12 }}>
+          <form className="card" key={selected.id} style={{ marginTop: 12 }} onSubmit={e => e.preventDefault()}>
             <h4>Respond to {selected.id}</h4>
             <TextField
               label="Contest amount (INR)"
               inputMode="decimal"
-              value={contest}
-              onValueChange={setContest}
+              name="contest" defaultValue={(Number(selected.amount) / 100).toFixed(2)}
             />
-            <TextAreaField label="Explanation" maxLength={1000} value={summary} onValueChange={setSummary} />
+            <TextAreaField label="Explanation" maxLength={1000} name="summary" />
             <SelectField label="Evidence type" className="input" value={proof} onValueChange={setProof}>
               <option value="billing_proof">Billing proof</option>
               <option value="shipping_proof">Shipping proof</option>
@@ -693,8 +644,8 @@ export function FinancialOperations({
               />
             </label>
             <button
-              className="btn"
-              disabled={mutation.isPending || !file || documents.length >= 10}
+              type="button" className="btn"
+              disabled={pending || !file || documents.length >= 10}
               onClick={async () => {
                 if (!file) return;
                 try {
@@ -726,27 +677,23 @@ export function FinancialOperations({
             {documents.length > 0 && (
               <p>{documents.length} evidence document(s) uploaded</p>
             )}
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                flexWrap: "wrap",
-                marginTop: 8,
-              }}
-            >
+            <div className="row-gap" style={{ marginTop: 8 }}>
               {(["draft", "submit"] as const).map((action) => (
                 <button
-                  key={action}
+                  key={action} type="button"
                   className={action === "submit" ? "btn btn-primary" : "btn"}
-                  disabled={mutation.isPending || !documents.length}
-                  onClick={() => {
+                  disabled={pending || !documents.length}
+                  onClick={event => {
+                    const form = event.currentTarget.form;
+                    if (!form) return;
+                    const fields = new FormData(form);
                     try {
                       post(
                         "razorpay/disputes/" + selected.id + "/respond",
                         {
                           action,
-                          amount: parseInrPaise(contest),
-                          summary,
+                          amount: parseInrPaise(String(fields.get("contest"))),
+                          summary: fields.get("summary"),
                           proofType: proof,
                           documents,
                         },
@@ -763,8 +710,8 @@ export function FinancialOperations({
                 </button>
               ))}
               <button
-                className="btn"
-                disabled={mutation.isPending}
+                type="button" className="btn"
+                disabled={pending}
                 onClick={() => {
                   if (
                     window.confirm(
@@ -780,11 +727,11 @@ export function FinancialOperations({
               >
                 Accept loss
               </button>
-              <button className="btn" onClick={() => setSelected(null)}>
+              <button type="button" className="btn" onClick={() => setSelected(null)}>
                 Close response
               </button>
             </div>
-          </div>
+          </form>
         )}
       </section>
     </div>

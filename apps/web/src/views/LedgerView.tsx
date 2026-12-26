@@ -1,8 +1,11 @@
+import { textColumn, amountColumn } from "../components/columns.js";
+import { JournalTable } from "../components/JournalTable.js";
+import { CursorButtons, useCursorPage } from "../components/CursorPage.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { todayInIndia } from "../lib/merchant.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { Download, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -47,11 +50,9 @@ export default function LedgerView({
 }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
   const [showAdj, setShowAdj] = useState(false);
   const [adjustmentKey, setAdjustmentKey] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
-  const currentCursor = cursorStack[cursorStack.length - 1] ?? null;
   const [adj, setAdj] = useState({
     account: "Processing fees",
     counterAccount: "Bank",
@@ -78,18 +79,8 @@ export default function LedgerView({
     });
   }, [accountsQuery.data]);
 
-  const journals = useQuery({
-    queryKey: ["journals", search, currentCursor],
-    queryFn: ({ signal }) => {
-      const qs = new URLSearchParams({ limit: "50" });
-      if (search.trim()) qs.set("search", search.trim());
-      if (currentCursor) qs.set("cursor", currentCursor);
-      return apiFetch<{ items: JournalLine[]; nextCursor: string | null; hasMore: boolean }>(
-        `ledger/journals?${qs.toString()}`,
-        { signal },
-      );
-    },
-  });
+  const pagination = useCursorPage<JournalLine>("journals", "ledger/journals", search);
+  const journals = pagination.query;
 
   const journalDetail = useApiQuery<JournalDetail>(
     ["journal-detail", detailId],
@@ -148,18 +139,18 @@ export default function LedgerView({
           getRowKey={(r) => r.code}
           maxHeight={260}
           columns={[
-            { key: "code", header: "Code", width: "90px", sortValue: (r) => r.code, render: (r) => <span className="mono">{r.code}</span> },
+            textColumn("code", "Code", "90px"),
             { key: "account", header: "Account", width: "minmax(160px, 1fr)", sortValue: (r) => r.account, render: (r) => r.account },
             { key: "type", header: "Type", width: "100px", sortValue: (r) => r.accountType, render: (r) => <span className="badge badge-neutral">{r.accountType}</span> },
-            { key: "dr", header: "Debit", width: "140px", align: "right", sortValue: (r) => BigInt(r.debitPaise), render: (r) => <span className="mono">{r.debitPaise !== "0" ? formatInr(r.debitPaise) : "—"}</span> },
-            { key: "cr", header: "Credit", width: "140px", align: "right", sortValue: (r) => BigInt(r.creditPaise), render: (r) => <span className="mono">{r.creditPaise !== "0" ? formatInr(r.creditPaise) : "—"}</span> },
+            amountColumn("debitPaise", "Debit", "140px", { hideZero: true }),
+            amountColumn("creditPaise", "Credit", "140px", { hideZero: true }),
           ]}
         />
       </div>
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: 10 }}>
-          <strong style={{ fontSize: 14 }}>Journal Lines (Keyset Cursor Page {cursorStack.length})</strong>
+          <strong style={{ fontSize: 14 }}>Journal Lines (Keyset Cursor Page {pagination.page})</strong>
           <div className="row-gap">
             <input
               className="input"
@@ -169,26 +160,10 @@ export default function LedgerView({
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setCursorStack([null]);
+                pagination.reset();
               }}
             />
-            <button
-              className="btn btn-sm"
-              disabled={cursorStack.length <= 1}
-              onClick={() => setCursorStack((s) => s.slice(0, -1))}
-            >
-              Prev Page
-            </button>
-            <button
-              className="btn btn-sm"
-              disabled={!journals.data?.hasMore || !journals.data?.nextCursor}
-              onClick={() => {
-                const next = journals.data?.nextCursor;
-                if (next) setCursorStack((s) => [...s, next]);
-              }}
-            >
-              Next Page
-            </button>
+            <CursorButtons {...pagination} />
           </div>
         </div>
         <VirtualTable
@@ -213,8 +188,8 @@ export default function LedgerView({
                 </button>
               ),
             },
-            { key: "date", header: "Booked On", width: "110px", sortValue: (r) => r.bookedOn, render: (r) => <span className="mono">{r.bookedOn}</span> },
-            { key: "source", header: "Source", width: "minmax(160px, 1fr)", sortValue: (r) => r.source, render: (r) => <span className="mono">{r.source}</span> },
+            textColumn("bookedOn", "Booked On", "110px"),
+            textColumn("source", "Source", "minmax(160px, 1fr)"),
             { key: "account", header: "Account", width: "170px", sortValue: (r) => r.account, render: (r) => r.account },
             {
               key: "amount",
@@ -249,31 +224,7 @@ export default function LedgerView({
             <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginBottom: 10 }}>
               Source: <span className="mono">{journalDetail.data.source}</span> · Event: {journalDetail.data.eventType} · Booked: {journalDetail.data.bookedOn}
             </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ background: "var(--bg-subtle)", textAlign: "left" }}>
-                  <th style={{ padding: "7px 10px" }}>Account</th>
-                  <th style={{ padding: "7px 10px", textAlign: "right" }}>Debit</th>
-                  <th style={{ padding: "7px 10px", textAlign: "right" }}>Credit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {journalDetail.data.legs.map((l, i) => {
-                  const n = BigInt(l.amountPaise);
-                  return (
-                    <tr key={i} style={{ borderTop: "1px solid var(--border)" }}>
-                      <td style={{ padding: "7px 10px" }}>{l.account}</td>
-                      <td style={{ padding: "7px 10px", textAlign: "right" }} className="mono">
-                        {n > 0n ? formatInr(l.amountPaise) : "—"}
-                      </td>
-                      <td style={{ padding: "7px 10px", textAlign: "right" }} className="mono">
-                        {n < 0n ? formatInr(String(-n)) : "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <JournalTable legs={journalDetail.data.legs.map(l => [l.account, l.amountPaise])} />
           </>
         )}
       </Modal>

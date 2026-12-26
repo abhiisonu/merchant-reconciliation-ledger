@@ -1,3 +1,4 @@
+import { useMediaQuery } from "./lib/useMediaQuery.js";
 import { useApiQuery } from "./lib/useApiQuery.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -134,13 +135,7 @@ function AppShell() {
 
   const userMenuRef = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
-  const [mobile, setMobile] = useState(() => matchMedia("(max-width: 860px)").matches);
-  useEffect(() => {
-    const media = matchMedia("(max-width: 860px)");
-    const sync = () => setMobile(media.matches);
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
-  }, []);
+  const mobile = useMediaQuery("(max-width: 860px)");
   const notifRef = useRef<HTMLDivElement>(null);
 
   const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
@@ -161,17 +156,12 @@ function AppShell() {
   }, [prefs]);
 
   useEffect(() => {
-    const onOnline = () => setOnline(true);
-    const onOffline = () => setOnline(false);
-    const onPopState = () => setRoute(parseRoute());
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    window.addEventListener("popstate", onPopState);
-    return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-      window.removeEventListener("popstate", onPopState);
-    };
+    const events = new AbortController();
+    const { signal } = events;
+    window.addEventListener("online", () => setOnline(true), { signal });
+    window.addEventListener("offline", () => setOnline(false), { signal });
+    window.addEventListener("popstate", () => setRoute(parseRoute()), { signal });
+    return () => events.abort();
   }, []);
 
   const clearSession = useCallback(() => {
@@ -214,18 +204,15 @@ function AppShell() {
         }
       }
     };
+    const events = new AbortController();
     channel?.addEventListener("message", checkSession);
-    window.addEventListener("focus", checkSession);
-    window.addEventListener("online", checkSession);
-    window.addEventListener("pageshow", checkSession);
-    window.addEventListener("workspace:check-session", checkSession);
+    for (const name of ["focus", "online", "pageshow", "workspace:check-session"]) {
+      window.addEventListener(name, checkSession, { signal: events.signal });
+    }
     return () => {
+      events.abort();
       controller?.abort();
       channel?.close();
-      window.removeEventListener("focus", checkSession);
-      window.removeEventListener("online", checkSession);
-      window.removeEventListener("pageshow", checkSession);
-      window.removeEventListener("workspace:check-session", checkSession);
     };
   }, [user, clearSession]);
 
@@ -282,11 +269,10 @@ function AppShell() {
     return () => obs.disconnect();
   }, [toast]);
 
-  const cycleTheme = useCallback(() => {
-    const order = themes;
-    const next = order[(order.indexOf(prefs.theme) + 1) % order.length] ?? "light";
+  const cycleTheme = () => {
+    const next = themes[(themes.indexOf(prefs.theme) + 1) % themes.length] ?? "light";
     updatePrefs({ theme: next });
-  }, [prefs.theme, updatePrefs]);
+  };
 
   const switchTheme = useCallback(() => {
     updatePrefs({ theme: nextTheme(effectiveTheme) });
@@ -339,12 +325,10 @@ function AppShell() {
         setNotifOpen(false);
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("mousedown", onMouseDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("mousedown", onMouseDown);
-    };
+    const events = new AbortController();
+    window.addEventListener("keydown", onKeyDown, { signal: events.signal });
+    window.addEventListener("mousedown", onMouseDown, { signal: events.signal });
+    return () => events.abort();
   }, [user, prefs.sidebarCollapsed, updatePrefs]);
 
   useEffect(() => {
@@ -409,6 +393,19 @@ function AppShell() {
     );
   }
 
+  const notification = toast && createPortal(
+    <div className="toast-viewport" role="status" aria-live="polite">
+      <div className={toast.isError ? "toast toast-error" : "toast"}>
+        {toast.isError ? <AlertCircle size={16} /> : <CheckCircle2 size={16} color="var(--success)" />}
+        <span>{toast.msg}</span>
+        <button className="toast-close" onClick={() => setToast(null)} aria-label="Dismiss notification">
+          <X size={14} />
+        </button>
+      </div>
+    </div>,
+    toastHost.isConnected ? toastHost : document.body,
+  );
+
   if (user === null) {
     return (
       <>
@@ -423,17 +420,7 @@ function AppShell() {
           }}
           onNotify={notify}
         />
-        {toast && (
-          <div className="toast-viewport" role="status" aria-live="polite">
-            <div className={`toast ${toast.isError ? "toast-error" : ""}`}>
-              {toast.isError ? <AlertCircle size={16} /> : <CheckCircle2 size={16} style={{ color: "var(--success)" }} />}
-              <span>{toast.msg}</span>
-              <button className="toast-close" onClick={() => setToast(null)} aria-label="Dismiss notification">
-                <X size={14} />
-              </button>
-            </div>
-          </div>
-        )}
+        {notification}
       </>
     );
   }
@@ -703,24 +690,7 @@ function AppShell() {
         )}
 
         <main id="workspace" tabIndex={-1} className="content">
-          {toast &&
-            createPortal(
-              <div className="toast-viewport" role="status" aria-live="polite">
-                <div className={`toast ${toast.isError ? "toast-error" : ""}`}>
-                  {toast.isError ? (
-                    <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                  ) : (
-                    <CheckCircle2 size={16} style={{ color: "var(--success)", flexShrink: 0 }} />
-                  )}
-                  <span>{toast.msg}</span>
-                  <button className="toast-close" onClick={() => setToast(null)} aria-label="Dismiss notification">
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>,
-              toastHost.isConnected ? toastHost : document.body,
-            )}
-
+          {notification}
           <ErrorBoundary key={route.view}>
             <div className="view-stage" key={route.view}>
               <Suspense

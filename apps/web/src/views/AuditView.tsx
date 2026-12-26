@@ -1,3 +1,4 @@
+import { copyColumn } from "../components/columns.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
@@ -5,7 +6,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invalidateKeys } from "../lib/queryKeys";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
-import { CopyValue } from "../components/CopyButton.js";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
 
@@ -138,7 +138,7 @@ export default function AuditView({
           { key: "time", header: "Recorded At", width: "165px", sortValue: (r) => r.createdAt, render: (r) => <span className="mono">{new Date(r.createdAt).toLocaleString()}</span> },
           { key: "actor", header: "Actor", width: "100px", sortValue: (r) => r.actor, render: (r) => r.actor },
           { key: "action", header: "Action", width: "155px", sortValue: (r) => r.outcome, render: (r) => <span className="badge badge-neutral">{r.outcome}</span> },
-          { key: "entity", header: "Entity", width: "175px", sortValue: (r) => r.key, render: (r) => <CopyValue value={r.key} label="Copy audit entity" /> },
+          copyColumn("key", "Entity", "175px", "Copy audit entity"),
           {
             key: "detail",
             header: "Detail",

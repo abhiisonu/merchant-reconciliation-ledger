@@ -2,7 +2,7 @@ import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "./Fields.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldAlert, UserCheck } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { apiFetch } from "../lib/api.js";
 import { invalidateKeys } from "../lib/queryKeys.js";
 
@@ -31,38 +31,30 @@ export function IdentityLifecyclePanel({
 
   const [targetOwner, setTargetOwner] = useState("");
   const [ownerPassword, setOwnerPassword] = useState("");
-  const [ownerMessage, setOwnerMessage] = useState("");
 
-  const [closePassword, setClosePassword] = useState("");
   const [closeConfirm, setCloseConfirm] = useState("");
-  const [closeMessage, setCloseMessage] = useState("");
-
-  const [curPw, setCurPw] = useState("");
   const [nextPw, setNextPw] = useState("");
-  const [pwMessage, setPwMessage] = useState("");
   const [showAllEvents, setShowAllEvents] = useState(false);
 
   const securityEvents = useApiQuery<
     { id: string; action: string; target: string; actor: string; createdAt: string }[]
   >(["security-events"], "identity/security-events");
 
+  const passwordForm = useRef<HTMLFormElement>(null);
+  const closureForm = useRef<HTMLFormElement>(null);
   const changePassword = useMutation({
-    mutationFn: () =>
-      apiFetch("identity/password/change", {
-        body: { currentPassword: curPw, newPassword: nextPw },
-      }),
+    gcTime: 0,    mutationFn: () => apiFetch("identity/password/change", {
+      body: Object.fromEntries(new FormData(passwordForm.current!)),
+    }),
     onSuccess: () => {
-      setCurPw("");
+      passwordForm.current?.reset();
       setNextPw("");
-      setPwMessage("Password updated and other active sessions revoked.");
-      void qc.invalidateQueries({ queryKey: ["sessions"] });
-      void qc.invalidateQueries({ queryKey: ["security-events"] });
+      void invalidateKeys(qc, ["sessions", "security-events"]);
     },
-    onError: (e: Error) => setPwMessage(e.message),
   });
 
   const setupMfa = useMutation({
-    mutationFn: () => apiFetch<{ secret: string; otpauthUri: string }>("identity/mfa/setup", { method: "POST" }),
+    gcTime: 0,    mutationFn: () => apiFetch<{ secret: string; otpauthUri: string }>("identity/mfa/setup", { method: "POST" }),
     onSuccess: (d) => {
       setSetupData(d);
       setRecoveryCodes(null);
@@ -72,7 +64,7 @@ export function IdentityLifecyclePanel({
   });
 
   const enableMfa = useMutation({
-    mutationFn: () =>
+    gcTime: 0,    mutationFn: () =>
       apiFetch<{ enabled: boolean; recoveryCodes: string[] }>("identity/mfa/enable", {
         body: { password: mfaPassword, secret: setupData?.secret, code: mfaCode },
       }),
@@ -88,7 +80,7 @@ export function IdentityLifecyclePanel({
   });
 
   const disableMfa = useMutation({
-    mutationFn: () =>
+    gcTime: 0,    mutationFn: () =>
       apiFetch("identity/mfa/disable", {
         body: { password: mfaPassword, code: mfaCode },
       }),
@@ -103,13 +95,12 @@ export function IdentityLifecyclePanel({
   });
 
   const transferOwner = useMutation({
-    mutationFn: () =>
+    gcTime: 0,    mutationFn: () =>
       apiFetch<{ transferredTo: string }>("identity/ownership/transfer", {
         body: { targetLogin: targetOwner, password: ownerPassword },
       }),
-    onSuccess: (d) => {
+    onSuccess: () => {
       setOwnerPassword("");
-      setOwnerMessage(`Workspace ownership transferred to ${d.transferredTo}. Reloading session…`);
       if (typeof BroadcastChannel !== "undefined") {
         const channel = new BroadcastChannel("rupeetrace-session");
         channel.postMessage("changed");
@@ -117,19 +108,16 @@ export function IdentityLifecyclePanel({
       }
       window.location.reload();
     },
-    onError: (e: Error) => setOwnerMessage(e.message),
   });
 
   const closeAccount = useMutation({
-    mutationFn: () =>
-      apiFetch("identity/account/close", {
-        body: { password: closePassword, confirmation: closeConfirm },
-      }),
+    gcTime: 0,    mutationFn: () => apiFetch("identity/account/close", {
+      body: Object.fromEntries(new FormData(closureForm.current!)),
+    }),
     onSuccess: () => {
       qc.clear();
       onSignedOut?.();
     },
-    onError: (e: Error) => setCloseMessage(e.message),
   });
 
   const readOnly = user.role === "auditor";
@@ -137,14 +125,14 @@ export function IdentityLifecyclePanel({
 
   return (
     <>
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="Two-factor authentication">
+      <section className="card settings-card" aria-label="Two-factor authentication">
         <div className="row-between">
           <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>
-              <KeyRound size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+            <h3 className="settings-heading">
+              <KeyRound size={15} className="settings-icon" />
               Two-factor authentication
             </h3>
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <span className="settings-note">
               Use an authenticator app and keep backup codes for account recovery.
             </span>
           </div>
@@ -244,7 +232,7 @@ export function IdentityLifecyclePanel({
         )}
 
         {status.data?.mfaEnabled && (
-          <div className="form-grid" style={{ alignItems: "end" }}>
+          <div className="form-grid">
             <TextField
               label="Password"
               labelClassName="field"
@@ -265,17 +253,17 @@ export function IdentityLifecyclePanel({
           </div>
         )}
 
-        {mfaMessage && <div role={enableMfa.isError || disableMfa.isError ? "alert" : "status"} style={{ fontSize: 13, color: "var(--text-muted)" }}>{mfaMessage}</div>}
+        {mfaMessage && <div role={enableMfa.isError || disableMfa.isError ? "alert" : "status"} className="settings-note">{mfaMessage}</div>}
       </section>
 
       {user.role === "admin" && (
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="Ownership transfer">
+        <section className="card settings-card" aria-label="Ownership transfer">
           <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>
-              <UserCheck size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+            <h3 className="settings-heading">
+              <UserCheck size={15} className="settings-icon" />
               Workspace Ownership Transfer
             </h3>
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <span className="settings-note">
               Promote an active workspace member to Administrator and step down to Analyst
             </span>
           </div>
@@ -284,7 +272,7 @@ export function IdentityLifecyclePanel({
               Invite another member before transferring ownership.
             </span>
           ) : (
-            <div className="form-grid" style={{ alignItems: "end" }}>
+            <div className="form-grid">
               <SelectField
                 label="New owner"
                 labelClassName="field"
@@ -322,49 +310,39 @@ export function IdentityLifecyclePanel({
               </button>
             </div>
           )}
-          {ownerMessage && <div role={transferOwner.isError ? "alert" : "status"} style={{ fontSize: 13, color: "var(--text-muted)" }}>{ownerMessage}</div>}
+          {transferOwner.isError && <div role="alert" className="settings-note">{transferOwner.error.message}</div>}
         </section>
       )}
 
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="Change password">
+      <section className="card settings-card" aria-label="Change password">
           <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>Change password</h3>
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <h3 className="settings-heading">Change password</h3>
+            <span className="settings-note">
               Use a new password (12–200 characters) and revoke all other active sessions
             </span>
           </div>
-          <div className="form-grid" style={{ alignItems: "end" }}>
-            <TextField
-              label="Current password"
-              labelClassName="field"
-              type="password"
-              autoComplete="current-password"
-              value={curPw}
-              onValueChange={setCurPw}
-            />
-            <TextField
-              label="New password"
-              labelClassName="field"
-              type="password"
-              autoComplete="new-password"
-              maxLength={200}
-              value={nextPw}
-              onValueChange={setNextPw}
-            />
-            <button
-              className="btn"
-              disabled={!curPw || nextPw.length < 12 || changePassword.isPending}
-              onClick={() => changePassword.mutate()}
-            >
+          <form ref={passwordForm} className="form-grid" onSubmit={event => {
+            event.preventDefault();
+            if (!changePassword.isPending) changePassword.mutate();
+          }}>
+            <TextField label="Current password" name="currentPassword" labelClassName="field"
+              type="password" autoComplete="current-password" required />
+            <TextField label="New password" name="newPassword" labelClassName="field" type="password"
+              autoComplete="new-password" minLength={12} maxLength={200} required
+              value={nextPw} onValueChange={setNextPw} />
+            <button className="btn" disabled={nextPw.length < 12 || changePassword.isPending}>
               Update password
             </button>
-          </div>
-          {pwMessage && <div role={changePassword.isError ? "alert" : "status"} style={{ fontSize: 13, color: "var(--text-muted)" }}>{pwMessage}</div>}
+          </form>
+          {changePassword.isError && <div role="alert" className="settings-note">{changePassword.error.message}</div>}
+          {changePassword.isSuccess && <div role="status" className="settings-note">
+            Password updated and other active sessions revoked.
+          </div>}
       </section>
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} aria-label="Security event history">
         <div className="row-between">
-          <h3 style={{ margin: 0, fontSize: 16 }}>Security event history</h3>
+          <h3 className="settings-heading">Security event history</h3>
           <span className="mono" style={{ fontSize: 12, color: "var(--text-subtle)" }}>
             Tenant-scoped audit trail
           </span>
@@ -403,41 +381,28 @@ export function IdentityLifecyclePanel({
       </section>
 
       {!readOnly && (
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="Close account">
+        <section className="card settings-card" aria-label="Close account">
           <div>
-            <h3 style={{ margin: 0, fontSize: 16 }}>
-              <ShieldAlert size={15} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+            <h3 className="settings-heading">
+              <ShieldAlert size={15} className="settings-icon" />
               Account Closure
             </h3>
-            <span style={{ fontSize: 13, color: "var(--text-muted)" }}>
+            <span className="settings-note">
               Deactivate login access and revoke all sessions while retaining immutable financial audit records
             </span>
           </div>
-          <div className="form-grid" style={{ alignItems: "end" }}>
-            <TextField
-              label="Password"
-              labelClassName="field"
-              type="password"
-              value={closePassword}
-              onValueChange={setClosePassword}
-            />
-            <TextField
-              label="Type CLOSE to confirm"
-              labelClassName="field"
-              className="input mono"
-              placeholder="CLOSE"
-              value={closeConfirm}
-              onValueChange={setCloseConfirm}
-            />
-            <button
-              className="btn btn-danger"
-              disabled={closeConfirm !== "CLOSE" || !closePassword || closeAccount.isPending}
-              onClick={() => closeAccount.mutate()}
-            >
+          <form ref={closureForm} className="form-grid" onSubmit={event => {
+            event.preventDefault();
+            if (closeConfirm === "CLOSE" && !closeAccount.isPending) closeAccount.mutate();
+          }}>
+            <TextField label="Password" name="password" labelClassName="field" type="password" required />
+            <TextField label="Type CLOSE to confirm" name="confirmation" labelClassName="field"
+              className="input mono" placeholder="CLOSE" value={closeConfirm} onValueChange={setCloseConfirm} />
+            <button className="btn btn-danger" disabled={closeConfirm !== "CLOSE" || closeAccount.isPending}>
               Close Account
             </button>
-          </div>
-          {closeMessage && <div role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{closeMessage}</div>}
+          </form>
+          {closeAccount.isError && <div role="alert" className="settings-note">{closeAccount.error.message}</div>}
         </section>
       )}
     </>

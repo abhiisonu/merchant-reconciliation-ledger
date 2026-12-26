@@ -1,3 +1,5 @@
+import { JournalTable } from "../components/JournalTable.js";
+import { TabList } from "../components/TabList.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { journalTotals } from "../lib/statement.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,6 +9,11 @@ import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
 import { Modal } from "../components/Modal.js";
 import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
+
+function ConfidenceBadge({ value }: { value: Proposal["confidence"] }) {
+  const tone = value === "exact" ? "success" : value === "ambiguous" ? "warn" : "neutral";
+  return <span className={"badge badge-" + tone}>{value}</span>;
+}
 
 const MAX_EXACT_APPROVALS = 50;
 
@@ -225,22 +232,12 @@ export default function ReconciliationView({
             {readOnly ? "Inspect proposed matches and journal entries." : "Review matches before posting them to the ledger."}
           </span>
         </div>
-        <div className="segmented-control" role="tablist" aria-label="Filter proposal status">
-            {(["pending", "approved", "rejected"] as const).map((status) => (
-              <button
-                key={status}
-                role="tab"
-                aria-selected={filter === status}
-                className={`segmented-btn ${filter === status ? "active" : ""}`}
-                onClick={() => {
-                  setFilter(status);
-                  setSelectedId(null);
-                }}
-              >
-                {status[0]!.toUpperCase() + status.slice(1)}
-              </button>
-            ))}
-          </div>
+        <TabList label="Filter proposal status" value={filter}
+          options={["pending", "approved", "rejected"]}
+          onChange={status => {
+            setFilter(status);
+            setSelectedId(null);
+          }} />
         <div className="row-gap review-tools">
           <label className="row-gap" style={{ fontSize: 13 }}>
             Review threshold (paise)
@@ -406,27 +403,21 @@ export default function ReconciliationView({
               const focused = (e.target as HTMLElement).closest<HTMLElement>(".split-item");
               if (!focused) return;
               const curIdx = data.findIndex((p) => p.id === focused.dataset.proposalId);
-              if (e.key === "ArrowDown" || e.key === "j") {
-                e.preventDefault();
-                const nextIdx = (Math.max(0, curIdx) + 1) % data.length;
-                if (nextIdx >= visibleLimit) setVisibleLimit(nextIdx + 40);
-                setSelectedId(data[nextIdx]!.id);
-                requestAnimationFrame(() => {
-                  document.querySelector<HTMLElement>(".split-item.active .split-item-select")?.focus();
-                });
-              } else if (e.key === "ArrowUp" || e.key === "k") {
-                e.preventDefault();
-                const prevIdx = (Math.max(0, curIdx) - 1 + data.length) % data.length;
-                if (prevIdx >= visibleLimit) setVisibleLimit(prevIdx + 40);
-                setSelectedId(data[prevIdx]!.id);
-                requestAnimationFrame(() => {
-                  document.querySelector<HTMLElement>(".split-item.active .split-item-select")?.focus();
-                });
-              }
+              const step = e.key === "ArrowDown" || e.key === "j" ? 1 :
+                e.key === "ArrowUp" || e.key === "k" ? -1 : 0;
+              if (!step) return;
+              e.preventDefault();
+              const next = (Math.max(0, curIdx) + step + data.length) % data.length;
+              if (next >= visibleLimit) setVisibleLimit(next + 40);
+              setSelectedId(data[next]!.id);
+              requestAnimationFrame(() => {
+                document.querySelector<HTMLElement>(".split-item.active .split-item-select")?.focus();
+              });
             }}
           >
             {data.slice(0, visibleLimit).map((p) => {
               const selected = activeProposal?.id === p.id;
+              const balanced = journalTotals(p.legs).balanced;
               return (
                 <div
                   key={p.id}
@@ -457,25 +448,15 @@ export default function ReconciliationView({
                       {p.date} · {p.ruleId}
                     </span>
                     <div className="row-gap" style={{ gap: 6 }}>
-                      <span
-                        className={`badge ${
-                          p.confidence === "exact"
-                            ? "badge-success"
-                            : p.confidence === "ambiguous"
-                              ? "badge-warn"
-                              : "badge-neutral"
-                        }`}
-                      >
-                        {p.confidence}
-                      </span>
+                      <ConfidenceBadge value={p.confidence} />
                       {p.status === "pending" && !readOnly && (
                         <>
                           <button
                             type="button"
                             className="icon-action approve"
-                            title={journalTotals(p.legs).balanced ? "Review approval" : "Review journal imbalance"}
+                            title={balanced ? "Review approval" : "Review journal imbalance"}
                             aria-label={`Approve ${p.key}`}
-                            disabled={anyBusy || !journalTotals(p.legs).balanced}
+                            disabled={anyBusy || !balanced}
                             onClick={(e) => {
                               e.stopPropagation();
                               setDecision({proposal: p, outcome: "approved"});
@@ -522,17 +503,7 @@ export default function ReconciliationView({
                 <div>
                   <div className="row-gap">
                     <h3 style={{ margin: 0, fontSize: 17 }}>{activeProposal.title}</h3>
-                    <span
-                      className={`badge ${
-                        activeProposal.confidence === "exact"
-                          ? "badge-success"
-                          : activeProposal.confidence === "ambiguous"
-                            ? "badge-warn"
-                            : "badge-neutral"
-                      }`}
-                    >
-                      {activeProposal.confidence}
-                    </span>
+                    <ConfidenceBadge value={activeProposal.confidence} />
                   </div>
                   <div className="row-gap" style={{ fontSize: 12.5, color: "var(--text-subtle)", marginTop: 4 }}>
                     <CopyValue value={activeProposal.key} label="Copy proposal key" />
@@ -585,38 +556,7 @@ export default function ReconciliationView({
               </p>}
               <details open className="voucher">
                 <summary>Journal preview · INR</summary>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-                  <thead>
-                    <tr style={{ background: "var(--bg-card)", textAlign: "left", borderTop: "1px solid var(--border)" }}>
-                      <th style={{ padding: "9px 14px", fontSize: 12, color: "var(--text-subtle)" }}>Account</th>
-                      <th style={{ padding: "9px 14px", textAlign: "right", fontSize: 12, color: "var(--text-subtle)" }}>Debit</th>
-                      <th style={{ padding: "9px 14px", textAlign: "right", fontSize: 12, color: "var(--text-subtle)" }}>Credit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeProposal.legs.map(([acc, amt], idx) => {
-                      const n = BigInt(amt);
-                      return (
-                        <tr key={idx} style={{ borderTop: "1px solid var(--border)" }}>
-                          <td style={{ padding: "9px 14px", fontWeight: 500 }}>{acc}</td>
-                          <td style={{ padding: "9px 14px", textAlign: "right" }} className="mono">
-                            {n > 0n ? formatInr(amt) : "—"}
-                          </td>
-                          <td style={{ padding: "9px 14px", textAlign: "right" }} className="mono">
-                            {n < 0n ? formatInr(String(-n)) : "—"}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th scope="row">Total</th>
-                      <td>{formatInr(String(totals.debit))}</td>
-                      <td>{formatInr(String(totals.credit))}</td>
-                    </tr>
-                  </tfoot>
-                </table>
+                <JournalTable legs={activeProposal.legs} totals={totals} />
               </details>
             </article>
           )}

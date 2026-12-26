@@ -1,3 +1,4 @@
+import { useMediaQuery } from "../lib/useMediaQuery.js";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -47,14 +48,8 @@ export function VirtualTable<T>({
   ariaLabel?: string;
   maxHeight?: number;
 }) {
-  const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 760px)").matches);
+  const narrow = useMediaQuery("(max-width: 760px)");
   const [visible, setVisible] = useState(10);
-  useEffect(() => {
-    const query = matchMedia("(max-width: 760px)");
-    const sync = () => setNarrow(query.matches);
-    query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
-  }, []);
   const parentRef = useRef<HTMLDivElement>(null);
   const [sortState, setSortState] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
   const [rowHeight, setRowHeight] = useState<number>(readRowHeight);
