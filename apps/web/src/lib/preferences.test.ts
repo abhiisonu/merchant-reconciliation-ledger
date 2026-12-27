@@ -1,22 +1,34 @@
-import { describe, expect, it } from "vitest";
-import { resolveEffectiveTheme, nextTheme } from "./preferences.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadPreferences, nextTheme, themes } from "./preferences.js";
 
-describe("UI preference helpers", () => {
-  it("honors explicit light and dark overrides", () => {
-    expect(resolveEffectiveTheme("light")).toBe("light");
-    expect(resolveEffectiveTheme("dark")).toBe("dark");
-  });
+describe("UI preferences", () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-  it("preserves OLED and Petrol as separate choices and cycles back to light", () => {
-    expect(resolveEffectiveTheme("oled")).toBe("oled");
-    expect(resolveEffectiveTheme("petrol")).toBe("petrol");
-    expect(nextTheme("light")).toBe("dark");
-    expect(nextTheme("dark")).toBe("oled");
+  it("offers only Petrol and OLED and toggles between them", () => {
+    expect(themes).toEqual(["petrol", "oled"]);
     expect(nextTheme("oled")).toBe("petrol");
-    expect(nextTheme("petrol")).toBe("light");
+    expect(nextTheme("petrol")).toBe("oled");
   });
 
-  it("falls back deterministically for system theme outside a browser context", () => {
-    expect(resolveEffectiveTheme("system")).toBe("light");
+  it.each([
+    ["dark", "oled"], ["oled", "oled"], ["light", "petrol"],
+    ["petrol", "petrol"], ["system", "petrol"], ["unknown", "petrol"],
+  ])("loads %s as %s while preserving layout preferences", (saved, theme) => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => JSON.stringify({ theme: saved, density: "compact", sidebarCollapsed: true }),
+    });
+    expect(loadPreferences()).toEqual({ theme, density: "compact", sidebarCollapsed: true });
+  });
+
+  it("migrates the legacy dark preference", () => {
+    vi.stubGlobal("localStorage", { getItem: (key: string) => key === "rx-theme" ? "dark" : null });
+    expect(loadPreferences().theme).toBe("oled");
+  });
+
+  it("defaults to Petrol when storage is unavailable or malformed", () => {
+    vi.stubGlobal("localStorage", { getItem: () => "invalid" });
+    expect(loadPreferences().theme).toBe("petrol");
+    vi.stubGlobal("localStorage", undefined);
+    expect(loadPreferences().theme).toBe("petrol");
   });
 });

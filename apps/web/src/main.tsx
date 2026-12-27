@@ -27,7 +27,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { BrandMark } from "./components/BrandMark.js";
@@ -39,7 +39,7 @@ import {
   applyUiAttributes,
   loadPreferences,
   savePreferences,
-  nextTheme, themeNames, themes, type EffectiveTheme,
+  nextTheme, themeNames,
   type UiPreferences,
 } from "./lib/preferences.js";
 import { parseRoute, pushRoute, type AppRoute, type ViewId } from "./lib/router.js";
@@ -120,9 +120,6 @@ function AppShell() {
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [route, setRoute] = useState<AppRoute>(() => parseRoute());
   const [prefs, setPrefs] = useState<UiPreferences>(() => loadPreferences());
-  const [effectiveTheme, setEffectiveTheme] = useState<EffectiveTheme>(() =>
-    applyUiAttributes(loadPreferences()),
-  );
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -139,20 +136,12 @@ function AppShell() {
   const notifRef = useRef<HTMLDivElement>(null);
 
   const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      savePreferences(next);
-      setEffectiveTheme(applyUiAttributes(next));
-      return next;
-    });
+    setPrefs(prev => ({ ...prev, ...patch }));
   }, []);
 
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
-    if (!mq) return;
-    const onChange = () => setEffectiveTheme(applyUiAttributes(prefs));
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
+  useLayoutEffect(() => {
+    applyUiAttributes(prefs);
+    savePreferences(prefs);
   }, [prefs]);
 
   useEffect(() => {
@@ -269,14 +258,9 @@ function AppShell() {
     return () => obs.disconnect();
   }, [toast]);
 
-  const cycleTheme = () => {
-    const next = themes[(themes.indexOf(prefs.theme) + 1) % themes.length] ?? "light";
-    updatePrefs({ theme: next });
-  };
-
   const switchTheme = useCallback(() => {
-    updatePrefs({ theme: nextTheme(effectiveTheme) });
-  }, [effectiveTheme, updatePrefs]);
+    updatePrefs({ theme: nextTheme(prefs.theme) });
+  }, [prefs.theme, updatePrefs]);
 
   const loadSession = useCallback((signal?: AbortSignal) => {
     setSessionError(null);
@@ -351,7 +335,7 @@ function AppShell() {
       ),
       {
         id: "theme",
-        label: `Switch to ${themeNames[nextTheme(effectiveTheme)]} Theme`,
+        label: `Switch to ${themeNames[nextTheme(prefs.theme)]} Theme`,
         group: "Preferences",
         action: switchTheme,
       },
@@ -368,7 +352,7 @@ function AppShell() {
         action: () => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed }),
       },
     ],
-    [effectiveTheme, prefs.density, prefs.sidebarCollapsed, navigate, switchTheme, updatePrefs],
+    [prefs.theme, prefs.density, prefs.sidebarCollapsed, navigate, switchTheme, updatePrefs],
   );
 
   if (user === undefined) {
@@ -595,9 +579,9 @@ function AppShell() {
               className="btn-ghost-icon"
               onClick={switchTheme}
               aria-label="Toggle theme"
-              title={`${themeNames[effectiveTheme]} · Switch to ${themeNames[nextTheme(effectiveTheme)]}`}
+              title={`${themeNames[prefs.theme]} · Switch to ${themeNames[nextTheme(prefs.theme)]}`}
             >
-              {effectiveTheme === "oled" ? <Sun size={17} /> : effectiveTheme === "dark" ? <Monitor size={17} /> : <Moon size={17} />}
+              {prefs.theme === "oled" ? <Sun size={17} /> : <Moon size={17} />}
             </button>
 
             <div className="user-menu-wrap" ref={userMenuRef}>
@@ -623,7 +607,7 @@ function AppShell() {
                   <button
                     className="user-popover-item"
                     role="menuitem"
-                    onClick={cycleTheme}
+                    onClick={switchTheme}
                   >
                     <span className="user-popover-item-left">
                       <Monitor size={14} /> Appearance
@@ -730,10 +714,8 @@ function AppShell() {
                 {route.view === "settings" && (
                   <SettingsView
                     user={user}
-                    theme={effectiveTheme}
-                    themePreference={prefs.theme}
+                    theme={prefs.theme}
                     density={prefs.density}
-                    onToggleTheme={switchTheme}
                     onUpdatePrefs={updatePrefs}
                     onSignedOut={signedOut}
                   />

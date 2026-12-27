@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock, Unlock } from "lucide-react";
 import { useState } from "react";
 import { apiFetch } from "../lib/api.js";
-import { themes, themeNames, type EffectiveTheme, type DensityPreference, type ThemePreference, type UiPreferences } from "../lib/preferences.js";
+import { themes, themeNames, type DensityPreference, type ThemePreference, type UiPreferences } from "../lib/preferences.js";
 
 interface ActiveSession {
   id: string;
@@ -39,17 +39,13 @@ function Setting({ title, detail, children }: { title: string; detail: string; c
 export default function SettingsView({
   user,
   theme,
-  themePreference = theme,
   density = "comfortable",
-  onToggleTheme,
   onUpdatePrefs,
   onSignedOut,
 }: {
   user: { login: string; tenant: string; role: string };
-  theme: EffectiveTheme;
-  themePreference?: ThemePreference;
+  theme: ThemePreference;
   density?: DensityPreference;
-  onToggleTheme: () => void;
   onUpdatePrefs: (patch: Partial<UiPreferences>) => void;
   onSignedOut?: () => void;
 }) {
@@ -115,45 +111,37 @@ export default function SettingsView({
             {user.role}
           </span>
         </Setting>
-        <Setting title="Appearance" detail="System follows your device. OLED uses true black surfaces.">
-          {onUpdatePrefs ? (
-            <div className="theme-picker" role="group" aria-label="Theme preference">
-              {themes.map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  aria-pressed={themePreference === opt}
-                  className={`segmented-btn ${themePreference === opt ? "active" : ""}`}
-                  onClick={() => onUpdatePrefs({ theme: opt })}
-                >
-                  <span className={`swatch swatch-${opt}`} aria-hidden="true" />
-                  {themeNames[opt]}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <button className="btn" onClick={onToggleTheme}>
-              {themeNames[theme]} · Switch theme
-            </button>
-          )}
+        <Setting title="Appearance" detail="Petrol uses light surfaces. OLED uses true black.">
+          <div className="theme-picker" role="group" aria-label="Theme preference">
+            {themes.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                aria-pressed={theme === opt}
+                className={`segmented-btn ${theme === opt ? "active" : ""}`}
+                onClick={() => onUpdatePrefs({ theme: opt })}
+              >
+                <span className={`swatch swatch-${opt}`} aria-hidden="true" />
+                {themeNames[opt]}
+              </button>
+            ))}
+          </div>
         </Setting>
-        {onUpdatePrefs && (
-          <Setting title="Display density" detail="Choose how much space to leave between rows and cards.">
-            <div className="segmented-control" role="group" aria-label="Table density">
-              {(["comfortable", "compact"] as const).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  aria-pressed={density === opt}
-                  className={`segmented-btn ${density === opt ? "active" : ""}`}
-                  onClick={() => onUpdatePrefs({ density: opt })}
-                >
-                  {opt[0]!.toUpperCase() + opt.slice(1)}
-                </button>
-              ))}
-            </div>
-          </Setting>
-        )}
+        <Setting title="Display density" detail="Choose how much space to leave between rows and cards.">
+          <div className="segmented-control" role="group" aria-label="Table density">
+            {(["comfortable", "compact"] as const).map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                aria-pressed={density === opt}
+                className={`segmented-btn ${density === opt ? "active" : ""}`}
+                onClick={() => onUpdatePrefs({ density: opt })}
+              >
+                {opt[0]!.toUpperCase() + opt.slice(1)}
+              </button>
+            ))}
+          </div>
+        </Setting>
       </div>
 
       <div id="sec-team" className="settings-stack">

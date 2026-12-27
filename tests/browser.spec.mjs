@@ -198,7 +198,7 @@ test("a one-paise journal difference blocks approval even for an exact match", a
   await expect(page.locator("tfoot td")).toHaveText(["₹100.00", "₹99.99"]);
 });
 
-test("appearance persists across reloads and only System follows the device", async ({ page }) => {
+test("Petrol and OLED persist independently of device appearance", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/?view=settings");
   await page.getByLabel("Username").fill("auditor");
@@ -207,6 +207,8 @@ test("appearance persists across reloads and only System follows the device", as
   const picker = page.getByRole("group", { name: "Theme preference" });
   const choose = (name) => picker.getByRole("button", { name, exact: true });
   const root = page.locator("html");
+  await expect(picker.getByRole("button")).toHaveCount(2);
+  await expect(choose("Petrol")).toHaveAttribute("aria-pressed", "true");
   await choose("OLED").click();
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
   await expect(page.locator("#sec-workspace")).toHaveCSS("background-color", "rgb(0, 0, 0)");
@@ -214,19 +216,28 @@ test("appearance persists across reloads and only System follows the device", as
   await expect(choose("OLED")).toHaveAttribute("aria-pressed", "true");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(root).toHaveAttribute("data-theme", "oled");
-  await choose("System").click();
-  await expect(root).toHaveAttribute("data-theme", "dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#000000");
   await choose("Petrol").click();
-  await page.emulateMedia({ colorScheme: "dark" });
+  await page.reload();
+  await expect(choose("Petrol")).toHaveAttribute("aria-pressed", "true");
   await expect(root).toHaveAttribute("data-theme", "petrol");
-  await choose("Light").click();
-  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(246, 247, 244)");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#162624");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "petrol");
+  const toggle = page.getByRole("button", { name: "Toggle theme" });
+  await toggle.click();
+  await expect(root).toHaveAttribute("data-theme", "oled");
+  await toggle.click();
+  await expect(root).toHaveAttribute("data-theme", "petrol");
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(page.getByRole("region", { name: "Change password" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Set up authenticator" })).toBeVisible();
-  expect(await root.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(360);
+  for (const name of ["OLED", "Petrol"]) {
+    await choose(name).click();
+    await expect(root).toHaveAttribute("data-theme", name.toLowerCase());
+    expect(await root.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(360);
+  }
 });
 
 test("signing out clears the other open workspace tab", async ({ page, context }) => {
