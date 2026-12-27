@@ -44,7 +44,7 @@ export default function AuditView({
 
   const auditEvents = useApiQuery<AuditRow[]>(["audit-events"], "audit");
 
-  const ws = useApiQuery<WorkspaceAudit>(["workspace"], "workspace", { enabled: !readOnly });
+  const ws = useApiQuery<WorkspaceAudit>(["workspace"], "workspace?reversible=1", { enabled: !readOnly });
 
   const reverseMut = useMutation({
     mutationFn: (key: string) => apiFetch("reverse", { body: { key, reason } }),
