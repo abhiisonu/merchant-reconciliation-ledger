@@ -1,5 +1,11 @@
 # Placement release verification
 
+## Financial view refresh and reversal history
+
+At `23db706`, the local build, type checks, lint, architecture checks, production dependency audit and 179 package tests passed. The 14 Chromium tests and API lifecycle checks ran against disposable demo and guest installations. The audit screen refreshes after allocation. The reversal picker requests the latest 200 eligible decisions after excluding rejected, reversed and allocation entries within the tenant. The posting transaction still checks dependencies.
+
+Three synthetic runs of 4,600 records matched all 280 expected settlements each. On the preceding frontend revision `e19d6f3`, two API instances and two workers handled 40,371 requests in 20.03 seconds with 20 concurrent clients and zero load errors. Shared rate limiting and replica failover passed. The quiescent restore matched 51 tables and four sequences and passed accounting and isolation checks. These are local results. Provider transactions and production capacity remain unverified.
+
 The implementation in e44d3ad passed the following local checks on a disposable PostgreSQL 17 Compose stack.
 
 | Check | Result |
