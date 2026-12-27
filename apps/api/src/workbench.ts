@@ -21,7 +21,7 @@ import { mapError, withIdempotency } from "./routes/shared.js";
 
 import { readFile } from "node:fs/promises";
 
-async function snapshot(db: PoolClient) {
+async function snapshot(db: PoolClient, reversibleOnly: boolean) {
   const audit = (
     await db.query<{
       key: string;
@@ -31,9 +31,18 @@ async function snapshot(db: PoolClient) {
       created_at: Date;
     }>(
       `SELECT key, outcome, detail, actor, created_at
-       FROM decisions
+       FROM decisions d
+       WHERE NOT $1::boolean OR (
+         d.outcome = 'approved'
+         AND (d.key LIKE 'book/%' OR d.key LIKE 'settle/%' OR d.key LIKE 'settle-batch/%')
+         AND NOT EXISTS (
+           SELECT 1 FROM decisions r
+           WHERE r.tenant = d.tenant AND r.key = 'reverse/' || d.key
+         )
+       )
        ORDER BY created_at DESC, key
        LIMIT 200`,
+      [reversibleOnly],
     )
   ).rows;
 
@@ -175,11 +184,12 @@ export function registerWorkbench(app: FastifyInstance, pool: Pool): void {
   app.get("/api/v1/workspace", async (req, reply) => {
     try {
       const m = member(req);
+      const { reversible } = z.object({ reversible: z.enum(["0", "1"]).optional() }).parse(req.query);
       return await withTransaction(
         pool,
         { tenant: m.tenant, actor: m.login },
         { write: false },
-        snapshot,
+        db => snapshot(db, reversible === "1"),
       );
     } catch (err) {
       return mapError(err, reply);

@@ -14,6 +14,7 @@ import { afterAll, expect, it } from "vitest";
 import { registerAccess, provision } from "./access.js";
 import { buildApp } from "./app.js";
 import { registerApiRoutes } from "./routes.js";
+import { registerWorkbench } from "./workbench.js";
 
 const pool = createPgPool(
   isolatedTestDatabaseUrl(),
@@ -22,6 +23,7 @@ const pool = createPgPool(
 const app = buildApp(pool);
 registerAccess(app, pool);
 registerApiRoutes(app, pool);
+registerWorkbench(app, pool);
 
 afterAll(async () => {
   await app.close();
@@ -43,6 +45,29 @@ async function workspace(role: "auditor" | "analyst") {
   const cookie = String(session.headers["set-cookie"]).split(";")[0]!;
   return { cookie, ctx };
 }
+
+it("filters reversal candidates before the history limit and within the current tenant", async () => {
+  const { cookie, ctx } = await workspace("analyst");
+  const other = await workspace("analyst");
+  await withTransaction(pool, other.ctx, { write: true }, c =>
+    c.query("INSERT INTO decisions(key, outcome, detail) VALUES ('reverse/book/old', 'approved', '{}')"),
+  );
+  await withTransaction(pool, ctx, { write: true }, async c => {
+    await c.query(`INSERT INTO decisions(key, outcome, detail, created_at) VALUES
+      ('book/old', 'approved', '{}', '2025-01-01'),
+      ('book/reversed', 'approved', '{}', '2025-01-01'),
+      ('reverse/book/reversed', 'approved', '{}', '2025-01-02'),
+      ('allocate/one', 'approved', '{}', '2025-01-02')`);
+    await c.query(`INSERT INTO decisions(key, outcome, detail)
+      SELECT 'book/' || n, 'rejected', '{}' FROM generate_series(1, 201) n`);
+  });
+  const read = (query: string) => app.inject({ url: "/api/v1/workspace" + query, headers: { cookie } });
+  const history = await read("");
+  expect(history.json().audit).toHaveLength(200);
+  const candidates = await read("?reversible=1");
+  expect(candidates.statusCode).toBe(200);
+  expect(candidates.json().audit.map((row: { key: string }) => row.key)).toEqual(["book/old"]);
+});
 
 it("queues the requested fee tolerance and defaults omitted options to zero", async () => {
   const { cookie, ctx } = await workspace("analyst");
