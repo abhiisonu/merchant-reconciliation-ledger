@@ -1,11 +1,23 @@
 import { Pool } from "pg";
 
 /** Bootstrap and rotate the two login credentials without replacing their memberships. */
-export async function rotateHostedCredentials(ownerUrl: string, apiPassword: string, workerPassword: string): Promise<void> {
-  if (apiPassword === workerPassword || ![apiPassword, workerPassword].every(password => /^[a-f0-9]{48,128}$/.test(password))) {
+export async function rotateHostedCredentials(
+  owner: string | Pool,
+  apiPassword: string,
+  workerPassword: string,
+): Promise<void> {
+  if (
+    apiPassword === workerPassword ||
+    ![apiPassword, workerPassword].every((password) =>
+      /^[a-f0-9]{48,128}$/.test(password),
+    )
+  ) {
     throw new Error("Distinct hexadecimal service passwords are required");
   }
-  const pool = new Pool({ connectionString: ownerUrl, max: 1 });
+  const pool =
+    typeof owner === "string"
+      ? new Pool({ connectionString: owner, max: 1 })
+      : owner;
   try {
     const client = await pool.connect();
     try {
@@ -23,9 +35,12 @@ export async function rotateHostedCredentials(ownerUrl: string, apiPassword: str
         );
         // DDL cannot bind the password. Identifiers are constants and passwords are validated above.
         if (!existing.rowCount) {
-          await client.query(`CREATE ROLE ${login} LOGIN INHERIT IN ROLE ${role} PASSWORD '${password}'`);
+          await client.query(
+            `CREATE ROLE ${login} LOGIN INHERIT IN ROLE ${role} PASSWORD '${password}'`,
+          );
         } else {
-          if (!existing.rows[0]?.safe) throw new Error("Unexpected existing service role configuration");
+          if (!existing.rows[0]?.safe)
+            throw new Error("Unexpected existing service role configuration");
           await client.query(`ALTER ROLE ${login} PASSWORD '${password}'`);
         }
       }
@@ -37,6 +52,6 @@ export async function rotateHostedCredentials(ownerUrl: string, apiPassword: str
       client.release();
     }
   } finally {
-    await pool.end();
+    if (typeof owner === "string") await pool.end();
   }
 }

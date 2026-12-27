@@ -1,3 +1,5 @@
+import { Pool } from "pg";
+import { migrate } from "./migrations.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rotateHostedCredentials } from "./hostedCredentials.js";
@@ -41,18 +43,16 @@ for (const key of Object.keys(baseEnv)) {
 function child(path: string, env: NodeJS.ProcessEnv) {
   return spawn(process.execPath, [path], { env, stdio: "inherit" });
 }
-const migration = child("apps/api/dist/migrate.js", {
-  ...baseEnv,
-  DATABASE_URL: ownerUrl,
-});
-await new Promise<void>((resolve, reject) => {
-  migration.once("error", reject);
-  migration.once("exit", (code) =>
-    code === 0 ? resolve() : reject(new Error("Migration failed")),
-  );
-});
-await prepareHostedProfile(ownerUrl, profile);
-await rotateHostedCredentials(ownerUrl, apiPassword, workerPassword);
+// Share one owner connection for startup only. Close it before spawning
+// the restricted services, which never receive the migration credentials.
+const owner = new Pool({ connectionString: ownerUrl, max: 1 });
+try {
+  await migrate(owner);
+  await prepareHostedProfile(owner, profile);
+  await rotateHostedCredentials(owner, apiPassword, workerPassword);
+} finally {
+  await owner.end();
+}
 function serviceUrl(login: string, password: string) {
   const url = new URL(ownerUrl!);
   url.username = login;

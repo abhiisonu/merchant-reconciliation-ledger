@@ -50,10 +50,13 @@ export function readHostedProfile(env: NodeJS.ProcessEnv): HostedProfile {
 }
 
 export async function prepareHostedProfile(
-  ownerUrl: string,
+  owner: string | Pool,
   profile: HostedProfile,
 ) {
-  const pool = new Pool({ connectionString: ownerUrl, max: 1 });
+  const pool =
+    typeof owner === "string"
+      ? new Pool({ connectionString: owner, max: 1 })
+      : owner;
   try {
     const client = await pool.connect();
     try {
@@ -112,6 +115,6 @@ export async function prepareHostedProfile(
       client.release();
     }
   } finally {
-    await pool.end();
+    if (typeof owner === "string") await pool.end();
   }
 }
