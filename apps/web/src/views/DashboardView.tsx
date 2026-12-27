@@ -1,6 +1,6 @@
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, reconciliationKeys } from "../lib/queryKeys";
 import {
   ArrowUpRight,
   ListChecks,
@@ -64,7 +64,7 @@ export default function DashboardView({
   const runMutation = useMutation({
     mutationFn: () => apiFetch("reconciliation/run", { method: "POST" }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["dashboard", "proposals", "exceptions"]);
+      void invalidateKeys(qc, reconciliationKeys);
       onNotify("Reconciliation engine completed");
     },
     onError: (e: Error) => onNotify(e.message, true),
@@ -84,7 +84,7 @@ export default function DashboardView({
       return apiFetch("reconciliation/run", { method: "POST" });
     },
     onSuccess: () => {
-      void invalidateKeys(qc, ["dashboard", "proposals", "exceptions", "import-batches", "invoices", "payments", "trial-balance", "journals", "ledger"]);
+      void invalidateKeys(qc, [...reconciliationKeys, "import-batches", "jobs"]);
       onNotify("Synthetic dataset imported and reconciled");
     },
     onError: (e: Error) => onNotify(e.message, true),

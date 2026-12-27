@@ -3,7 +3,7 @@ import { SelectField, TextField } from "./Fields.js";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch, formatInr, makeIdempotencyKey } from "../lib/api.js";
-import { invalidateKeys } from "../lib/queryKeys.js";
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys.js";
 import { Modal } from "./Modal.js";
 
 interface Entry {
@@ -55,7 +55,7 @@ export function PaymentReturns({
       setConfirm(false);
       setReverse(null);
       setDraft(emptyReturn);
-      await invalidateKeys(qc, ["payment-returns", "payments", "trial-balance", "journals", "ledger", "accounts", "dashboard"]);
+      await invalidateKeys(qc, ledgerKeys);
     },
   });
   const available = BigInt(payment.unallocatedPaise);

@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileUp, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../lib/api.js";
-import { invalidateKeys } from "../lib/queryKeys.js";
+import { invalidateKeys, reconciliationKeys } from "../lib/queryKeys.js";
 import {
   canonicalCsv,
   header,
@@ -58,9 +58,7 @@ function JobStatus({ id }: { id: string }) {
   const status = job.data?.status;
   useEffect(() => {
     if (status === "completed") {
-      void qc.invalidateQueries({
-        predicate: (query) => query.queryKey[0] !== "jobs",
-      });
+      void invalidateKeys(qc, reconciliationKeys);
     }
   }, [status, qc]);
   return (
@@ -137,7 +135,7 @@ export default function ImportView({
         idempotencyKey: key,
       }),
     onSuccess: (r) => {
-      void invalidateKeys(qc, ["import-batches", "proposals", "exceptions", "dashboard", "jobs"]);
+      void invalidateKeys(qc, [...reconciliationKeys, "import-batches", "jobs"]);
       validation.reset();
       setDraft(empty);
       setMapping(undefined);

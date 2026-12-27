@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./api.js";
-import { invalidateKeys } from "./queryKeys.js";
+import { invalidateKeys, ledgerKeys } from "./queryKeys.js";
 
 type Action = { path: string; body?: unknown };
 type Notify = (message: string, error?: boolean) => void;
@@ -9,8 +9,10 @@ export function useGatewayAction(onNotify: Notify, keys: string[], success: stri
   const qc = useQueryClient();
   const mutation = useMutation({
     mutationFn: ({ path, body }: Action) => apiFetch(path, { method: "POST", body }),
-    onSuccess: async () => {
-      await invalidateKeys(qc, [...keys, "dashboard"]);
+    onSuccess: async (_, { path }) => {
+      const postsJournal = path.endsWith("/post") || path.endsWith("/review") || path.endsWith("/loss");
+      const affected = postsJournal ? ledgerKeys : ["dashboard"];
+      await invalidateKeys(qc, [...keys, ...affected]);
       onNotify(success);
     },
     onError: error => {

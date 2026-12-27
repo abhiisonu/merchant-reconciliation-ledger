@@ -2,7 +2,7 @@ import { TabList } from "../components/TabList.js";
 import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, reconciliationKeys } from "../lib/queryKeys";
 import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
 import { CreditTrace } from "../components/Credits.js";
@@ -49,7 +49,7 @@ export default function ExceptionsView({
         body: { status: vars.status, note: vars.note },
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
+      void invalidateKeys(qc, reconciliationKeys);
       setSelected(null);
       setNote("");
       onNotify("Exception updated");

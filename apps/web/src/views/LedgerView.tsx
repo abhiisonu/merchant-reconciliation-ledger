@@ -6,7 +6,7 @@ import { todayInIndia } from "../lib/merchant.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys";
 import { Download, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Modal } from "../components/Modal.js";
@@ -98,7 +98,7 @@ export default function LedgerView({
         idempotencyKey: adjustmentKey,
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["trial-balance", "journals", "ledger", "accounts", "dashboard", "integrity", "audit-events", "audit-merkle-summary"]);
+      void invalidateKeys(qc, ledgerKeys);
       setShowAdj(false);
       onNotify("Adjustment journal posted");
     },

@@ -3,7 +3,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Modal } from "../components/Modal.js";
@@ -45,7 +45,7 @@ export default function AccountsView({
         idempotencyKey: makeIdempotencyKey("acc", form.code, form.name),
       }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["accounts", "dashboard"]);
+      void invalidateKeys(qc, ledgerKeys);
       setShowCreate(false);
       setForm({ code: "", name: "", accountType: "expense", normalBalance: "debit" });
       onNotify("Account added to Chart of Accounts");

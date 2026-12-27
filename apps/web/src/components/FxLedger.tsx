@@ -1,3 +1,4 @@
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys.js";
 import { todayInIndia } from "../lib/merchant.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "./Fields.js";
@@ -66,7 +67,7 @@ export function FxLedger({
     mutationFn: ({ path, body }: { path: string; body: unknown }) =>
       apiFetch(path, { method: "POST", body }),
     onSuccess: async () => {
-      await qc.invalidateQueries();
+      await invalidateKeys(qc, ledgerKeys);
       onNotify("Foreign currency journal posted.");
     },
     onError: (error: Error) => onNotify(error.message, true),

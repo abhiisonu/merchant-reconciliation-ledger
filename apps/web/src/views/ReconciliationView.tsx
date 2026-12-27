@@ -3,7 +3,7 @@ import { TabList } from "../components/TabList.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { journalTotals } from "../lib/statement.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, ledgerKeys, reconciliationKeys } from "../lib/queryKeys";
 import { Check, Clock, Eye,  Play, X } from "lucide-react";
 import { useState } from "react";
 import { CopyValue } from "../components/CopyButton.js";
@@ -134,7 +134,7 @@ export default function ReconciliationView({
       apiFetch("reconciliation/run", { body: { tolerancePaise: tolerance } }),
     onSuccess: () => {
       preview.reset();
-      void invalidateKeys(qc, ["proposals", "exceptions", "dashboard", "credit", "credits", "audit-events", "audit-merkle-summary"]);
+      void invalidateKeys(qc, reconciliationKeys);
       onNotify("Reconciliation pass completed");
     },
     onError: (e: Error) => onNotify(e.message, true),
@@ -144,16 +144,14 @@ export default function ReconciliationView({
     mutationFn: (tolerance: string) =>
       apiFetch<{ jobId: string }>("reconciliation/run-async", { body: { tolerancePaise: tolerance } }),
     onSuccess: (r) => {
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void invalidateKeys(qc, ["jobs", "dashboard"]);
       onNotify(`Queued background reconciliation job ${r.jobId.slice(0, 8)}`);
     },
     onError: (e: Error) => onNotify(e.message, true),
   });
 
   const refreshDecisions = () => {
-    return invalidateKeys(qc, ["proposals", "dashboard", "trial-balance", "journals", "ledger", "accounts",
-      "invoices", "payments", "allocations", "settlements", "credits", "credit", "audit-events",
-      "audit-merkle-summary", "workspace-legacy", "integrity"]);
+    return invalidateKeys(qc, ledgerKeys);
   };
   const review = useMutation({
     mutationFn: (p: { key: string; runId: string | null; outcome: "approved" | "rejected"; evidence: string[] }) =>

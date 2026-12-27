@@ -41,7 +41,7 @@ export default function IntegrityView(_props: { onNotify: (msg: string, isError?
         <div className="row-gap">
           <button
             className="btn"
-            onClick={() => void invalidateKeys(qc, ["integrity", "audit-merkle-summary", "operations-telemetry"])}
+            onClick={() => void invalidateKeys(qc, ["integrity", "operations-telemetry"])}
           >
             <RefreshCw size={14} /> Re-verify Now
           </button>

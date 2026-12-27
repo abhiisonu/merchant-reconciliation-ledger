@@ -9,7 +9,7 @@ import { FxLedger } from "../components/FxLedger.js";
 import { RazorpayCollection } from "../components/RazorpayCollection.js";
 import { PaymentReturns } from "../components/PaymentReturns.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys";
 import { useEffect, useState } from "react";
 import { Modal } from "../components/Modal.js";
 import { VirtualTable } from "../components/VirtualTable.js";
@@ -120,10 +120,7 @@ export default function SubledgerView({
   const amount = /^[1-9]\d{0,18}$/.test(allocPaise) ? BigInt(allocPaise) : 0n;
   const canAllocate = !!allocTarget && !!invoice && !targets.isError && !targets.isFetching &&
     amount > 0n && amount <= BigInt(invoice.remainingPaise) && amount <= BigInt(allocTarget.unallocatedPaise);
-  const refreshAllocation = () => invalidateKeys(qc, [
-    "allocations", "invoices", "payments", "trial-balance", "journals", "ledger", "dashboard", "accounts",
-    "proposals", "credit", "audit-events", "workspace-legacy", "integrity", "audit-merkle-summary",
-  ]);
+  const refreshAllocation = () => invalidateKeys(qc, ledgerKeys);
   const unallocMut = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`allocations/${id}/unallocate`, {

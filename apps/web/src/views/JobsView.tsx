@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { VirtualTable } from "../components/VirtualTable.js";
 import { apiFetch } from "../lib/api.js";
+import { useEffect, useRef } from "react";
+import { invalidateKeys, reconciliationKeys } from "../lib/queryKeys.js";
 
 const jobTime = new Intl.DateTimeFormat("en-IN", {
   day: "2-digit", month: "short", year: "numeric",
@@ -30,11 +32,21 @@ export default function JobsView({
 }) {
   const qc = useQueryClient();
   const query = useApiQuery<JobRow[]>(["jobs"], "jobs", { refetchInterval: 5000 });
+  const active = useRef(new Set<string>());
+  useEffect(() => {
+    if (!query.data) return;
+    const pending = query.data.filter(job => job.status === "queued" || job.status === "running");
+    const next = new Set(pending.map(job => job.id));
+    if ([...active.current].some(id => !next.has(id))) {
+      void invalidateKeys(qc, reconciliationKeys);
+    }
+    active.current = next;
+  }, [qc, query.data]);
 
   const retryMut = useMutation({
     mutationFn: (id: string) => apiFetch(`jobs/${id}/retry`, { method: "POST" }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["jobs"] });
+      void invalidateKeys(qc, ["jobs", "dashboard"]);
       onNotify("Job queued for another attempt.");
     },
     onError: (e: Error) => onNotify(e.message, true),

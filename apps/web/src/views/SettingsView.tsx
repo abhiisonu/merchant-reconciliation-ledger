@@ -301,9 +301,6 @@ export default function SettingsView({
             <kbd>↑</kbd> / <kbd>↓</kbd> or <kbd>J</kbd> / <kbd>K</kbd> — Step through Reconciliation proposals
           </div>
           <div>
-            <kbd>←</kbd> / <kbd>→</kbd> — Step across OCR words in Document Review
-          </div>
-          <div>
             <kbd>ESC</kbd> — Close active dialog, popover, or palette
           </div>
         </div>

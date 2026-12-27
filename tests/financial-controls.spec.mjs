@@ -63,6 +63,27 @@ test("allocation requires a dated choice and retains a key only for retries", as
   expect(keys[2]).not.toBe(keys[0]);
 });
 
+test("an allocation refreshes cached audit history when returning to the audit screen", async ({ page }) => {
+  let reads = 0;
+  await page.route("**/api/v1/audit", route => {
+    reads++;
+    return route.fulfill({ json: reads === 1 ? [] : [{
+      id: "event", key: "allocate/p", actor: "tester", outcome: "approved",
+      createdAt: "2026-12-01T00:00:00Z", detail: {},
+    }] });
+  });
+  await page.goto("/?view=audit");
+  await expect(page.getByText("No audit events recorded yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Invoices & Payments" }).click();
+  await page.getByRole("tab", { name: "Payments" }).click();
+  await page.getByRole("button", { name: "Allocate", exact: true }).click();
+  await page.getByLabel("Target Invoice").selectOption("eligible");
+  await page.getByRole("button", { name: "Confirm Allocation" }).click();
+  await expect(page.getByRole("button", { name: "Confirm Allocation" })).toBeHidden();
+  await page.getByRole("button", { name: "Audit & Reversals" }).click();
+  await expect(page.getByText("allocate/p", { exact: true })).toBeVisible();
+});
+
 test("proposal navigation moves keyboard focus away from the old approval", async ({ page }) => {
   await page.goto("/?view=reconciliation");
   await page.getByRole("button", { name: "Approve one" }).press("ArrowDown");

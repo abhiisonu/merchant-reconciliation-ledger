@@ -2,7 +2,7 @@ import { useApiQuery } from "../../lib/useApiQuery.js";
 import { useMutation, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Modal } from "../../components/Modal.js";
 import { apiFetch } from "../../lib/api.js";
-import { invalidateKeys } from "../../lib/queryKeys.js";
+import { invalidateKeys, reconciliationKeys } from "../../lib/queryKeys.js";
 
 export interface BatchRow {
   id: string;
@@ -40,7 +40,7 @@ export function ImportBatchHistory({
     onSuccess: (res) => {
       onNotify(`Rolled back batch (${res.compensatedCount} unposted record(s) excluded)`);
       onInspect(null);
-      void invalidateKeys(qc, ["import-batches", "proposals", "exceptions", "dashboard"]);
+      void invalidateKeys(qc, [...reconciliationKeys, "import-batches", "jobs"]);
     },
     onError: (e: Error) => onNotify(e.message, true),
   });

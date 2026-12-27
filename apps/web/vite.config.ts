@@ -10,7 +10,7 @@ const proxy = {
 };
 
 // Build only controls supported by the API modules bundled in this checkout.
-// The API still authorizes every operation. OCR availability is runtime-specific.
+// The API still authorizes every operation.
 const bundled = (file: string) => existsSync(new URL("../api/src/" + file, import.meta.url));
 
 export default defineConfig({
@@ -18,7 +18,6 @@ export default defineConfig({
     __WORKSPACE_MODULES__: JSON.stringify({
       identity: bundled("identityLifecycle.ts"),
       recovery: bundled("recovery.ts"),
-      archive: bundled("documentArchive.ts"),
       returns: bundled("../migrations/020_payment_returns.sql"),
     }),
   },

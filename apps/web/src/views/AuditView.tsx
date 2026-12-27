@@ -3,7 +3,7 @@ import { PageHeader } from "../components/PageHeader.js";
 import { useApiQuery } from "../lib/useApiQuery.js";
 import { SelectField, TextField } from "../components/Fields.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { invalidateKeys } from "../lib/queryKeys";
+import { invalidateKeys, ledgerKeys } from "../lib/queryKeys";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { VirtualTable } from "../components/VirtualTable.js";
@@ -44,13 +44,12 @@ export default function AuditView({
 
   const auditEvents = useApiQuery<AuditRow[]>(["audit-events"], "audit");
 
-  const ws = useApiQuery<WorkspaceAudit>(["workspace-legacy"], "workspace");
+  const ws = useApiQuery<WorkspaceAudit>(["workspace"], "workspace", { enabled: !readOnly });
 
   const reverseMut = useMutation({
     mutationFn: (key: string) => apiFetch("reverse", { body: { key, reason } }),
     onSuccess: () => {
-      void invalidateKeys(qc, ["audit-events", "audit", "audit-merkle-summary", "audit-merkle-proof", "workspace-legacy", "workspace", "trial-balance", "journals", "ledger", "dashboard", "proposals",
-        "invoices", "payments", "allocations", "settlements", "credit", "credits", "accounts", "integrity", "exceptions"]);
+      void invalidateKeys(qc, ledgerKeys);
       setReverseKey("");
       setReason("");
       onNotify("Compensating reversal journal posted");
@@ -58,11 +57,13 @@ export default function AuditView({
     onError: (e: Error) => onNotify(e.message, true),
   });
 
-  const reversible = (ws.data?.audit ?? []).filter(
+  const decisions = ws.data?.audit ?? [];
+  const keys = new Set(decisions.map(entry => entry.key));
+  const reversible = decisions.filter(
     (a) =>
       a.outcome === "approved" &&
-      !a.key.startsWith("allocate") && !a.key.startsWith("reverse/") &&
-      !(ws.data?.audit ?? []).some((b) => b.key === `reverse/${a.key}`),
+      (a.key.startsWith("book/") || a.key.startsWith("settle")) &&
+      !keys.has(`reverse/${a.key}`),
   );
 
   const selected = reversible.find(entry => entry.key === reverseKey);
