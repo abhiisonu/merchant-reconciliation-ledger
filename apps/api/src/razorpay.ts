@@ -158,6 +158,8 @@ export function validRazorpaySignature(
   );
 }
 
+export class BankWindowTooLarge extends Error {}
+
 export class RazorpayApi {
   constructor(
     private readonly config: NonNullable<ReturnType<typeof razorpayConfig>>,
@@ -319,7 +321,7 @@ export class RazorpayApi {
           };
         });
     }
-    throw new Error("Bank statement window exceeds 5000 transactions");
+    throw new BankWindowTooLarge("Bank statement window exceeds 5000 transactions");
   }
   async getDispute(id: string) {
     return disputeSchema.parse(

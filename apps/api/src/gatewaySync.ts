@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import type { FastifyBaseLogger } from "fastify";
 import {
   RazorpayApi,
+  BankWindowTooLarge,
   razorpayConfig,
   razorpayBankConfig,
   indiaDate,
@@ -30,6 +31,38 @@ function epoch(date: string, end = false) {
     Date.parse(date + (end ? "T23:59:59+05:30" : "T00:00:00+05:30")) / 1000
   );
 }
+// Keep the overlap for late transactions, but shrink dense windows before
+// committing a cursor. A single oversized day must fail without skipping data.
+export async function fetchBankWindow(
+  api: RazorpayApi,
+  account: string,
+  from: string,
+  today: string,
+  previous: string | null = null,
+) {
+  const ends = new Set(
+    [7, 3, 1, 0].map((days) => [addDays(from, days), today].sort()[0]!),
+  );
+  for (const through of ends) {
+    // If the overlap alone fills the window, start at the next unprocessed day.
+    if (previous && previous < today && through <= previous) {
+      return fetchBankWindow(api, account, addDays(previous, 1), today);
+    }
+    try {
+      const movements = await api.bankTransactions(
+        account,
+        epoch(from),
+        epoch(through, true),
+      );
+      return { through, movements };
+    } catch (error) {
+      if (!(error instanceof BankWindowTooLarge) || through === from)
+        throw error;
+    }
+  }
+  throw new Error("No bank statement window available");
+}
+
 export async function runGatewaySyncCycle(
   pool: Pool,
   factory: Factory = (cfg) => new RazorpayApi(cfg),
@@ -94,12 +127,14 @@ export async function runGatewaySyncCycle(
         const from = claimed.bank_cursor
           ? addDays(claimed.bank_cursor, -1)
           : (initial ?? addDays(today, -1));
-        cursor = [addDays(from, 7), today].sort()[0]!;
-        const movements = await factory(bank).bankTransactions(
+        const { through, movements } = await fetchBankWindow(
+          factory(bank),
           bank.account,
-          epoch(from),
-          epoch(cursor, true),
+          from,
+          today,
+          claimed.bank_cursor,
         );
+        cursor = through;
         await tx(async (client) => {
           await ensureLease(client);
           await syncBankMovements(client, movements);

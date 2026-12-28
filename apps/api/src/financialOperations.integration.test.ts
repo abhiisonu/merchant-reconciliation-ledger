@@ -17,8 +17,13 @@ import {
   processRazorpayInbox,
   registerRazorpayRoutes,
 } from "./routes/razorpayRoutes.js";
-import { RazorpayApi, razorpayConfig } from "./razorpay.js";
-import { runGatewaySyncCycle } from "./gatewaySync.js";
+import {
+  RazorpayApi,
+  razorpayConfig,
+  razorpayBankConfig,
+  BankWindowTooLarge,
+} from "./razorpay.js";
+import { fetchBankWindow, runGatewaySyncCycle } from "./gatewaySync.js";
 import { PostgresRateLimitStore } from "./rateLimit.js";
 import { registerFxRoutes } from "./routes/fxRoutes.js";
 import { isolatedTestDatabaseUrl } from "./testDatabase.js";
@@ -1086,4 +1091,61 @@ it("shares rate tokens across instances and claims automatic synchronization onc
       )
     ).rows[0]?.count,
   ).toBe(3);
+});
+
+it("shrinks dense bank windows without advancing past an oversized day", async () => {
+  const config = razorpayBankConfig()!;
+  const ends: number[] = [];
+  const api = new RazorpayApi(config, async (input) => {
+    const url = new URL(String(input));
+    const from = Number(url.searchParams.get("from"));
+    const to = Number(url.searchParams.get("to"));
+    if (url.searchParams.get("skip") === "0") ends.push(to);
+    const items =
+      to - from < 86400
+        ? []
+        : Array.from({ length: 100 }, (_, i) => ({
+            id: "txn_" + i,
+            account_number: account,
+            currency: "INR",
+            credit: 100,
+            debit: 0,
+            created_at: from,
+            source: { entity: "bank_transfer" },
+          }));
+    return Response.json({ items });
+  });
+  const result = await fetchBankWindow(
+    api,
+    account,
+    "2026-05-30",
+    "2026-06-01",
+  );
+  expect(result.through).toBe("2026-05-30");
+  expect(ends).toHaveLength(3);
+  expect(new Set(ends).size).toBe(3);
+  const next = await fetchBankWindow(
+    api,
+    account,
+    "2026-05-30",
+    "2026-06-01",
+    "2026-05-31",
+  );
+  expect(next.through).toBe("2026-06-01");
+  const dense = new RazorpayApi(config, async () =>
+    Response.json({
+      items: Array.from({ length: 100 }, (_, i) => ({
+        id: "txn_" + i,
+        account_number: account,
+        currency: "INR",
+        credit: 100,
+        debit: 0,
+        created_at: timestamp,
+        source: { entity: "bank_transfer" },
+      })),
+    }),
+  );
+  await expect(
+    fetchBankWindow(dense, account, "2026-05-30", "2026-05-30"),
+  ).rejects.toBeInstanceOf(BankWindowTooLarge);
 });
