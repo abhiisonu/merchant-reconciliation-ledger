@@ -1,6 +1,6 @@
 # PostgreSQL primary failover
 
-The optional Compose lab runs three PostgreSQL 17.9 data nodes supervised by Patroni, three etcd members for leader election and HAProxy as the stable writable endpoint. Patroni uses strict synchronous replication with one confirmed synchronous standby. The third data node allows another standby to assume that role when the original primary fails. The proxy routes connections according to Patroni's primary health endpoint and terminates sessions to a failed backend. The API and worker use the same connection string throughout the exercise.
+The optional Compose lab runs three PostgreSQL 17.12 data nodes supervised by Patroni, three etcd members for leader election and HAProxy as the stable writable endpoint. Patroni uses strict synchronous replication with one confirmed synchronous standby. The third data node allows another standby to assume that role when the original primary fails. The proxy routes connections according to Patroni's primary health endpoint and terminates sessions to a failed backend. The API and worker use the same connection string throughout the exercise.
 
 ## Reproduce the failover drill
 

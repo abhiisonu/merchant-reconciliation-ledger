@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:17.9
+    image: postgres:17.12
     environment:
       POSTGRES_USER: rupeetrace
       POSTGRES_PASSWORD: local-synthetic-only

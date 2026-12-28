@@ -1,6 +1,6 @@
-FROM node:24.22.3-bookworm-slim AS builder
+FROM node:24.24.0-bookworm-slim AS builder
 WORKDIR /srv/rupeetrace
-RUN npm install --global pnpm@11.25.0
+RUN npm install --global pnpm@11.29.1
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
@@ -13,7 +13,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build && CI=true pnpm prune --prod
 
-FROM node:24.22.3-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 WORKDIR /srv/rupeetrace
 ENV NODE_ENV=production
 ENV WEB_DIST=/srv/rupeetrace/apps/web/dist

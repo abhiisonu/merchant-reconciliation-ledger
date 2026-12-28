@@ -1,6 +1,6 @@
-patroni[etcd3,psycopg3]==4.1.5
-psycopg[binary]==3.3.10
-psycopg-binary==3.3.10
+patroni[etcd3,psycopg3]==5.0.0
+psycopg[binary]==3.3.11
+psycopg-binary==3.3.11
 PyYAML==6.0.5
 certifi==2026.11.20
 charset-normalizer==3.5.3
@@ -10,7 +10,7 @@ idna==3.22
 prettytable==3.19.0
 psutil==7.2.2
 py-consul==1.9.0
-python-dateutil==2.9.0.post0
+python-dateutil==4.0.0
 python-etcd==0.4.5
 requests==2.34.2
 six==1.17.0
